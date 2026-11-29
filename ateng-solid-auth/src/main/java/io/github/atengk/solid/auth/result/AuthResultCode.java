@@ -1,6 +1,7 @@
 package io.github.atengk.solid.auth.result;
 
 import io.github.atengk.boot.core.code.IResultCode;
+import io.github.atengk.solid.common.constant.SolidConstants;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 
@@ -37,7 +38,7 @@ public enum AuthResultCode implements IResultCode {
     /**
      * 所属租户不存在、已停用或已过授权有效期
      */
-    TENANT_UNAVAILABLE(101005, "所属租户不存在、已停用或已过期，请联系平台管理员"),
+    TENANT_UNAVAILABLE(SolidConstants.TENANT_UNAVAILABLE_CODE, SolidConstants.TENANT_UNAVAILABLE_MSG),
 
     /**
      * 修改密码时提供的原密码校验未通过

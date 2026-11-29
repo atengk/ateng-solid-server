@@ -1,6 +1,7 @@
 package io.github.atengk.solid;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import io.github.atengk.boot.core.audit.OperateTypeEnum;
 import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.boot.core.context.UserContextHolder;
 import io.github.atengk.boot.core.exception.BusinessException;
@@ -17,6 +18,7 @@ import io.github.atengk.boot.storage.model.StorageUploadRequest;
 import io.github.atengk.boot.storage.properties.StorageGuardProperties;
 import io.github.atengk.boot.storage.template.StorageOperations;
 import io.github.atengk.boot.storage.template.StorageTemplate;
+import io.github.atengk.boot.web.audit.OperateLogStorageProvider;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.common.enums.LogStatusEnum;
@@ -24,8 +26,11 @@ import io.github.atengk.solid.common.event.DomainEventPublisher;
 import io.github.atengk.solid.common.event.LoginAuditEvent;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
 import io.github.atengk.solid.common.result.CommonBizResultCode;
-import io.github.atengk.solid.system.security.TenantHeaderSwitchValidatorImpl;
+import io.github.atengk.solid.security.SolidOperateLogStorageProvider;
+import io.github.atengk.solid.security.SolidUserRolePermissionLoader;
+import io.github.atengk.solid.security.TenantHeaderSwitchValidatorImpl;
 import io.github.atengk.solid.system.api.command.LoginAuditCommand;
+import io.github.atengk.solid.system.api.command.OperateAuditCommand;
 import io.github.atengk.solid.system.api.command.UpdatePersonalProfileCommand;
 import io.github.atengk.solid.system.api.command.UploadAvatarCommand;
 import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
@@ -41,6 +46,7 @@ import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
 import io.github.atengk.solid.system.entity.SysDept;
 import io.github.atengk.solid.system.entity.SysLoginLog;
+import io.github.atengk.solid.system.entity.SysOperLog;
 import io.github.atengk.solid.system.entity.SysPost;
 import io.github.atengk.solid.system.entity.SysRole;
 import io.github.atengk.solid.system.entity.SysRoleMenu;
@@ -52,6 +58,7 @@ import io.github.atengk.solid.system.entity.SysUserPost;
 import io.github.atengk.solid.system.entity.SysUserRole;
 import io.github.atengk.solid.system.mapper.SysDeptMapper;
 import io.github.atengk.solid.system.mapper.SysLoginLogMapper;
+import io.github.atengk.solid.system.mapper.SysOperLogMapper;
 import io.github.atengk.solid.system.mapper.SysPostMapper;
 import io.github.atengk.solid.system.mapper.SysRoleMapper;
 import io.github.atengk.solid.system.mapper.SysRoleMenuMapper;
@@ -197,6 +204,8 @@ class RemoteServicesIntegrationTest {
     @Autowired
     private UserRolePermissionLoader userRolePermissionLoader;
     @Autowired
+    private OperateLogStorageProvider operateLogStorageProvider;
+    @Autowired
     private TenantStatusCache tenantStatusCache;
     @Autowired
     private DomainEventPublisher domainEventPublisher;
@@ -231,6 +240,8 @@ class RemoteServicesIntegrationTest {
     private SysUserPostMapper sysUserPostMapper;
     @Autowired
     private SysLoginLogMapper sysLoginLogMapper;
+    @Autowired
+    private SysOperLogMapper sysOperLogMapper;
 
     private Long superAdminUserId;
 
@@ -789,6 +800,45 @@ class RemoteServicesIntegrationTest {
         }
         assertThat(asyncLogs).hasSize(1);
         assertThat(asyncLogs.getFirst().getUsername()).isEqualTo("unknown_user");
+    }
+
+    @Test
+    @DisplayName("ateng-solid-security 应当在单体上下文接管全部 SPI，且 RemoteAuditLogService#recordOperateLog 支持幂等与跨租户回查")
+    void shouldWireSecurityAutoConfigurationAndPersistOperateAuditIdempotently() {
+        assertThat(tenantHeaderSwitchValidator).isInstanceOf(TenantHeaderSwitchValidatorImpl.class);
+        assertThat(userRolePermissionLoader).isInstanceOf(SolidUserRolePermissionLoader.class);
+        assertThat(operateLogStorageProvider).isInstanceOf(SolidOperateLogStorageProvider.class);
+
+        String opEventId = "op-evt-" + UUID.randomUUID();
+        String opTraceId = "op-trace-" + UUID.randomUUID();
+        OperateAuditCommand cmd = OperateAuditCommand.builder()
+                .eventId(opEventId)
+                .traceId(opTraceId)
+                .tenantId(TENANT_A_ID)
+                .userId(superAdminUserId)
+                .userName(String.valueOf(superAdminUserId))
+                .module("系统参数")
+                .operateType(OperateTypeEnum.UPDATE.getCode())
+                .description("超管切换租户修改参数")
+                .requestMethod("PUT")
+                .requestUrl("/admin/system/config")
+                .clientIp("10.20.30.41")
+                .status(LogStatusEnum.FAIL.getCode())
+                .costTime(15L)
+                .errorMsg("SELECT * FROM sys_user WHERE id = 1")
+                .operateTime(LocalDateTime.now().withNano(0))
+                .build();
+
+        remoteAuditLogService.recordOperateLog(cmd);
+        remoteAuditLogService.recordOperateLog(cmd);
+
+        List<SysOperLog> operLogs = TenantContextHolder.runWithTenant(TENANT_A_ID, () -> sysOperLogMapper.selectList(
+                Wrappers.<SysOperLog>lambdaQuery().eq(SysOperLog::getTraceId, opTraceId)
+        ));
+        assertThat(operLogs).hasSize(1);
+        SysOperLog saved = operLogs.getFirst();
+        assertThat(saved.getUserName()).isEqualTo("superadmin");
+        assertThat(saved.getErrorMsg()).isEqualTo("系统内部处理异常，详情请检索服务端日志");
     }
 
     private static List<Long> flattenMenuIds(List<RouteMenuDTO> nodes) {

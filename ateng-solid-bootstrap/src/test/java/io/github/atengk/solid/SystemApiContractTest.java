@@ -12,6 +12,7 @@ import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.common.enums.LogStatusEnum;
 import io.github.atengk.solid.common.event.LoginAuditEvent;
 import io.github.atengk.solid.system.api.command.LoginAuditCommand;
+import io.github.atengk.solid.system.api.command.OperateAuditCommand;
 import io.github.atengk.solid.system.api.command.UpdatePersonalProfileCommand;
 import io.github.atengk.solid.system.api.command.UploadAvatarCommand;
 import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
@@ -95,7 +96,8 @@ class SystemApiContractTest {
         );
 
         assertThat(declaredMethodNames(RemoteAuditLogService.class)).containsExactlyInAnyOrder(
-                "recordLoginAudit"
+                "recordLoginAudit",
+                "recordOperateLog"
         );
 
         for (Method method : RemoteUserService.class.getDeclaredMethods()) {
@@ -130,7 +132,7 @@ class SystemApiContractTest {
     }
 
     @Test
-    @DisplayName("system-api 全部 9 个 DTO 与 Command 应当具备 serialVersionUID 并通过真实二进制序列化往返")
+    @DisplayName("system-api 全部 10 个 DTO 与 Command 应当具备 serialVersionUID 并通过真实二进制序列化往返")
     void shouldRoundTripSerializeEverySystemApiDtoAndCommand() throws Exception {
         JavaClasses apiClasses = new ClassFileImporter()
                 .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
@@ -155,6 +157,7 @@ class SystemApiContractTest {
                 RouteMenuDTO.class.getName(),
                 TenantAuthDTO.class.getName(),
                 LoginAuditCommand.class.getName(),
+                OperateAuditCommand.class.getName(),
                 UpdatePersonalProfileCommand.class.getName(),
                 UploadAvatarCommand.class.getName()
         );
@@ -300,6 +303,31 @@ class SystemApiContractTest {
                 .build();
         assertThat(roundTrip(auditCmd)).isEqualTo(auditCmd);
 
+        OperateAuditCommand operateAuditCmd = OperateAuditCommand.builder()
+                .eventId("evt-oper-1")
+                .traceId("trace-oper-1")
+                .tenantId(0L)
+                .userId(1001L)
+                .userName("contract_user")
+                .module("个人中心")
+                .operateType(OperateTypeEnum.UPDATE.getCode())
+                .description("修改资料")
+                .requestMethod("PUT")
+                .requestUrl("/admin/auth/profile")
+                .clientIp("127.0.0.1")
+                .operateLocation("内网IP")
+                .browser("Chrome 131")
+                .os("Windows 11")
+                .requestParams("{\"nickname\":\"契约\"}")
+                .responseResult("{\"code\":200}")
+                .status(LogStatusEnum.SUCCESS.getCode())
+                .costTime(18L)
+                .errorMsg(null)
+                .extraJson("{\"k\":\"v\"}")
+                .operateTime(baseTime)
+                .build();
+        assertThat(roundTrip(operateAuditCmd)).isEqualTo(operateAuditCmd);
+
         UpdatePersonalProfileCommand profileCmd = UpdatePersonalProfileCommand.builder()
                 .nickname("新昵称")
                 .email("new@example.com")
@@ -341,7 +369,7 @@ class SystemApiContractTest {
         assertThat(IBaseEnum.class).isAssignableFrom(OperateTypeEnum.class);
         assertThat(solidEnums.size() + 1).isEqualTo(7);
 
-        for (Class<?> auditModel : List.of(LoginAuditEvent.class, LoginAuditCommand.class)) {
+        for (Class<?> auditModel : List.of(LoginAuditEvent.class, LoginAuditCommand.class, OperateAuditCommand.class)) {
             assertThat(auditModel.getDeclaredClasses()).noneMatch(IBaseEnum.class::isAssignableFrom);
             for (Field field : auditModel.getDeclaredFields()) {
                 assertThat(IBaseEnum.class.isAssignableFrom(field.getType()))

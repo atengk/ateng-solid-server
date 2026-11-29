@@ -2,7 +2,10 @@ package io.github.atengk.solid.system.service.remote;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import io.github.atengk.boot.core.audit.OperateTypeEnum;
 import io.github.atengk.boot.core.context.TenantContextHolder;
+import io.github.atengk.boot.core.context.UserContextHolder;
+import io.github.atengk.boot.mybatisplus.context.DataPermissionContextHolder;
 import io.github.atengk.boot.redis.idempotent.RedisIdempotentTemplate;
 import io.github.atengk.boot.redis.idempotent.enums.IdempotentStatus;
 import io.github.atengk.boot.redis.properties.RedisProperties;
@@ -10,32 +13,41 @@ import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.enums.LogStatusEnum;
 import io.github.atengk.solid.common.event.LoginAuditEvent;
 import io.github.atengk.solid.system.api.command.LoginAuditCommand;
+import io.github.atengk.solid.system.api.command.OperateAuditCommand;
 import io.github.atengk.solid.system.entity.SysLoginLog;
+import io.github.atengk.solid.system.entity.SysOperLog;
 import io.github.atengk.solid.system.entity.SysUser;
 import io.github.atengk.solid.system.mapper.SysLoginLogMapper;
+import io.github.atengk.solid.system.mapper.SysOperLogMapper;
 import io.github.atengk.solid.system.mapper.SysUserMapper;
 import io.github.atengk.solid.system.support.AdaptiveRedisSupport;
+import io.github.atengk.solid.system.support.SystemContextSupport;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.redisson.api.RBucket;
 import org.redisson.api.RedissonClient;
 import org.redisson.client.codec.StringCodec;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.env.Environment;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.context.request.RequestContextHolder;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
 import static io.github.atengk.solid.system.support.CacheTestFixtures.adaptiveSupport;
 import static io.github.atengk.solid.system.support.CacheTestFixtures.emptyEnvProvider;
 import static io.github.atengk.solid.system.support.CacheTestFixtures.redisDisabledEnvProvider;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -48,7 +60,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * {@link RemoteAuditLogServiceImpl} 基于 {@link RedisIdempotentTemplate} 幂等去重与离线降级 Layer 1 单元测试。
+ * {@link RemoteAuditLogServiceImpl} 基于 {@link RedisIdempotentTemplate} 幂等去重、操作审计落库与离线降级 Layer 1 单元测试。
  *
  * @author Ateng
  * @since 2026-11-27
@@ -64,6 +76,10 @@ class RemoteAuditLogServiceImplTest {
     @AfterEach
     void clearTenantContext() {
         TenantContextHolder.clear();
+        UserContextHolder.clear();
+        DataPermissionContextHolder.clear();
+        MDC.clear();
+        RequestContextHolder.resetRequestAttributes();
     }
 
     private static AdaptiveRedisSupport adaptiveWithIdempotent(
@@ -129,9 +145,11 @@ class RemoteAuditLogServiceImplTest {
                 .thenReturn(false);
 
         SysLoginLogMapper loginLogMapper = mock(SysLoginLogMapper.class);
+        SysOperLogMapper operLogMapper = mock(SysOperLogMapper.class);
         SysUserMapper userMapper = mock(SysUserMapper.class);
         RemoteAuditLogServiceImpl service = new RemoteAuditLogServiceImpl(
                 loginLogMapper,
+                operLogMapper,
                 userMapper,
                 immediateTxTemplate(),
                 adaptiveWithIdempotent(idempotentTemplate, emptyEnvProvider())
@@ -165,6 +183,7 @@ class RemoteAuditLogServiceImplTest {
 
         RemoteAuditLogServiceImpl service = new RemoteAuditLogServiceImpl(
                 loginLogMapper,
+                mock(SysOperLogMapper.class),
                 userMapper,
                 immediateTxTemplate(),
                 adaptiveWithIdempotent(idempotentTemplate, emptyEnvProvider())
@@ -192,9 +211,11 @@ class RemoteAuditLogServiceImplTest {
                 .thenThrow(new IllegalStateException("redis unreachable"));
 
         SysLoginLogMapper loginLogMapper = mock(SysLoginLogMapper.class);
+        SysOperLogMapper operLogMapper = mock(SysOperLogMapper.class);
         SysUserMapper userMapper = mock(SysUserMapper.class);
         RemoteAuditLogServiceImpl service = new RemoteAuditLogServiceImpl(
                 loginLogMapper,
+                operLogMapper,
                 userMapper,
                 immediateTxTemplate(),
                 adaptiveWithIdempotent(idempotentTemplate, emptyEnvProvider())
@@ -219,6 +240,7 @@ class RemoteAuditLogServiceImplTest {
 
         RemoteAuditLogServiceImpl service = new RemoteAuditLogServiceImpl(
                 loginLogMapper,
+                mock(SysOperLogMapper.class),
                 userMapper,
                 immediateTxTemplate(),
                 adaptiveWithIdempotent(idempotentTemplate, redisDisabledEnvProvider())
@@ -240,6 +262,7 @@ class RemoteAuditLogServiceImplTest {
         SysUserMapper userMapper = mock(SysUserMapper.class);
         RemoteAuditLogServiceImpl service = new RemoteAuditLogServiceImpl(
                 loginLogMapper,
+                mock(SysOperLogMapper.class),
                 userMapper,
                 immediateTxTemplate(),
                 adaptiveWithIdempotent(null, emptyEnvProvider())
@@ -263,6 +286,7 @@ class RemoteAuditLogServiceImplTest {
         SysUserMapper userMapper = mock(SysUserMapper.class);
         RemoteAuditLogServiceImpl service = new RemoteAuditLogServiceImpl(
                 loginLogMapper,
+                mock(SysOperLogMapper.class),
                 userMapper,
                 immediateTxTemplate(),
                 adaptiveWithIdempotent(null, emptyEnvProvider())
@@ -287,5 +311,261 @@ class RemoteAuditLogServiceImplTest {
 
         verify(loginLogMapper, times(1)).insert(any(SysLoginLog.class));
         verifyNoInteractions(userMapper);
+    }
+
+    @Test
+    @DisplayName("recordOperateLog 应当通过 audit:operate:{eventId} 实现幂等防重，并在写库异常时释放键且内部吞并异常")
+    @SuppressWarnings("unchecked")
+    void shouldPersistOperateLogIdempotentlyAndSwallowPersistenceFailureSafely() {
+        assertThat(RemoteAuditLogServiceImpl.OPERATE_EVENT_IDEMPOTENT_PREFIX).isEqualTo("audit:operate:");
+        assertThat(RemoteAuditLogServiceImpl.buildOperateEventIdempotentKey("  ")).isNull();
+        assertThat(RemoteAuditLogServiceImpl.buildOperateEventIdempotentKey(null)).isNull();
+
+        RedissonClient redissonClient = mock(RedissonClient.class);
+        RBucket<String> bucket = mock(RBucket.class);
+        RedisIdempotentTemplate idempotentTemplate = realTemplateBackedByBucket(redissonClient, "solid:", bucket);
+
+        String relativeKey = RemoteAuditLogServiceImpl.buildOperateEventIdempotentKey("evt-op-100");
+        assertThat(relativeKey).isEqualTo("audit:operate:evt-op-100");
+        assertThat(idempotentTemplate.formatKey(relativeKey)).isEqualTo("solid:idempotent:audit:operate:evt-op-100");
+
+        when(bucket.setIfAbsent(IdempotentStatus.TRYING.name(), Duration.ofHours(24)))
+                .thenReturn(true)
+                .thenReturn(false);
+
+        SysOperLogMapper operLogMapper = mock(SysOperLogMapper.class);
+        SysUserMapper userMapper = mock(SysUserMapper.class);
+        RemoteAuditLogServiceImpl service = new RemoteAuditLogServiceImpl(
+                mock(SysLoginLogMapper.class),
+                operLogMapper,
+                userMapper,
+                immediateTxTemplate(),
+                adaptiveWithIdempotent(idempotentTemplate, emptyEnvProvider())
+        );
+
+        OperateAuditCommand cmd = OperateAuditCommand.builder()
+                .eventId("evt-op-100")
+                .tenantId(2001L)
+                .userId(9001L)
+                .userName("alice")
+                .module("个人中心")
+                .operateType(OperateTypeEnum.UPDATE.getCode())
+                .description("更新资料")
+                .status(LogStatusEnum.SUCCESS.getCode())
+                .build();
+
+        service.recordOperateLog(cmd);
+        service.recordOperateLog(cmd);
+
+        verify(bucket, times(2)).setIfAbsent(IdempotentStatus.TRYING.name(), Duration.ofHours(24));
+        verify(bucket, times(1)).set(IdempotentStatus.SUCCESS.name(), Duration.ofHours(24));
+        verify(operLogMapper, times(1)).insert(any(SysOperLog.class));
+
+        // 写库失败：释放 Redis 幂等键但绝不向上抛异常阻断调用方；同 eventId 后续重试成功
+        RBucket<String> retryBucket = mock(RBucket.class);
+        RedisIdempotentTemplate retryTemplate = realTemplateBackedByBucket(redissonClient, "solid:", retryBucket);
+        when(retryBucket.setIfAbsent(IdempotentStatus.TRYING.name(), Duration.ofHours(24))).thenReturn(true);
+
+        SysOperLogMapper failingOnceMapper = mock(SysOperLogMapper.class);
+        when(failingOnceMapper.insert(any(SysOperLog.class)))
+                .thenThrow(new IllegalStateException("db oper write error"))
+                .thenReturn(1);
+
+        RemoteAuditLogServiceImpl retryService = new RemoteAuditLogServiceImpl(
+                mock(SysLoginLogMapper.class),
+                failingOnceMapper,
+                userMapper,
+                immediateTxTemplate(),
+                adaptiveWithIdempotent(retryTemplate, emptyEnvProvider())
+        );
+
+        OperateAuditCommand retryCmd = OperateAuditCommand.builder()
+                .eventId("evt-op-retry-1")
+                .tenantId(0L)
+                .module("个人中心")
+                .status(LogStatusEnum.SUCCESS.getCode())
+                .build();
+        assertThatCode(() -> retryService.recordOperateLog(retryCmd)).doesNotThrowAnyException();
+        verify(retryBucket, times(1)).delete();
+        verify(retryBucket, never()).set(eq(IdempotentStatus.SUCCESS.name()), any());
+
+        retryService.recordOperateLog(retryCmd);
+        verify(retryBucket, times(1)).set(IdempotentStatus.SUCCESS.name(), Duration.ofHours(24));
+        verify(failingOnceMapper, times(2)).insert(any(SysOperLog.class));
+    }
+
+    @Test
+    @DisplayName("recordOperateLog 在脱离 HTTP 上下文线程中应当回查真实用户名、支持超管切租户回查平台租户 0 并清理上下文")
+    void shouldResolveRealUsernameInDetachedThreadAndFallbackPlatformTenantForSuperAdmin() {
+        SysOperLogMapper operLogMapper = mock(SysOperLogMapper.class);
+        SysUserMapper userMapper = mock(SysUserMapper.class);
+        when(userMapper.selectUsernameById(9001L)).thenAnswer(inv -> {
+            assertThat(TenantContextHolder.getTenantIdAsLong()).isEqualTo(2001L);
+            assertThat(DataPermissionContextHolder.isIgnore()).isTrue();
+            return "alice";
+        });
+        when(userMapper.selectUsernameById(1L)).thenAnswer(inv -> {
+            if (Long.valueOf(0L).equals(TenantContextHolder.getTenantIdAsLong())) {
+                return "superadmin";
+            }
+            return null;
+        });
+
+        RemoteAuditLogServiceImpl service = new RemoteAuditLogServiceImpl(
+                mock(SysLoginLogMapper.class),
+                operLogMapper,
+                userMapper,
+                immediateTxTemplate(),
+                adaptiveWithIdempotent(null, emptyEnvProvider())
+        );
+
+        LocalDateTime operateTime = LocalDateTime.of(2026, 11, 29, 10, 30, 0);
+        OperateAuditCommand detachedCmd = OperateAuditCommand.builder()
+                .eventId("evt-op-detached-1")
+                .traceId("trace-op-detached-1")
+                .tenantId(2001L)
+                .userId(9001L)
+                .userName("9001")
+                .module("岗位管理")
+                .operateType(OperateTypeEnum.UPDATE.getCode())
+                .description("修改岗位状态")
+                .requestMethod("PUT")
+                .requestUrl("/admin/system/post/1/status")
+                .clientIp("10.10.1.25")
+                .operateLocation("内网IP")
+                .browser("Chrome 131")
+                .os("Windows 11")
+                .requestParams("{\"status\":1}")
+                .responseResult("{\"code\":200}")
+                .status(0)
+                .costTime(42L)
+                .extraJson("{\"targetId\":\"1\"}")
+                .operateTime(operateTime)
+                .build();
+
+        CompletableFuture.runAsync(() -> {
+            RequestContextHolder.resetRequestAttributes();
+            service.recordOperateLog(detachedCmd);
+        }).join();
+
+        ArgumentCaptor<SysOperLog> captor = ArgumentCaptor.forClass(SysOperLog.class);
+        verify(operLogMapper).insert(captor.capture());
+        SysOperLog saved = captor.getValue();
+        assertThat(saved.getTenantId()).isEqualTo(2001L);
+        assertThat(saved.getTraceId()).isEqualTo("trace-op-detached-1");
+        assertThat(saved.getUserId()).isEqualTo(9001L);
+        assertThat(saved.getUserName()).isEqualTo("alice");
+        assertThat(saved.getModule()).isEqualTo("岗位管理");
+        assertThat(saved.getOperateType()).isEqualTo(OperateTypeEnum.UPDATE.getCode());
+        assertThat(saved.getOperateLocation()).isEqualTo("内网IP");
+        assertThat(saved.getExtraJson()).isEqualTo("{\"targetId\":\"1\"}");
+        assertThat(saved.getOperateTime()).isEqualTo(operateTime);
+        assertThat(TenantContextHolder.getTenantId()).isNull();
+        assertThat(DataPermissionContextHolder.isIgnore()).isFalse();
+
+        // 超管切换至租户 2001 操作，在 2001 查不到时自动回查平台租户 0
+        service.recordOperateLog(OperateAuditCommand.builder()
+                .eventId("evt-op-super-1")
+                .tenantId(2001L)
+                .userId(1L)
+                .userName("1")
+                .module("系统参数")
+                .operateType(OperateTypeEnum.INSERT.getCode())
+                .status(0)
+                .build());
+
+        verify(operLogMapper, times(2)).insert(captor.capture());
+        SysOperLog superSaved = captor.getValue();
+        assertThat(superSaved.getTenantId()).isEqualTo(2001L);
+        assertThat(superSaved.getUserName()).isEqualTo("superadmin");
+    }
+
+    @Test
+    @DisplayName("recordOperateLog 应当执行空值兜底、SQL/堆栈脱敏、字段长度截断与本地有界去重")
+    void shouldSanitizeTruncateAndBoundLocalDedupForOperateLog() {
+        SysOperLogMapper operLogMapper = mock(SysOperLogMapper.class);
+        SysUserMapper userMapper = mock(SysUserMapper.class);
+        when(userMapper.selectUsernameById(404L)).thenReturn(null);
+
+        RemoteAuditLogServiceImpl service = new RemoteAuditLogServiceImpl(
+                mock(SysLoginLogMapper.class),
+                operLogMapper,
+                userMapper,
+                immediateTxTemplate(),
+                adaptiveWithIdempotent(null, redisDisabledEnvProvider())
+        );
+
+        service.recordOperateLog(null);
+        verify(operLogMapper, never()).insert(any(SysOperLog.class));
+
+        String masked = "系统内部处理异常，详情请检索服务端日志";
+        String overShort = "A".repeat(120);
+        String overMethod = "METHOD_TOO_LONG_123456";
+        String overLoc = "L".repeat(200);
+        String overDesc = "D".repeat(320);
+        String overUrl = "/admin/" + "U".repeat(600);
+        String overText = "P".repeat(17_000);
+
+        service.recordOperateLog(OperateAuditCommand.builder()
+                .eventId("  ")
+                .traceId(overShort)
+                .userId(404L)
+                .userName("fallback-actor")
+                .requestMethod(overMethod)
+                .operateLocation(overLoc)
+                .description(overDesc)
+                .requestUrl(overUrl)
+                .clientIp(overShort)
+                .browser(overShort)
+                .os(overShort)
+                .requestParams(overText)
+                .responseResult(overText)
+                .extraJson(overText)
+                .errorMsg("SELECT password FROM sys_user WHERE id = 1")
+                .build());
+
+        ArgumentCaptor<SysOperLog> captor = ArgumentCaptor.forClass(SysOperLog.class);
+        verify(operLogMapper, times(1)).insert(captor.capture());
+        SysOperLog first = captor.getValue();
+        assertThat(first.getTenantId()).isEqualTo(0L);
+        assertThat(first.getUserName()).isEqualTo("fallback-actor");
+        assertThat(first.getModule()).isEmpty();
+        assertThat(first.getOperateType()).isEqualTo(OperateTypeEnum.OTHER.getCode());
+        assertThat(first.getStatus()).isEqualTo(LogStatusEnum.SUCCESS.getCode());
+        assertThat(first.getCostTime()).isZero();
+        assertThat(first.getOperateTime()).isNotNull();
+        assertThat(first.getTraceId()).hasSize(64);
+        assertThat(first.getRequestMethod()).hasSize(16);
+        assertThat(first.getOperateLocation()).hasSize(128);
+        assertThat(first.getDescription()).hasSize(255);
+        assertThat(first.getRequestUrl()).hasSize(500);
+        assertThat(first.getClientIp()).hasSize(64);
+        assertThat(first.getBrowser()).hasSize(64);
+        assertThat(first.getOs()).hasSize(64);
+        assertThat(first.getRequestParams()).hasSize(16_000);
+        assertThat(first.getResponseResult()).hasSize(16_000);
+        assertThat(first.getExtraJson()).hasSize(16_000);
+        assertThat(first.getErrorMsg()).isEqualTo(masked);
+        assertThat(service.localOperateDedupSize()).isZero();
+
+        // 堆栈信息脱敏
+        service.recordOperateLog(OperateAuditCommand.builder()
+                .eventId("evt-op-stack-1")
+                .module("个人中心")
+                .status(1)
+                .errorMsg("RuntimeException: fail\n\tat io.github.atengk.Test.call(Test.java:12)")
+                .build());
+        verify(operLogMapper, times(2)).insert(captor.capture());
+        assertThat(captor.getValue().getErrorMsg()).isEqualTo(masked);
+
+        // 本地去重表超过 10000 上限自动淘汰
+        for (int i = 0; i < 10_040; i++) {
+            service.recordOperateLog(OperateAuditCommand.builder()
+                    .eventId("evt-op-cap-" + i)
+                    .module("测试")
+                    .status(0)
+                    .build());
+        }
+        assertThat(service.localOperateDedupSize()).isLessThanOrEqualTo(AdaptiveRedisSupport.DEFAULT_LOCAL_MAX_CAPACITY);
     }
 }

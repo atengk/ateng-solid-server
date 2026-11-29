@@ -1,15 +1,13 @@
-package io.github.atengk.solid.auth.security;
+package io.github.atengk.solid.security;
 
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.satoken.util.LoginHelper;
-import io.github.atengk.solid.auth.result.AuthResultCode;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
-import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.servlet.HandlerInterceptor;
 
@@ -20,7 +18,6 @@ import org.springframework.web.servlet.HandlerInterceptor;
  * @author Ateng
  * @since 2026-11-25
  */
-@Component
 @RequiredArgsConstructor
 public class TenantAvailabilityInterceptor implements HandlerInterceptor {
 
@@ -37,14 +34,14 @@ public class TenantAvailabilityInterceptor implements HandlerInterceptor {
                 || SolidConstants.PLATFORM_TENANT_ID_STR.equals(ownerTenantId.trim())) {
             return true;
         }
-        if (!solidTenantProperties.isEnabled()) {
+        if (solidTenantProperties == null || !solidTenantProperties.isEnabled()) {
             LoginHelper.logout(SolidConstants.ADMIN_LOGIN_TYPE);
-            throw new BusinessException(AuthResultCode.TENANT_UNAVAILABLE);
+            throw new BusinessException(SolidConstants.TENANT_UNAVAILABLE_CODE, SolidConstants.TENANT_UNAVAILABLE_MSG);
         }
         Long tenantId = parseTenantId(ownerTenantId);
         if (tenantId == null || !remoteTenantService.isTenantAvailable(tenantId)) {
             LoginHelper.logout(SolidConstants.ADMIN_LOGIN_TYPE);
-            throw new BusinessException(AuthResultCode.TENANT_UNAVAILABLE);
+            throw new BusinessException(SolidConstants.TENANT_UNAVAILABLE_CODE, SolidConstants.TENANT_UNAVAILABLE_MSG);
         }
         return true;
     }

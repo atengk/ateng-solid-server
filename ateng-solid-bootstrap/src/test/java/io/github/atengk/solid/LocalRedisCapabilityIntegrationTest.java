@@ -27,6 +27,7 @@ import io.github.atengk.solid.system.bootstrap.SuperAdminBootstrapper;
 import io.github.atengk.solid.system.entity.SysLoginLog;
 import io.github.atengk.solid.system.mapper.SysDeptMapper;
 import io.github.atengk.solid.system.mapper.SysLoginLogMapper;
+import io.github.atengk.solid.system.mapper.SysOperLogMapper;
 import io.github.atengk.solid.system.mapper.SysRoleMapper;
 import io.github.atengk.solid.system.mapper.SysUserMapper;
 import io.github.atengk.solid.system.mapper.SysUserRoleMapper;
@@ -147,6 +148,8 @@ class LocalRedisCapabilityIntegrationTest extends LocalMiddlewareTestSupport {
     private SysUserRoleMapper sysUserRoleMapper;
     @Autowired
     private SysLoginLogMapper sysLoginLogMapper;
+    @Autowired
+    private SysOperLogMapper sysOperLogMapper;
     @Autowired
     private TransactionTemplate transactionTemplate;
     @Autowired
@@ -659,7 +662,7 @@ class LocalRedisCapabilityIntegrationTest extends LocalMiddlewareTestSupport {
                     }
             );
             RemoteAuditLogServiceImpl retryService = new RemoteAuditLogServiceImpl(
-                    failingOnceMapper, sysUserMapper, transactionTemplate, adaptiveRedisSupport
+                    failingOnceMapper, sysOperLogMapper, sysUserMapper, transactionTemplate, adaptiveRedisSupport
             );
             LoginAuditCommand retryCmd = LoginAuditCommand.builder()
                     .eventId(retryEventId)

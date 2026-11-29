@@ -23,6 +23,7 @@
     <modules>
         <module>ateng-solid-common</module>
         <module>ateng-solid-system-api</module>
+        <module>ateng-solid-security</module>
         <module>ateng-solid-system</module>
         <module>ateng-solid-auth</module>
         <module>ateng-solid-bootstrap</module>
@@ -74,6 +75,11 @@
             <dependency>
                 <groupId>io.github.atengk</groupId>
                 <artifactId>ateng-solid-system-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.atengk</groupId>
+                <artifactId>ateng-solid-security</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

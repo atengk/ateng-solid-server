@@ -25,6 +25,10 @@
             <groupId>io.github.atengk</groupId>
             <artifactId>ateng-solid-system</artifactId>
         </dependency>
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-solid-security</artifactId>
+        </dependency>
 
         <!-- 迁移底座（已随 ateng-boot:1.2.0 正式发布并锁版启用） -->
         <dependency>

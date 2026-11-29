@@ -16,7 +16,13 @@ import com.tngtech.archunit.lang.CompositeArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
 import io.github.atengk.boot.satoken.annotation.Anonymous;
-import io.github.atengk.solid.auth.security.TenantAvailabilityInterceptor;
+import io.github.atengk.solid.cloud.ArchGuardCloudShellStub;
+import io.github.atengk.solid.common.ArchGuardForbiddenCommonToBootstrapSample;
+import io.github.atengk.solid.common.ArchGuardForbiddenCommonToCloudSample;
+import io.github.atengk.solid.common.ArchGuardValidCommonSample;
+import io.github.atengk.solid.security.ArchGuardSecurityViolationSamples;
+import io.github.atengk.solid.security.ArchGuardValidSecuritySample;
+import io.github.atengk.solid.security.TenantAvailabilityInterceptor;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -172,6 +178,44 @@ class ArchitectureGuardTest {
             .should().dependOnClassesThat().resideInAPackage(SERVLET_PACKAGE_PREFIX)
             .allowEmptyShould(true);
 
+    private static final ArchRule SHARED_CORE_ISOLATION_RULE = noClasses()
+            .that().resideInAnyPackage(
+                    "io.github.atengk.solid.common..",
+                    "io.github.atengk.solid.system.api..",
+                    "io.github.atengk.solid.security..",
+                    "io.github.atengk.solid.system..",
+                    "io.github.atengk.solid.auth.."
+            )
+            .should().dependOnClassesThat(
+                    resideInAnyPackage(
+                            "org.springframework.cloud..",
+                            "org.apache.dubbo..",
+                            "io.github.atengk.cloud..",
+                            "reactor..",
+                            "org.springframework.web.reactive..",
+                            "io.github.atengk.solid.cloud.."
+                    ).or(BOOTSTRAP_SCOPE)
+            )
+            .allowEmptyShould(true);
+
+    private static final ArchRule SECURITY_MODULE_ISOLATION_RULE = noClasses()
+            .that().resideInAPackage("io.github.atengk.solid.security..")
+            .should().dependOnClassesThat(
+                    (resideInAPackage("io.github.atengk.solid.system..")
+                            .and(resideOutsideOfPackage("io.github.atengk.solid.system.api..")))
+                            .or(resideInAnyPackage(
+                                    "io.github.atengk.solid.auth..",
+                                    "com.baomidou..",
+                                    "javax.sql..",
+                                    "org.springframework.jdbc..",
+                                    "jakarta.persistence..",
+                                    "org.springframework.data.redis..",
+                                    "org.redisson..",
+                                    "io.github.atengk.boot.redis.."
+                            ))
+            )
+            .allowEmptyShould(true);
+
     private static JavaClasses importedClasses;
 
     @BeforeAll
@@ -182,13 +226,14 @@ class ArchitectureGuardTest {
     }
 
     @Test
-    @DisplayName("1. auth 模块禁止直接依赖 system 除 system.api 外的全部实现包")
+    @DisplayName("1. auth 模块禁止依赖 system 除 system.api 外的全部实现包与 security 护栏模块")
     void authMustNotDependOnSystemImplementation() {
         noClasses()
                 .that().resideInAPackage("io.github.atengk.solid.auth..")
                 .should().dependOnClassesThat(
-                        resideInAPackage("io.github.atengk.solid.system..")
-                                .and(resideOutsideOfPackage("io.github.atengk.solid.system.api.."))
+                        (resideInAPackage("io.github.atengk.solid.system..")
+                                .and(resideOutsideOfPackage("io.github.atengk.solid.system.api..")))
+                                .or(resideInAPackage("io.github.atengk.solid.security.."))
                 )
                 .allowEmptyShould(true)
                 .check(importedClasses);
@@ -277,24 +322,30 @@ class ArchitectureGuardTest {
     }
 
     @Test
-    @DisplayName("10. system 模块严禁反向依赖 auth 模块")
+    @DisplayName("10. system 模块严禁反向依赖 auth 与 security 模块")
     void systemMustNotDependOnAuth() {
         noClasses()
                 .that().resideInAPackage("io.github.atengk.solid.system..")
-                .should().dependOnClassesThat().resideInAPackage("io.github.atengk.solid.auth..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "io.github.atengk.solid.auth..",
+                        "io.github.atengk.solid.security.."
+                )
                 .allowEmptyShould(true)
                 .check(importedClasses);
     }
 
     @Test
-    @DisplayName("11. common 模块严禁反向依赖 system、auth 或 bootstrap 上层模块")
+    @DisplayName("11. common 模块严禁反向依赖 system、auth、security、bootstrap 或 cloud 上层模块")
     void commonMustNotDependOnUpstreamModules() {
         noClasses()
                 .that().resideInAPackage("io.github.atengk.solid.common..")
                 .should().dependOnClassesThat(
-                        resideInAPackage("io.github.atengk.solid.system..")
-                                .or(resideInAPackage("io.github.atengk.solid.auth.."))
-                                .or(BOOTSTRAP_SCOPE)
+                        resideInAnyPackage(
+                                "io.github.atengk.solid.system..",
+                                "io.github.atengk.solid.auth..",
+                                "io.github.atengk.solid.security..",
+                                "io.github.atengk.solid.cloud.."
+                        ).or(BOOTSTRAP_SCOPE)
                 )
                 .allowEmptyShould(true)
                 .check(importedClasses);
@@ -316,7 +367,7 @@ class ArchitectureGuardTest {
     @DisplayName("14. system-api 全部 DTO 与 Command 类必须实现 Serializable（排除 Lombok Builder）")
     void systemApiDtosAndCommandsMustImplementSerializable() {
         assertThat(importedClasses.stream().filter(SYSTEM_API_DTO_OR_COMMAND_SCOPE.and(CONCRETE_DTO_OR_COMMAND)))
-                .hasSizeGreaterThanOrEqualTo(9);
+                .hasSizeGreaterThanOrEqualTo(10);
         SYSTEM_API_SERIALIZABLE_RULE.check(importedClasses);
     }
 
@@ -327,7 +378,19 @@ class ArchitectureGuardTest {
     }
 
     @Test
-    @DisplayName("守卫自检：规则 5、9、12~15 对正负单点样本必须精确触发或放行（防逻辑空洞与假阳性）")
+    @DisplayName("16. 共享业务与安全核严禁引入 Cloud、Dubbo、Reactive 或任何启动壳依赖")
+    void sharedCoreMustRemainCloudAndShellAgnostic() {
+        SHARED_CORE_ISOLATION_RULE.check(importedClasses);
+    }
+
+    @Test
+    @DisplayName("17. security 共享护栏模块严禁依赖 system 实现、auth、持久层或 Redis")
+    void securityModuleMustRemainStatelessAndPersistenceFree() {
+        SECURITY_MODULE_ISOLATION_RULE.check(importedClasses);
+    }
+
+    @Test
+    @DisplayName("守卫自检：规则 5、9、12~17 对正负单点样本必须精确触发或放行（防逻辑空洞与假阳性）")
     void shouldCatchSingleViolationSamplesOnSelfCheck() {
         JavaClasses bootstrapControllerSample = new ClassFileImporter().importClasses(ForbiddenBootstrapController.class);
         assertThatThrownBy(() -> BOOTSTRAP_PURITY_RULE.check(bootstrapControllerSample))
@@ -383,6 +446,54 @@ class ArchitectureGuardTest {
         JavaClasses validInterceptorServletSample = new ClassFileImporter()
                 .importClasses(ValidHandlerInterceptorServletUser.class);
         servletInterceptorSelfCheckRule.check(validInterceptorServletSample);
+
+        // 规则 16 正反单点样本（独立顶层类，避免 NestHost 引起 BOOTSTRAP_SCOPE 假阳性）
+        JavaClasses validCommonSample = new ClassFileImporter()
+                .importClasses(ArchGuardValidCommonSample.class, io.github.atengk.solid.common.constant.SolidConstants.class);
+        SHARED_CORE_ISOLATION_RULE.check(validCommonSample);
+
+        JavaClasses forbiddenCommonToCloudSample = new ClassFileImporter()
+                .importClasses(ArchGuardForbiddenCommonToCloudSample.class, ArchGuardCloudShellStub.class);
+        assertThatThrownBy(() -> SHARED_CORE_ISOLATION_RULE.check(forbiddenCommonToCloudSample))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses forbiddenCommonToBootstrapSample = new ClassFileImporter()
+                .importClasses(ArchGuardForbiddenCommonToBootstrapSample.class, SolidApplication.class);
+        assertThatThrownBy(() -> SHARED_CORE_ISOLATION_RULE.check(forbiddenCommonToBootstrapSample))
+                .isInstanceOf(AssertionError.class);
+
+        // 规则 16 & 17 security 模块正反单点样本
+        JavaClasses validSecuritySample = new ClassFileImporter()
+                .importClasses(
+                        ArchGuardValidSecuritySample.class,
+                        io.github.atengk.solid.common.constant.SolidConstants.class,
+                        io.github.atengk.solid.system.api.service.RemoteAuditLogService.class
+                );
+        SHARED_CORE_ISOLATION_RULE.check(validSecuritySample);
+        SECURITY_MODULE_ISOLATION_RULE.check(validSecuritySample);
+
+        JavaClasses forbiddenSecurityToSystemSample = new ClassFileImporter()
+                .importClasses(ArchGuardSecurityViolationSamples.ToSystemImpl.class,
+                        io.github.atengk.solid.system.entity.SysUser.class);
+        assertThatThrownBy(() -> SECURITY_MODULE_ISOLATION_RULE.check(forbiddenSecurityToSystemSample))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses forbiddenSecurityToAuthSample = new ClassFileImporter()
+                .importClasses(ArchGuardSecurityViolationSamples.ToAuth.class,
+                        io.github.atengk.solid.auth.result.AuthResultCode.class);
+        assertThatThrownBy(() -> SECURITY_MODULE_ISOLATION_RULE.check(forbiddenSecurityToAuthSample))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses forbiddenSecurityToJdbcSample = new ClassFileImporter()
+                .importClasses(ArchGuardSecurityViolationSamples.ToJdbc.class, javax.sql.DataSource.class);
+        assertThatThrownBy(() -> SECURITY_MODULE_ISOLATION_RULE.check(forbiddenSecurityToJdbcSample))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses forbiddenSecurityToRedisSample = new ClassFileImporter()
+                .importClasses(ArchGuardSecurityViolationSamples.ToRedis.class,
+                        org.springframework.data.redis.core.StringRedisTemplate.class);
+        assertThatThrownBy(() -> SECURITY_MODULE_ISOLATION_RULE.check(forbiddenSecurityToRedisSample))
+                .isInstanceOf(AssertionError.class);
     }
 
     private static boolean hasHttpMappingAnnotation(Collection<? extends JavaAnnotation<?>> annotations) {

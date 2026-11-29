@@ -1,23 +1,22 @@
-package io.github.atengk.solid.system.security;
+package io.github.atengk.solid.security;
 
 import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.boot.satoken.cache.UserRolePermissionLoader;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.system.api.service.RemotePermissionService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import java.util.Collections;
 import java.util.List;
 
 /**
- * Sa-Token 二级权限缓存回源加载器 SPI 实现：全面实现 {@link UserRolePermissionLoader} 三参重载（含 {@code loginType} 与 {@code tenantId}），隔离非管理端账号体系并透传显式租户边界。
+ * Sa-Token 二级权限缓存回源加载器 SPI 实现：全面实现 {@link UserRolePermissionLoader} 三参重载（含 {@code loginType} 与 {@code tenantId}），
+ * 隔离非管理端账号体系并透传显式租户边界。
  *
  * @author Ateng
  * @since 2026-11-25
  */
-@Component
 @RequiredArgsConstructor
 public class SolidUserRolePermissionLoader implements UserRolePermissionLoader {
 

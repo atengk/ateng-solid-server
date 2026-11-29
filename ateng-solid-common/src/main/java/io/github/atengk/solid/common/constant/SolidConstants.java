@@ -85,4 +85,14 @@ public final class SolidConstants {
      * 密码慢哈希专用虚拟/平台线程池名称
      */
     public static final String PASSWORD_HASH_POOL_NAME = "password-hash";
+
+    /**
+     * 所属租户不存在、已停用或已过授权有效期的统一业务错误码（对齐 {@code AuthResultCode.TENANT_UNAVAILABLE}）
+     */
+    public static final int TENANT_UNAVAILABLE_CODE = 101005;
+
+    /**
+     * 所属租户不存在、已停用或已过授权有效期的默认错误提示文案
+     */
+    public static final String TENANT_UNAVAILABLE_MSG = "所属租户不存在、已停用或已过期，请联系平台管理员";
 }
