@@ -1,6 +1,6 @@
 # ateng-solid-cloud-gateway · 边缘零信任网关启动壳
 
-> 一句话定位：[`ateng-solid-cloud`](../README.md) 的独占 WebFlux/Netty 微服务边缘网关启动壳（业务口 `8080` / `prod` 管理口 `18080`），集中收敛静态/Nacos 动态路由、`CORS`、`C9` `Sa-Token` 鉴权、`SA-SAME-TOKEN` 签发与 `B28`/`C10` 生产双端口防线。
+> 一句话定位：[`ateng-solid-cloud`](../README.md) 的独占 WebFlux/Netty 微服务边缘网关启动壳（业务口 `28100` / `prod` 管理口 `29100`），集中收敛静态/Nacos 动态路由、`CORS`、`C9` `Sa-Token` 鉴权、`SA-SAME-TOKEN` 签发与 `B28`/`C10` 生产双端口防线。
 
 ---
 
@@ -11,7 +11,7 @@
 | 入口与架构隔离 | `SolidCloudGatewayApplication` | `spring.main.web-application-type: reactive` | 禁 Servlet/MVC/业务核/Dubbo/字段注入 | [`GatewayArchitectureGuardTest`](./src/test/java/io/github/atengk/solid/cloud/gateway/GatewayArchitectureGuardTest.java) |
 | 静态/动态路由 & CORS | `/admin/{auth,system}/**`、`/storage/local/download` | `ateng.cloud.gateway.dynamic-route`、`DedupeResponseHeader(..., RETAIN_FIRST)` | 禁止 `StripPrefix`；`prod` `CORS` Fail-Closed | [`GatewayYamlBaselineTest`](./src/test/java/io/github/atengk/solid/cloud/gateway/GatewayYamlBaselineTest.java) · [`CloudConfigTemplatesContractTest`](./src/test/java/io/github/atengk/solid/cloud/gateway/CloudConfigTemplatesContractTest.java) |
 | 边缘零信任鉴权 (`C9`) | `SaTokenGatewayFilter` | `sa-token.token-name: satoken`、`super-admin-roles: [super_admin]` | `allow-header: false`；注 `SA-SAME-TOKEN` | [`CloudGatewaySecurityAndObservabilityTest`](./src/test/java/io/github/atengk/solid/cloud/gateway/CloudGatewaySecurityAndObservabilityTest.java) |
-| 观测与双端口 (`B28`/`C10`) | `/actuator/{health,atengGateway,nacosService}` | `management.server.port: 18080`、`stealth-mode: true`、`hyphenated-path: false` | 无 Token 返 `404`；禁短横线旁路 | [`CloudGatewayProdObservabilityStealthTest`](./src/test/java/io/github/atengk/solid/cloud/gateway/CloudGatewayProdObservabilityStealthTest.java) |
+| 观测与双端口 (`B28`/`C10`) | `/actuator/{health,atengGateway,nacosService}` | `management.server.port: 29100`、`stealth-mode: true`、`hyphenated-path: false` | 无 Token 返 `404`；禁短横线旁路 | [`CloudGatewayProdObservabilityStealthTest`](./src/test/java/io/github/atengk/solid/cloud/gateway/CloudGatewayProdObservabilityStealthTest.java) |
 
 ---
 
@@ -35,7 +35,7 @@
 
 | 组件 / 配置切面 | 载体位置 | 核心行为与收口范围 |
 | :--- | :--- | :--- |
-| 启动入口 | [`SolidCloudGatewayApplication`](./src/main/java/io/github/atengk/solid/cloud/gateway/SolidCloudGatewayApplication.java) | `@SpringBootApplication` 启动 Netty 响应式容器（业务口 `8080` / `prod` 管理口 `18080`） |
+| 启动入口 | [`SolidCloudGatewayApplication`](./src/main/java/io/github/atengk/solid/cloud/gateway/SolidCloudGatewayApplication.java) | `@SpringBootApplication` 启动 Netty 响应式容器（业务口 `28100` / `prod` 管理口 `29100`） |
 | 静态保底与动态路由 | [`application.yml`](./src/main/resources/application.yml) · [`gateway-routes.json`](../../deploy/nacos/gateway-routes.json) | 收敛 `solid-auth`（`/admin/auth/**` ➔ `lb://ateng-solid-cloud-auth`）、`solid-system`（`/admin/system/**` ➔ `lb://ateng-solid-cloud-system`）、`solid-storage-local`（`/storage/local/download` ➔ `lb://ateng-solid-cloud-system`） |
 | 集中鉴权与 `Same-Token` | [`application.yml`](./src/main/resources/application.yml) | 对齐 `sa-token.token-name: satoken`（绑定 `default-login-type: admin` 对应请求头 `satoken-admin`）、放行 `/admin/auth/captcha`、`/admin/auth/login` 与 `/storage/local/download`，并向下游全量注入 `SA-SAME-TOKEN` |
 | 超管切租户收敛与下沉复核 | [`application.yml`](./src/main/resources/application.yml) | 关闭普通租户请求头覆盖（`allow-header: false`），开启 `allow-super-admin-switch: true` 且严格锁定 `super-admin-roles: [super_admin]`（剔除 `"admin"`）；故意不实现 `GatewayTenantSwitchValidator`，由下游 `security` 权威校验 |
@@ -86,8 +86,8 @@ spring.cloud.gateway.globalcors:
   cors-configurations:
     "[/**]":
       allowed-origins:
-        - http://localhost:5173
-        - http://127.0.0.1:5173
+        - http://localhost:${SOLID_DEV_WEB_PORT:28000}
+        - http://127.0.0.1:${SOLID_DEV_WEB_PORT:28000}
 # prod: 默认关闭（Fail-Closed），仅按 SOLID_CORS_ENABLED + SOLID_CORS_ALLOWED_ORIGINS 显式开启
 ```
 
@@ -152,7 +152,7 @@ ateng:
 # application-prod.yml（生产双端口隔离与 stealth-mode）
 management:
   server:
-    port: ${SOLID_GATEWAY_MANAGEMENT_PORT:18080}
+    port: ${SOLID_GATEWAY_MANAGEMENT_PORT:29100}
     address: ${SOLID_MANAGEMENT_ADDRESS:127.0.0.1}
   endpoints:
     web:
@@ -168,10 +168,10 @@ ateng:
 **2. 生产端点访问对照矩阵**
 
 ```text
-GET :8080/actuator/health             -> HTTP 404（主业务端口物理隔离）
-GET :18080/actuator/health/readiness  -> HTTP 200（仅 {status: UP}，hide details）
-GET :18080/actuator/atengGateway      -> 无授权 Token 返 HTTP 404；带 X-Actuator-Token 返 HTTP 200
-GET :18080/actuator/ateng-gateway     -> HTTP 404（C10 禁用短横线旁路）
+GET :28100/actuator/health             -> HTTP 404（主业务端口物理隔离）
+GET :29100/actuator/health/readiness  -> HTTP 200（仅 {status: UP}，hide details）
+GET :29100/actuator/atengGateway      -> 无授权 Token 返 HTTP 404；带 X-Actuator-Token 返 HTTP 200
+GET :29100/actuator/ateng-gateway     -> HTTP 404（C10 禁用短横线旁路）
 ```
 
 **3. 边界与防御**
@@ -202,7 +202,7 @@ bash scripts/cloud.sh start gateway
 
 ## 5. 完整配置清单与文档索引
 
-- **关键配置项与环境变量**：`server.port`（`8080`）、`management.server.port`（`${SOLID_GATEWAY_MANAGEMENT_PORT:18080}`）、`spring.cloud.gateway.routes`、`ateng.cloud.gateway.dynamic-route.{enabled,data-id}`（`${SOLID_GATEWAY_DYNAMIC_ROUTE_ENABLED:true}`）、`ateng.cloud.gateway.endpoint.{enabled,hyphenated-path}`、`sa-token.token-name: satoken`、`ateng.boot.satoken.gateway.{allow-header,allow-super-admin-switch,super-admin-roles,exclude-paths}`、`ateng.boot.observability.security.stealth-mode`、`SOLID_CORS_{ENABLED,ALLOWED_ORIGINS}`、`SOLID_ACTUATOR_{TOKEN,ALLOWED_IPS,EXPOSURE_INCLUDE}`。
+- **关键配置项与环境变量**：`server.port`（`${SOLID_GATEWAY_PORT:28100}`）、`management.server.port`（`${SOLID_GATEWAY_MANAGEMENT_PORT:29100}`）、`spring.cloud.gateway.routes`、`ateng.cloud.gateway.dynamic-route.{enabled,data-id}`（`${SOLID_GATEWAY_DYNAMIC_ROUTE_ENABLED:true}`）、`ateng.cloud.gateway.endpoint.{enabled,hyphenated-path}`、`sa-token.token-name: satoken`、`ateng.boot.satoken.gateway.{allow-header,allow-super-admin-switch,super-admin-roles,exclude-paths}`、`ateng.boot.observability.security.stealth-mode`、`SOLID_DEV_WEB_PORT`、`SOLID_CORS_{ENABLED,ALLOWED_ORIGINS}`、`SOLID_ACTUATOR_{TOKEN,ALLOWED_IPS,EXPOSURE_INCLUDE}`。
 - **父模块与兄弟壳**：[`../README.md`](../README.md) · [`../CONTEXT.md`](../CONTEXT.md) · [`../ateng-solid-cloud-auth/README.md`](../ateng-solid-cloud-auth/README.md) · [`../ateng-solid-cloud-system/README.md`](../ateng-solid-cloud-system/README.md)
 - **架构决策与规格**：[`ADR-0008`](../../docs/adr/0008-cloud-shells-runtime-and-security-convergence.md) · [`Spec 5` 规格](../../docs/specs/spec5-cloud-coexistence-spec.md)
 - **后端架构决策与规格**：[`ADR-0008`](../../docs/adr/0008-cloud-shells-runtime-and-security-convergence.md) · [`Spec 5` 规格](../../docs/specs/spec5-cloud-coexistence-spec.md)

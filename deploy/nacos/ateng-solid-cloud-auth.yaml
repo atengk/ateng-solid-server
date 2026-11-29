@@ -9,7 +9,7 @@
 # ==============================================================================
 
 server:
-  port: ${SOLID_AUTH_PORT:9100}
+  port: ${SOLID_AUTH_PORT:28101}
   shutdown: graceful
 
 spring:
@@ -23,7 +23,7 @@ dubbo:
 
 management:
   server:
-    port: ${SOLID_AUTH_MANAGEMENT_PORT:19100}
+    port: ${SOLID_AUTH_MANAGEMENT_PORT:29101}
     address: ${SOLID_MANAGEMENT_ADDRESS:127.0.0.1}
   endpoints:
     web:

@@ -1,5 +1,5 @@
 server:
-  port: ${SOLID_GATEWAY_PORT:8080}
+  port: ${SOLID_GATEWAY_PORT:28100}
   shutdown: graceful
 
 spring:

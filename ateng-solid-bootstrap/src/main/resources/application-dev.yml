@@ -50,8 +50,8 @@ ateng:
         allow-localhost: true
         allow-credentials: false
         allowed-origins:
-          - http://127.0.0.1:5173
-          - http://localhost:5173
+          - http://127.0.0.1:${SOLID_DEV_WEB_PORT:28000}
+          - http://localhost:${SOLID_DEV_WEB_PORT:28000}
     mybatis-plus:
       sql-log:
         enabled: true

@@ -251,6 +251,7 @@ class ConfigurationBaselineIntegrationTest {
         List<PropertySource<?>> baseSources = loader.load("base", new ClassPathResource("application.yml"));
         assertThat(baseSources).hasSize(1);
         PropertySource<?> base = baseSources.getFirst();
+        assertThat(base.getProperty("server.port")).isEqualTo("${SOLID_SERVER_PORT:28100}");
         assertThat(base.getProperty("ateng.boot.web.ratelimit.enabled")).isEqualTo(true);
         assertThat(base.getProperty("ateng.boot.web.ratelimit.key-prefix"))
                 .isEqualTo("${SOLID_REDIS_KEY_PREFIX:solid:}rate_limit:");
@@ -298,6 +299,10 @@ class ConfigurationBaselineIntegrationTest {
         PropertySource<?> devYaml = devSources.getFirst();
         assertThat(devYaml.getProperty("spring.config.import"))
                 .isEqualTo("optional:classpath:application-local.yml");
+        assertThat(devYaml.getProperty("ateng.boot.web.cors.allowed-origins[0]"))
+                .isEqualTo("http://127.0.0.1:${SOLID_DEV_WEB_PORT:28000}");
+        assertThat(devYaml.getProperty("ateng.boot.web.cors.allowed-origins[1]"))
+                .isEqualTo("http://localhost:${SOLID_DEV_WEB_PORT:28000}");
         assertThat(devYaml.getProperty("spring.datasource.hikari.maximum-pool-size")).isEqualTo(10);
         assertThat(devYaml.getProperty("spring.data.redis.lettuce.pool.max-active")).isEqualTo(8);
         assertThat(devYaml.getProperty("ateng.boot.redis.redisson.connection-pool-size")).isEqualTo(16);
@@ -327,7 +332,7 @@ class ConfigurationBaselineIntegrationTest {
         assertThat(prod.getProperty("ateng.boot.mybatis-plus.tenant.enabled")).isEqualTo("${SOLID_TENANT_ENABLED:false}");
         assertThat(prod.getProperty("ateng.solid.init.super-admin-password"))
                 .isEqualTo("${SOLID_INIT_SUPER_ADMIN_PASSWORD:}");
-        assertThat(prod.getProperty("management.server.port")).isEqualTo("${SOLID_MANAGEMENT_PORT:8081}");
+        assertThat(prod.getProperty("management.server.port")).isEqualTo("${SOLID_MANAGEMENT_PORT:29100}");
         assertThat(prod.getProperty("management.server.address")).isEqualTo("${SOLID_MANAGEMENT_ADDRESS:127.0.0.1}");
         assertThat(prod.getProperty("management.endpoints.web.exposure.include"))
                 .isEqualTo("${SOLID_ACTUATOR_EXPOSURE_INCLUDE:health,info,prometheus,preStop}");

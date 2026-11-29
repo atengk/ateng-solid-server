@@ -9,7 +9,7 @@
 # ==============================================================================
 
 server:
-  port: ${SOLID_SYSTEM_PORT:9200}
+  port: ${SOLID_SYSTEM_PORT:28102}
   shutdown: graceful
 
 spring:
@@ -45,12 +45,12 @@ dubbo:
     protocol: tri
   protocol:
     name: tri
-    port: ${SOLID_DUBBO_PORT:50051}
+    port: ${SOLID_DUBBO_PORT:30102}
     serialization: fastjson2
 
 management:
   server:
-    port: ${SOLID_SYSTEM_MANAGEMENT_PORT:19200}
+    port: ${SOLID_SYSTEM_MANAGEMENT_PORT:29102}
     address: ${SOLID_MANAGEMENT_ADDRESS:127.0.0.1}
   endpoints:
     web:

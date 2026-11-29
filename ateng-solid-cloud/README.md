@@ -1,6 +1,6 @@
 # ateng-solid-cloud · 微服务启动壳聚合目录
 
-> 一句话定位：[`ateng-solid-server`](../README.md) 基于 `ateng-cloud` 极简三件套（`gateway + nacos + dubbo`）装配共享业务与安全核的微服务三壳聚合父模块（`9100`/`9200`/`8080` 对外契约与 `bootstrap` 单体 100% 对称）。
+> 一句话定位：[`ateng-solid-server`](../README.md) 基于 `ateng-cloud` 极简三件套（`gateway + nacos + dubbo`）装配共享业务与安全核的微服务三壳聚合父模块（`28101`/`28102`/`28100` 对外契约与 `bootstrap` 单体 100% 对称）。
 
 ---
 
@@ -8,9 +8,9 @@
 
 | 子壳 / 配置切面 | 业务口 (`prod` 管理口) | 核心中间件与底座能力 | 关键约束与安全红线 | 锚定测试 / 配置真源 |
 | :--- | :---: | :--- | :--- | :--- |
-| [`ateng-solid-cloud-gateway`](./ateng-solid-cloud-gateway/README.md) | `8080` (`18080`) | `ateng-cloud-gateway` + `nacos` + `reactive redis` | 独占 WebFlux；集中鉴权、`CORS` 收口、`C9`/`C10`/`B28`、`SA-SAME-TOKEN` | [`GatewayYamlBaselineTest`](./ateng-solid-cloud-gateway/src/test/java/io/github/atengk/solid/cloud/gateway/GatewayYamlBaselineTest.java) |
-| [`ateng-solid-cloud-auth`](./ateng-solid-cloud-auth/README.md) | `9100` (`19100`) | `ateng-cloud-{nacos,dubbo}` + `auth` + `security` | 绝对无库/无 `system`；4 个 `ReferenceBean` + `CloudDomainEventPublisher` + `B25`/`B27` | [`CloudAuthRuntimeAndAuditTest`](./ateng-solid-cloud-auth/src/test/java/io/github/atengk/solid/cloud/auth/CloudAuthRuntimeAndAuditTest.java) |
-| [`ateng-solid-cloud-system`](./ateng-solid-cloud-system/README.md) | `9200` (`19200`) / Triple `50051` | `ateng-cloud-{nacos,dubbo}` + `system` + `security` | 4 个 `@DubboService` `DubboFacade` 隔离开箱；`register-mode: interface`；MySQL/Flyway/S3 | [`CloudSystemFacadeAndGuardTest`](./ateng-solid-cloud-system/src/test/java/io/github/atengk/solid/cloud/system/CloudSystemFacadeAndGuardTest.java) |
+| [`ateng-solid-cloud-gateway`](./ateng-solid-cloud-gateway/README.md) | `28100` (`29100`) | `ateng-cloud-gateway` + `nacos` + `reactive redis` | 独占 WebFlux；集中鉴权、`CORS` 收口、`C9`/`C10`/`B28`、`SA-SAME-TOKEN` | [`GatewayYamlBaselineTest`](./ateng-solid-cloud-gateway/src/test/java/io/github/atengk/solid/cloud/gateway/GatewayYamlBaselineTest.java) |
+| [`ateng-solid-cloud-auth`](./ateng-solid-cloud-auth/README.md) | `28101` (`29101`) | `ateng-cloud-{nacos,dubbo}` + `auth` + `security` | 绝对无库/无 `system`；4 个 `ReferenceBean` + `CloudDomainEventPublisher` + `B25`/`B27` | [`CloudAuthRuntimeAndAuditTest`](./ateng-solid-cloud-auth/src/test/java/io/github/atengk/solid/cloud/auth/CloudAuthRuntimeAndAuditTest.java) |
+| [`ateng-solid-cloud-system`](./ateng-solid-cloud-system/README.md) | `28102` (`29102`) / Triple `30102` | `ateng-cloud-{nacos,dubbo}` + `system` + `security` | 4 个 `@DubboService` `DubboFacade` 隔离开箱；`register-mode: interface`；MySQL/Flyway/S3 | [`CloudSystemFacadeAndGuardTest`](./ateng-solid-cloud-system/src/test/java/io/github/atengk/solid/cloud/system/CloudSystemFacadeAndGuardTest.java) |
 | 本地共享与 Nacos 模板 | `nacos DEFAULT_GROUP` | `application-cloud-local.example.yml` + `deploy/nacos/*` | 零明文占位符；`optional:` 本地直联与 Nacos 配置集同源对齐 | [`CloudConfigTemplatesContractTest`](./ateng-solid-cloud-gateway/src/test/java/io/github/atengk/solid/cloud/gateway/CloudConfigTemplatesContractTest.java) |
 
 ---
@@ -23,9 +23,9 @@
 
 ```mermaid
 flowchart LR
-    WEB["ateng-solid-admin-web<br/>(:5173 /Admin UI · 零修改契约)"] --> GW["ateng-solid-cloud-gateway<br/>(WebFlux · :8080 / prod :18080)"]
-    GW -->|"lb://ateng-solid-cloud-auth<br/>/admin/auth/** + SA-SAME-TOKEN"| AUTH["ateng-solid-cloud-auth<br/>(MVC 无库壳 · :9100 / prod :19100)"]
-    GW -->|"lb://ateng-solid-cloud-system<br/>/admin/system/** + /storage/local/download"| SYS["ateng-solid-cloud-system<br/>(MVC 数据壳 · :9200 / prod :19200 / Triple :50051)"]
+    WEB["ateng-solid-admin-web<br/>(:28000 /Admin UI · 零修改契约)"] --> GW["ateng-solid-cloud-gateway<br/>(WebFlux · :28100 / prod :29100)"]
+    GW -->|"lb://ateng-solid-cloud-auth<br/>/admin/auth/** + SA-SAME-TOKEN"| AUTH["ateng-solid-cloud-auth<br/>(MVC 无库壳 · :28101 / prod :29101)"]
+    GW -->|"lb://ateng-solid-cloud-system<br/>/admin/system/** + /storage/local/download"| SYS["ateng-solid-cloud-system<br/>(MVC 数据壳 · :28102 / prod :29102 / Triple :30102)"]
     AUTH <-->|"Dubbo 3 Triple + Fastjson2 + SA-SAME-TOKEN<br/>(4 个 Remote*Service · register-mode: interface)"| SYS
     NACOS[("Nacos 注册/配置中心")] -.-> GW & AUTH & SYS
     REDIS[("Redis 共享令牌/路由/限流/幂等")] -.-> GW & AUTH & SYS
@@ -38,9 +38,9 @@ flowchart LR
 
 | 子模块 | 业务端口 (`prod` 管理口) | 内部核依赖 | 底座核心组件 | 职责摘要与关键禁止边界 |
 | :--- | :---: | :--- | :--- | :--- |
-| [`ateng-solid-cloud-gateway`](./ateng-solid-cloud-gateway/README.md) | `8080` (`18080`) | 无（不引入业务/安全核） | `ateng-cloud-gateway`、`ateng-cloud-nacos`、`spring-boot-starter-data-redis-reactive`、`ateng-boot-observability` | WebFlux 边缘零信任网关：静态保底与 Nacos 动态路由、`Sa-Token` 集中鉴权与 `SA-SAME-TOKEN` 签发、`CORS` 收口；**禁引入 Servlet/MVC/JDBC/Dubbo/业务核** |
-| [`ateng-solid-cloud-auth`](./ateng-solid-cloud-auth/README.md) | `9100` (`19100`) | `auth`、`security`（传递 `common`+`system-api`） | `ateng-cloud-nacos`、`ateng-cloud-dubbo`、`ateng-boot-observability`、`commons-pool2`、`caffeine` | 认证无库服务壳：装配 `/admin/auth/**`、4 个 `@DubboReference` Bean、`CloudDomainEventPublisher` 异步审计桥、`B27`/`B25` 收敛；**禁引入 `system` 与 JDBC/Flyway** |
-| [`ateng-solid-cloud-system`](./ateng-solid-cloud-system/README.md) | `9200` (`19200`) / Triple `50051` | `system`、`security`（传递 `common`+`system-api`） | `ateng-cloud-nacos`、`ateng-cloud-dubbo`、`ateng-boot-{flyway,observability}`、`commons-pool2`、`caffeine` | 系统数据服务壳：装配 `/admin/system/**` 与 `/storage/local/download`、4 个 `@DubboService` `Remote*DubboFacade`、Flyway 与数据库/S3；**禁引入 `auth` 与 WebFlux** |
+| [`ateng-solid-cloud-gateway`](./ateng-solid-cloud-gateway/README.md) | `28100` (`29100`) | 无（不引入业务/安全核） | `ateng-cloud-gateway`、`ateng-cloud-nacos`、`spring-boot-starter-data-redis-reactive`、`ateng-boot-observability` | WebFlux 边缘零信任网关：静态保底与 Nacos 动态路由、`Sa-Token` 集中鉴权与 `SA-SAME-TOKEN` 签发、`CORS` 收口；**禁引入 Servlet/MVC/JDBC/Dubbo/业务核** |
+| [`ateng-solid-cloud-auth`](./ateng-solid-cloud-auth/README.md) | `28101` (`29101`) | `auth`、`security`（传递 `common`+`system-api`） | `ateng-cloud-nacos`、`ateng-cloud-dubbo`、`ateng-boot-observability`、`commons-pool2`、`caffeine` | 认证无库服务壳：装配 `/admin/auth/**`、4 个 `@DubboReference` Bean、`CloudDomainEventPublisher` 异步审计桥、`B27`/`B25` 收敛；**禁引入 `system` 与 JDBC/Flyway** |
+| [`ateng-solid-cloud-system`](./ateng-solid-cloud-system/README.md) | `28102` (`29102`) / Triple `30102` | `system`、`security`（传递 `common`+`system-api`） | `ateng-cloud-nacos`、`ateng-cloud-dubbo`、`ateng-boot-{flyway,observability}`、`commons-pool2`、`caffeine` | 系统数据服务壳：装配 `/admin/system/**` 与 `/storage/local/download`、4 个 `@DubboService` `Remote*DubboFacade`、Flyway 与数据库/S3；**禁引入 `auth` 与 WebFlux** |
 
 > 完整父子依赖管理与 BOM 排序铁律（`ateng-boot-bom` 必须置于 `ateng-cloud-bom` 之前）见 [`../pom.xml`](../pom.xml) 与 [`CONTEXT.md`](./CONTEXT.md)。
 
@@ -89,7 +89,7 @@ ateng-solid-server/
 dubbo:
   application:
     qos-enable: false               # 关闭 22222 QoS 端口，防止同机启动 system/auth 端口冲突
-    register-mode: interface        # 仅按 providers:* 接口级发现，禁止向 HTTP 同名服务注入 Triple :50051 实例
+    register-mode: interface        # 仅按 providers:* 接口级发现，禁止向 HTTP 同名服务注入 Triple :30102 实例
     protocol: tri                   # cloud-system 显式声明首选协议为 tri
   registry:
     register-mode: interface
@@ -116,7 +116,7 @@ ateng:
 ```
 
 **3. 边界与防御**
-- **同服务名双协议防碰撞根因**：`ateng-cloud-dubbo` 默认 `registerMode = "instance"`，若不显式收敛为 `dubbo.{application,registry}.register-mode: interface`，`cloud-system` 会同时向 Nacos `ateng-solid-cloud-system` 服务注册 `:9200`（Spring Cloud HTTP）与 `:50051`（Dubbo Triple）两个实例，导致 `cloud-gateway` `lb://ateng-solid-cloud-system` 轮询将 HTTP 请求发往 Triple 端口引发 `HttpStatusException: Invoker not found`。显式锁定 `interface` 模式后，Nacos `ateng-solid-cloud-system` 仅保留纯 `:9200` HTTP 实例，而 `cloud-auth` 经由 `providers:io.github.atengk.solid.system.api.service.*` 接口发现精准直连 `:50051`。
+- **同服务名双协议防碰撞根因**：`ateng-cloud-dubbo` 默认 `registerMode = "instance"`，若不显式收敛为 `dubbo.{application,registry}.register-mode: interface`，`cloud-system` 会同时向 Nacos `ateng-solid-cloud-system` 服务注册 `:28102`（Spring Cloud HTTP）与 `:30102`（Dubbo Triple）两个实例，导致 `cloud-gateway` `lb://ateng-solid-cloud-system` 轮询将 HTTP 请求发往 Triple 端口引发 `HttpStatusException: Invoker not found`。显式锁定 `interface` 模式后，Nacos `ateng-solid-cloud-system` 仅保留纯 `:28102` HTTP 实例，而 `cloud-auth` 经由 `providers:io.github.atengk.solid.system.api.service.*` 接口发现精准直连 `:30102`。
 - **`Nacos` 凭据一级字段**：`dubbo.registry.{username,password}` 显式置顶传参（不放 `parameters` Map 内），防止密码含 `@` 等符号时触发 Dubbo `ConfigValidationUtils` 参数字符集报错。
 
 ### 3.3 双态同源与生产 Fail-Fast / 双端口隔离
@@ -126,7 +126,7 @@ ateng:
 ```yaml
 management:
   server:
-    port: ${SOLID_SYSTEM_MANAGEMENT_PORT:19200}   # 网关 18080 / 认证 19100 / 系统 19200
+    port: ${SOLID_SYSTEM_MANAGEMENT_PORT:29102}   # 网关 29100 / 认证 29101 / 系统 29102
     address: ${SOLID_MANAGEMENT_ADDRESS:127.0.0.1}
 ateng:
   cloud:

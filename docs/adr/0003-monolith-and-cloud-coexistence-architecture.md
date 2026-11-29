@@ -49,7 +49,7 @@
    - 在 `system-api` 增补 `OperateAuditCommand` 与 `RemoteAuditLogService#recordOperateLog` 并由 `system` 单源落库去重，`cloud-auth` 通过异步 Dubbo RPC（零 MQ）投递 `LoginAuditEvent` 与 4 处 `@OperateLog`；
 2. **`ADR-0007` 可观测、`B27`/`B28`/`C9`/`C10` 底座闭环与停机预算收敛**：
    - 上游 `ateng-boot`（`#1188` `B27`、`#1189` `B28`）与 `ateng-cloud`（`#209` `C9`、`#210` `C10`）均已在 `dev` 关单并刷新本地 `-SNAPSHOT`；
-   - 三壳均装配 `ateng-boot-observability` + `build-info`，`prod` 管理口 `+10000`（`18080/19100/19200`）绑定 `127.0.0.1` + `stealth-mode: true`；`cloud-auth` 收敛 `readiness` 为 `readinessState,redis`；`cloud-gateway` 覆写 `ObservabilityEnvironmentPostProcessor` 默认值；MVC 壳压降停机预算至 `<= 20s`（`< K8s 30s`）；
+   - 三壳均装配 `ateng-boot-observability` + `build-info`，`prod` 管理口 `+1000`（按根仓 `ADR-0009` 由原 `18080/19100/19200` 演进为 `29100/29101/29102`）绑定 `127.0.0.1` + `stealth-mode: true`；`cloud-auth` 收敛 `readiness` 为 `readinessState,redis`；`cloud-gateway` 覆写 `ObservabilityEnvironmentPostProcessor` 默认值；MVC 壳压降停机预算至 `<= 20s`（`< K8s 30s`）；
 3. **双层 ArchUnit 硬守卫规划**：`bootstrap` `ArchitectureGuardTest` 新增第 16 条（阻断共享核引入 Cloud/Dubbo/Reactive/启动壳依赖，规则 11 同步护 `common` 对 `security`/`cloud` 隔离），并在 `ateng-solid-cloud` 补充各壳边界守卫测试；
 4. **编排脚本与多壳产物矩阵**：新增专职微服务编排脚本 `scripts/cloud.sh`（根仓 `scripts/solid.sh --mode cloud` 分发），扩展 `.github/workflows/release.yml` 同步产出 4 枚 Fat JAR（`bootstrap` + `cloud-{gateway,auth,system}`）；
 5. **底座 BOM 顺序与延迟封版序**：保持 `ateng-boot-bom` ➔ `ateng-cloud-bom` ➔ `spring-boot-dependencies` 声明顺序；`dev` 协同 `-SNAPSHOT` 联调验证，待 `Spec 5` 全量验收通过后按 `ateng-boot:1.2.1 ➔ ateng-cloud:1.1.1 ➔ ateng-solid-server` 顺序统一锁版合 `main`。

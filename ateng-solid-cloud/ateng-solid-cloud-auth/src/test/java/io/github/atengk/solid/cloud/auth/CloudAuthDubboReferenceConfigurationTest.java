@@ -96,7 +96,7 @@ class CloudAuthDubboReferenceConfigurationTest {
                         "dubbo.application.name=ateng-solid-cloud-auth-unit",
                         "dubbo.application.qos-enable=false",
                         "dubbo.registry.address=N/A",
-                        "dubbo.consumer.url=tri://127.0.0.1:50051",
+                        "dubbo.consumer.url=tri://127.0.0.1:30102",
                         "dubbo.consumer.init=false",
                         "dubbo.consumer.check=false",
                         "ateng.boot.redis.enabled=false"
@@ -139,7 +139,7 @@ class CloudAuthDubboReferenceConfigurationTest {
             Invoker<RemoteUserService> invoker = mock(Invoker.class);
             when(invoker.getInterface()).thenReturn(RemoteUserService.class);
             when(invoker.getUrl()).thenReturn(
-                    URL.valueOf("tri://127.0.0.1:50051/io.github.atengk.solid.system.api.service.RemoteUserService?side=consumer")
+                    URL.valueOf("tri://127.0.0.1:30102/io.github.atengk.solid.system.api.service.RemoteUserService?side=consumer")
             );
             Invocation invocation = mock(Invocation.class);
             when(invocation.getMethodName()).thenReturn("getAuthUserByUsername");

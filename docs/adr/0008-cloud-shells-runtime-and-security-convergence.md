@@ -41,3 +41,5 @@
   2. MVC 微服务壳显式压降停机链路定时器：`nacos.drain-timeout: 5s`、`web.shutdown.drain-timeout: 5s`、`dubbo.application.shutwait: 10s`（串行最坏 `20s`）与 `spring.lifecycle.timeout-per-shutdown-phase: 25s`；WebFlux 网关采用 `nacos.drain-timeout: 5s` + `timeout-per-shutdown-phase: 20s`。
 - **被放弃备选及原因**：① 强制 `cloud-system` 在共享 `ateng_solid` 库下默认改写为 `flyway_schema_history_system`（复用已由单体建表的本地库时会触发 Flyway 非空库缺历史表失败）；② 保留底座默认停机定时器（`10s + 10s + 15s = 35s` 超过 K8s 默认 `terminationGracePeriodSeconds = 30s` 导致被 `SIGKILL` 强杀）。
 - **后果**：本地双态一键切换零迁移冲突；容器环境无需强制改大 K8s 默认 30s 终止宽限期即可安全完成摘流排空。
+
+> **演进注（2026-11-29，根仓 `ADR-0009`）**：全栈默认端口随后由根仓 `ADR-0009` 收口至低冲突三段偏移方案（替代原 `8080/9100/9200` + `18080/19100/19200` + `50051` + `5173`）：`cloud-gateway` HTTP `28100` / `prod` 管理口 `29100`、`cloud-auth` HTTP `28101` / `prod` 管理口 `29101`、`cloud-system` HTTP `28102` / `prod` 管理口 `29102` / Dubbo Triple `30102`，`dev` CORS 跟随 `http://{localhost,127.0.0.1}:${SOLID_DEV_WEB_PORT:28000}`。

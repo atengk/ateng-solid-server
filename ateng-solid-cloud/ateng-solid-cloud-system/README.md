@@ -1,6 +1,6 @@
 # ateng-solid-cloud-system · 微服务系统数据启动壳
 
-> 一句话定位：[`ateng-solid-cloud`](../README.md) 下的系统管理域数据宿主启动壳（HTTP 端口 `9200` / `prod` 管理口 `19200` / Dubbo Triple 端口 `50051`），同源装配 [`ateng-solid-system`](../../ateng-solid-system/README.md) 与 [`ateng-solid-security`](../../ateng-solid-security/README.md)，导出 4 个 `@DubboService` `DubboFacade` 门面并托管 MySQL/Flyway/Redis/S3 基础设施。
+> 一句话定位：[`ateng-solid-cloud`](../README.md) 下的系统管理域数据宿主启动壳（HTTP 端口 `28102` / `prod` 管理口 `29102` / Dubbo Triple 端口 `30102`），同源装配 [`ateng-solid-system`](../../ateng-solid-system/README.md) 与 [`ateng-solid-security`](../../ateng-solid-security/README.md)，导出 4 个 `@DubboService` `DubboFacade` 门面并托管 MySQL/Flyway/Redis/S3 基础设施。
 
 ---
 
@@ -9,9 +9,9 @@
 | 能力域 | 启动壳组件 / 端点 | 核心机制与配置 | 边界防御 | 锚定测试 (`*Test.java`) |
 | :--- | :--- | :--- | :--- | :--- |
 | 数据宿主与隔离 | `SolidCloudSystemApplication` | `@EnableDubbo` + `BeanFactoryPostProcessor` | 将 `facade.*` 设为 `autowireCandidate=false` 防注入冲突 | [`CloudSystemArchitectureGuardTest`](./src/test/java/io/github/atengk/solid/cloud/system/CloudSystemArchitectureGuardTest.java) |
-| 远程契约门面 | 4 个 `Remote*DubboFacade`（17 方法） | `@DubboService`、`protocol: tri`、`register-mode: interface` | Nacos 注册表剥离 `:50051` 防网关 HTTP 流量错投 | [`RemoteDubboFacadesUnitTest`](./src/test/java/io/github/atengk/solid/cloud/system/RemoteDubboFacadesUnitTest.java) |
+| 远程契约门面 | 4 个 `Remote*DubboFacade`（17 方法） | `@DubboService`、`protocol: tri`、`register-mode: interface` | Nacos 注册表剥离 `:30102` 防网关 HTTP 流量错投 | [`RemoteDubboFacadesUnitTest`](./src/test/java/io/github/atengk/solid/cloud/system/RemoteDubboFacadesUnitTest.java) |
 | HTTP 与本地下载防穿透 | `/admin/system/**`、`/storage/local/download` | `B27` `SameTokenGlobalFilter` + `db/migration/system` | 无 `SA-SAME-TOKEN` 返 `403`；`101005` 跨壳同样有效 | [`CloudSystemFacadeAndGuardTest`](./src/test/java/io/github/atengk/solid/cloud/system/CloudSystemFacadeAndGuardTest.java) |
-| 双端口与最后下线 | `:19200/actuator/**` | `readiness.include` 锁定 3 项 + `20s` 排空预算 | 主业务口隔断 Actuator；无 Token 返 `404`（`B25`） | [`CloudSystemFacadeAndGuardTest`](./src/test/java/io/github/atengk/solid/cloud/system/CloudSystemFacadeAndGuardTest.java) |
+| 双端口与最后下线 | `:29102/actuator/**` | `readiness.include` 锁定 3 项 + `20s` 排空预算 | 主业务口隔断 Actuator；无 Token 返 `404`（`B25`） | [`CloudSystemFacadeAndGuardTest`](./src/test/java/io/github/atengk/solid/cloud/system/CloudSystemFacadeAndGuardTest.java) |
 
 ---
 
@@ -58,7 +58,7 @@ dubbo:
       namespace: ${SOLID_NACOS_NAMESPACE:}
   protocol:
     name: tri
-    port: ${SOLID_DUBBO_PORT:50051}
+    port: ${SOLID_DUBBO_PORT:30102}
     serialization: fastjson2
   provider:
     group: ${SOLID_DUBBO_GROUP:ateng-solid}
@@ -89,9 +89,9 @@ static BeanFactoryPostProcessor dubboFacadeAutowireIsolationPostProcessor() {
 ```
 
 **3. 边界与防御**
-- **HTTP 与 Triple 注册表物理隔离**：配置 `dubbo.{application,registry}.register-mode: interface` 与 `dubbo.application.protocol: tri`，使 Nacos 服务 `ateng-solid-cloud-system` **严格只注册 `:9200` HTTP 实例**，绝不混入 `:50051`，防止网关 `lb://ateng-solid-cloud-system` 错发 HTTP 流量至 Triple Netty 端口；4 个 RPC 服务另通过 `providers:io.github.atengk.solid.system.api.service.*` 接口级注册供 `cloud-auth` 订阅。
+- **HTTP 与 Triple 注册表物理隔离**：配置 `dubbo.{application,registry}.register-mode: interface` 与 `dubbo.application.protocol: tri`，使 Nacos 服务 `ateng-solid-cloud-system` **严格只注册 `:28102` HTTP 实例**，绝不混入 `:30102`，防止网关 `lb://ateng-solid-cloud-system` 错发 HTTP 流量至 Triple Netty 端口；4 个 RPC 服务另通过 `providers:io.github.atengk.solid.system.api.service.*` 接口级注册供 `cloud-auth` 订阅。
 - **Facade 去注入候选防碰撞**：将 `@DubboService` Facade 置为 `autowireCandidate=false`，使 `ateng-solid-security` 及内部 Bean 注入 `Remote*Service` 时确定命中原生 `Remote*ServiceImpl`，而不影响 Dubbo `ServiceBean` 按名称导出远程服务。
-- **`Same-Token` 提供者验签**：`ateng.cloud.dubbo.same-token.check: true` 配合 `B27` `ateng.boot.satoken.same-token.global-check`，确保 HTTP `/admin/system/**`、`/storage/local/download` 与 Triple `50051` 双口均拒绝绕过网关或伪造 `SA-SAME-TOKEN` 的直连调用。
+- **`Same-Token` 提供者验签**：`ateng.cloud.dubbo.same-token.check: true` 配合 `B27` `ateng.boot.satoken.same-token.global-check`，确保 HTTP `/admin/system/**`、`/storage/local/download` 与 Triple `30102` 双口均拒绝绕过网关或伪造 `SA-SAME-TOKEN` 的直连调用。
 
 ### 3.2 `Flyway` 域迁移、S3/`local` 双储与共享租户拦截
 
@@ -122,7 +122,7 @@ ateng:
 **2. 多模态行为边界对照**
 
 ```text
-GET /storage/local/download?path=...&...     -> 携带 SA-SAME-TOKEN 经网关放行下载；无 SameToken 直击 :9200 返 403
+GET /storage/local/download?path=...&...     -> 携带 SA-SAME-TOKEN 经网关放行下载；无 SameToken 直击 :28102 返 403
 携带已停用/过期租户合法会话直连 /admin/system/** -> 经 security TenantAvailabilityInterceptor 强退并抛 101005
 GET /admin/system/enums                       -> SysEnumController 接管（关闭底座原生 /api/system/enums）
 ```
@@ -160,9 +160,9 @@ ateng:
 **2. 生产双端口与停机时序**
 
 ```text
-business port :9200   /actuator/health               -> NoResourceFoundException 返 Result 404（不含 status）
-mgmt port     :19200  /actuator/health/readiness     -> HTTP 200（readinessState, dynamicDatasource, redis）
-mgmt port     :19200  /actuator/nacosService         -> 无 Token 404（B25 隐身）；带 X-Actuator-Token 200
+business port :28102  /actuator/health               -> NoResourceFoundException 返 Result 404（不含 status）
+mgmt port     :29102  /actuator/health/readiness     -> HTTP 200（readinessState, dynamicDatasource, redis）
+mgmt port     :29102  /actuator/nacosService         -> 无 Token 404（B25 隐身）；带 X-Actuator-Token 200
 停机顺序                                              -> 最后下线，预留 5s 摘流 + 10s Triple 排空
 ```
 
@@ -192,6 +192,6 @@ bash scripts/cloud.sh start system
 
 ## 5. 完整配置清单与文档索引
 
-- **关键配置项与环境变量**：`server.port`（`9200`）、`management.server.port`（`${SOLID_SYSTEM_MANAGEMENT_PORT:19200}`）、`dubbo.application.{qos-enable,register-mode,protocol}`（`tri`）、`dubbo.protocol.{name,port,serialization,payload}`（`50051`/`fastjson2`）、`dubbo.registry.{register-mode,username,password}`、`ateng.boot.satoken.same-token.global-check`（`${SOLID_SAME_TOKEN_GLOBAL_CHECK:true}`）、`ateng.boot.web.cors.enabled: false`、`ateng.boot.web.enum.endpoint-enabled: false`、`management.health.db.enabled: false`、`management.endpoint.health.group.readiness.include`、`SOLID_DB_*`、`SOLID_CRYPTO_SECRET_KEY`、`SOLID_S3_*`。
+- **关键配置项与环境变量**：`server.port`（`${SOLID_SYSTEM_PORT:28102}`）、`management.server.port`（`${SOLID_SYSTEM_MANAGEMENT_PORT:29102}`）、`dubbo.application.{qos-enable,register-mode,protocol}`（`tri`）、`dubbo.protocol.{name,port,serialization,payload}`（`${SOLID_DUBBO_PORT:30102}`/`fastjson2`）、`dubbo.registry.{register-mode,username,password}`、`ateng.boot.satoken.same-token.global-check`（`${SOLID_SAME_TOKEN_GLOBAL_CHECK:true}`）、`ateng.boot.web.cors.enabled: false`、`ateng.boot.web.enum.endpoint-enabled: false`、`management.health.db.enabled: false`、`management.endpoint.health.group.readiness.include`、`SOLID_DB_*`、`SOLID_CRYPTO_SECRET_KEY`、`SOLID_S3_*`。
 - **父模块与兄弟壳**：[`../README.md`](../README.md) · [`../CONTEXT.md`](../CONTEXT.md) · [`../ateng-solid-cloud-gateway/README.md`](../ateng-solid-cloud-gateway/README.md) · [`../ateng-solid-cloud-auth/README.md`](../ateng-solid-cloud-auth/README.md)
 - **后端架构决策与规格**：[`ADR-0008`](../../docs/adr/0008-cloud-shells-runtime-and-security-convergence.md) · [`Spec 5` 规格](../../docs/specs/spec5-cloud-coexistence-spec.md)

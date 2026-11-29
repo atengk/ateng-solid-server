@@ -15,9 +15,9 @@
   5. [`ateng-solid-auth`](./ateng-solid-auth/README.md)：认证与会话中心（`/admin/auth/**`、`loginType="admin"`、验证码、防爆破、在线会话、`101xxx`）；
   6. [`ateng-solid-bootstrap`](./ateng-solid-bootstrap/README.md)：单体聚合启动入口、`application*.yml`、本地事件装配、可观测管理面与 17 条 ArchUnit 架构守卫；
   7. [`ateng-solid-cloud`](./ateng-solid-cloud/README.md)：基于 `gateway + nacos + dubbo` 极简三件套的微服务三壳聚合目录：
-     - [`ateng-solid-cloud-gateway`](./ateng-solid-cloud/ateng-solid-cloud-gateway/README.md)（WebFlux 边缘网关 `8080/18080`）
-     - [`ateng-solid-cloud-auth`](./ateng-solid-cloud/ateng-solid-cloud-auth/README.md)（无数据库认证壳 `9100/19100`）
-     - [`ateng-solid-cloud-system`](./ateng-solid-cloud/ateng-solid-cloud-system/README.md)（系统数据壳 `9200/19200` + Triple `50051`）。
+     - [`ateng-solid-cloud-gateway`](./ateng-solid-cloud/ateng-solid-cloud-gateway/README.md)（WebFlux 边缘网关 `28100/29100`）
+     - [`ateng-solid-cloud-auth`](./ateng-solid-cloud/ateng-solid-cloud-auth/README.md)（无数据库认证壳 `28101/29101`）
+     - [`ateng-solid-cloud-system`](./ateng-solid-cloud/ateng-solid-cloud-system/README.md)（系统数据壳 `28102/29102` + Triple `30102`）。
 
 ---
 
@@ -47,12 +47,12 @@ bash scripts/server.sh
 # 1. 源码仓内：巡检、增量构建并后台启动（dev 默认加载 application-local.yml）
 bash scripts/server.sh check
 bash scripts/server.sh start --build
-bash scripts/server.sh start --port=8081 --jvm-opts="-Xms512m -Xmx1g" -- --logging.level.root=DEBUG
+bash scripts/server.sh start --port=28105 --jvm-opts="-Xms512m -Xmx1g" -- --logging.level.root=DEBUG
 bash scripts/server.sh status
 bash scripts/server.sh logs -f
 
-# 2. 独立部署态（将 ateng-solid-bootstrap-*.jar 与 scripts/server.sh 同置运行目录；prod 默认双端口 --mgmt-port=8081 并以 /actuator/health/readiness 探活）：
-bash scripts/server.sh start --profile prod --mgmt-port=8081 --env-file .env.prod --app-args "--spring.main.lazy-initialization=true"
+# 2. 独立部署态（将 ateng-solid-bootstrap-*.jar 与 scripts/server.sh 同置运行目录；prod 默认双端口 --mgmt-port=29100 并以 /actuator/health/readiness 探活）：
+bash scripts/server.sh start --profile prod --mgmt-port=29100 --env-file .env.prod --app-args "--spring.main.lazy-initialization=true"
 bash scripts/server.sh logs --error -n 200
 bash scripts/server.sh stop
 ```

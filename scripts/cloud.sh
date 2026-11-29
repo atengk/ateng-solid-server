@@ -3,7 +3,7 @@
 # ateng-solid-server 微服务三壳协同运维与构建管理脚本
 #
 # 管理 ateng-cloud 微服务三壳（ateng-solid-cloud-{system,auth,gateway}）：
-#   - 启动/构建顺序: system (9200 + Triple 50051) -> auth (9100) -> gateway (8080)
+#   - 启动/构建顺序: system (28102 + Triple 30102) -> auth (28101) -> gateway (28100)
 #   - 优雅停止顺序:   gateway -> auth -> system
 #   - 状态隔离文件:   cloud-{system,auth,gateway}.{pid,meta,log}
 #
@@ -102,9 +102,9 @@ show_help() {
 
 目标别名:
   all               全部三壳（默认）
-  system            系统服务壳 ateng-solid-cloud-system（9200 / prod 19200 / Triple 50051）
-  auth              认证服务壳 ateng-solid-cloud-auth（9100 / prod 19100）
-  gateway           边缘网关壳 ateng-solid-cloud-gateway（8080 / prod 18080）
+  system            系统服务壳 ateng-solid-cloud-system（28102 / prod 29102 / Triple 30102）
+  auth              认证服务壳 ateng-solid-cloud-auth（28101 / prod 29101）
+  gateway           边缘网关壳 ateng-solid-cloud-gateway（28100 / prod 29100）
 
 常用选项（所有带值选项均同时支持 --opt val 与 --opt=val 写法）:
   -p, --profile <dev|prod>    激活 Spring Profile（默认: dev）
@@ -311,23 +311,23 @@ shell_color() {
 
 shell_default_port() {
   case "$1" in
-    system) printf '%s' "${SOLID_SYSTEM_PORT:-9200}" ;;
-    auth) printf '%s' "${SOLID_AUTH_PORT:-9100}" ;;
-    gateway) printf '%s' "${SOLID_GATEWAY_PORT:-8080}" ;;
+    system) printf '%s' "${SOLID_SYSTEM_PORT:-28102}" ;;
+    auth) printf '%s' "${SOLID_AUTH_PORT:-28101}" ;;
+    gateway) printf '%s' "${SOLID_GATEWAY_PORT:-28100}" ;;
   esac
 }
 
 shell_default_mgmt_port() {
   case "$1" in
-    system) printf '%s' "${SOLID_SYSTEM_MANAGEMENT_PORT:-19200}" ;;
-    auth) printf '%s' "${SOLID_AUTH_MANAGEMENT_PORT:-19100}" ;;
-    gateway) printf '%s' "${SOLID_GATEWAY_MANAGEMENT_PORT:-18080}" ;;
+    system) printf '%s' "${SOLID_SYSTEM_MANAGEMENT_PORT:-29102}" ;;
+    auth) printf '%s' "${SOLID_AUTH_MANAGEMENT_PORT:-29101}" ;;
+    gateway) printf '%s' "${SOLID_GATEWAY_MANAGEMENT_PORT:-29100}" ;;
   esac
 }
 
 shell_rpc_port() {
   case "$1" in
-    system) printf '%s' "${SOLID_DUBBO_PORT:-50051}" ;;
+    system) printf '%s' "${SOLID_DUBBO_PORT:-30102}" ;;
     *) printf '' ;;
   esac
 }

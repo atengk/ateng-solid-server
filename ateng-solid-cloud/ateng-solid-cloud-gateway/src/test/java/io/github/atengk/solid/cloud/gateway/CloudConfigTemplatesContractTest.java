@@ -297,7 +297,7 @@ class CloudConfigTemplatesContractTest {
 
     private static void assertGatewayNacosTemplate(PropertySource<?> gw) {
         assertPropertiesMatch(gw, Map.ofEntries(
-                Map.entry("server.port", "${SOLID_GATEWAY_PORT:8080}"),
+                Map.entry("server.port", "${SOLID_GATEWAY_PORT:28100}"),
                 Map.entry("spring.lifecycle.timeout-per-shutdown-phase", "20s"),
                 Map.entry("spring.cloud.gateway.globalcors.add-to-simple-url-handler-mapping", "${SOLID_CORS_ENABLED:false}"),
                 Map.entry("spring.cloud.gateway.globalcors.cors-configurations[/**].allowed-origins",
@@ -319,7 +319,7 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.cloud.gateway.security.sa-token-redis-dao-enabled", true),
                 Map.entry("ateng.cloud.gateway.tenant.allow-header", false),
                 Map.entry("ateng.cloud.gateway.tenant.allow-super-admin-switch", true),
-                Map.entry("management.server.port", "${SOLID_GATEWAY_MANAGEMENT_PORT:18080}"),
+                Map.entry("management.server.port", "${SOLID_GATEWAY_MANAGEMENT_PORT:29100}"),
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,redis")
         ));
         assertThat(String.valueOf(gw.getProperty("spring.cloud.gateway.default-filters[0]")))
@@ -336,7 +336,7 @@ class CloudConfigTemplatesContractTest {
 
     private static void assertAuthNacosTemplate(PropertySource<?> auth) {
         assertPropertiesMatch(auth, Map.ofEntries(
-                Map.entry("server.port", "${SOLID_AUTH_PORT:9100}"),
+                Map.entry("server.port", "${SOLID_AUTH_PORT:28101}"),
                 Map.entry("spring.lifecycle.timeout-per-shutdown-phase", "25s"),
                 Map.entry("dubbo.application.qos-enable", false),
                 Map.entry("dubbo.application.register-mode", "interface"),
@@ -354,7 +354,7 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.solid.auth.session-handle-secret",
                         "${SOLID_AUTH_SESSION_HANDLE_SECRET:YOUR_SESSION_HANDLE_SECRET}"),
                 Map.entry("ateng.solid.cloud.dubbo.consumer-enabled", true),
-                Map.entry("management.server.port", "${SOLID_AUTH_MANAGEMENT_PORT:19100}"),
+                Map.entry("management.server.port", "${SOLID_AUTH_MANAGEMENT_PORT:29101}"),
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,redis")
         ));
         assertListEquals(auth, "ateng.boot.satoken.super-admin-roles", "super_admin");
@@ -363,7 +363,7 @@ class CloudConfigTemplatesContractTest {
 
     private static void assertSystemNacosTemplate(PropertySource<?> system) {
         assertPropertiesMatch(system, Map.ofEntries(
-                Map.entry("server.port", "${SOLID_SYSTEM_PORT:9200}"),
+                Map.entry("server.port", "${SOLID_SYSTEM_PORT:28102}"),
                 Map.entry("spring.lifecycle.timeout-per-shutdown-phase", "25s"),
                 Map.entry("spring.datasource.username", "${SOLID_DB_USERNAME:YOUR_DB_USERNAME}"),
                 Map.entry("spring.datasource.password", "${SOLID_DB_PASSWORD:YOUR_DB_PASSWORD}"),
@@ -373,7 +373,7 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("dubbo.application.register-mode", "interface"),
                 Map.entry("dubbo.application.protocol", "tri"),
                 Map.entry("dubbo.protocol.name", "tri"),
-                Map.entry("dubbo.protocol.port", "${SOLID_DUBBO_PORT:50051}"),
+                Map.entry("dubbo.protocol.port", "${SOLID_DUBBO_PORT:30102}"),
                 Map.entry("dubbo.protocol.serialization", "fastjson2"),
                 Map.entry("ateng.cloud.dubbo.same-token.enabled", true),
                 Map.entry("ateng.cloud.dubbo.same-token.check", true),
@@ -403,7 +403,7 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.solid.user.import-max-rows", 500),
                 Map.entry("ateng.solid.cache.dict-ttl", "30m"),
                 Map.entry("ateng.solid.cache.config-ttl", "30m"),
-                Map.entry("management.server.port", "${SOLID_SYSTEM_MANAGEMENT_PORT:19200}"),
+                Map.entry("management.server.port", "${SOLID_SYSTEM_MANAGEMENT_PORT:29102}"),
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,dynamicDatasource,redis")
         ));
         assertThat(String.valueOf(system.getProperty("spring.datasource.url")))

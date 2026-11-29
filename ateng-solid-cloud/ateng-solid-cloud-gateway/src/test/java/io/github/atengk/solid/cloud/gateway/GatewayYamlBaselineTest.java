@@ -43,7 +43,7 @@ class GatewayYamlBaselineTest {
     private static void assertBaseRuntimeAndRoutes(PropertySource<?> base) {
         assertThat(base.getProperty("spring.config.import")).isNull();
         assertThat(base.getProperty("spring.application.name")).isEqualTo("ateng-solid-cloud-gateway");
-        assertThat(base.getProperty("server.port")).isEqualTo("${SOLID_GATEWAY_PORT:8080}");
+        assertThat(base.getProperty("server.port")).isEqualTo("${SOLID_GATEWAY_PORT:28100}");
         assertThat(base.getProperty("server.shutdown")).isEqualTo("graceful");
         assertThat(base.getProperty("spring.main.web-application-type")).isEqualTo("reactive");
         assertThat(base.getProperty("spring.lifecycle.timeout-per-shutdown-phase")).isEqualTo("20s");
@@ -111,9 +111,9 @@ class GatewayYamlBaselineTest {
         assertThat(dev.getProperty("spring.cloud.gateway.globalcors.add-to-simple-url-handler-mapping"))
                 .isEqualTo(true);
         assertThat(dev.getProperty("spring.cloud.gateway.globalcors.cors-configurations[/**].allowed-origins[0]"))
-                .isEqualTo("http://localhost:5173");
+                .isEqualTo("http://localhost:${SOLID_DEV_WEB_PORT:28000}");
         assertThat(dev.getProperty("spring.cloud.gateway.globalcors.cors-configurations[/**].allowed-origins[1]"))
-                .isEqualTo("http://127.0.0.1:5173");
+                .isEqualTo("http://127.0.0.1:${SOLID_DEV_WEB_PORT:28000}");
         assertThat(dev.getProperty("management.endpoints.web.exposure.include"))
                 .isEqualTo("health,info,prometheus,atengGateway");
         assertThat(dev.getProperty("management.endpoint.health.show-details")).isEqualTo("always");
@@ -145,7 +145,7 @@ class GatewayYamlBaselineTest {
                 .isEqualTo("${SOLID_CORS_ENABLED:false}");
         assertThat(prod.getProperty("spring.cloud.gateway.globalcors.cors-configurations[/**].allowed-origins"))
                 .isEqualTo("${SOLID_CORS_ALLOWED_ORIGINS:}");
-        assertThat(prod.getProperty("management.server.port")).isEqualTo("${SOLID_GATEWAY_MANAGEMENT_PORT:18080}");
+        assertThat(prod.getProperty("management.server.port")).isEqualTo("${SOLID_GATEWAY_MANAGEMENT_PORT:29100}");
         assertThat(prod.getProperty("management.server.address")).isEqualTo("${SOLID_MANAGEMENT_ADDRESS:127.0.0.1}");
         assertThat(prod.getProperty("management.endpoints.web.exposure.include"))
                 .isEqualTo("${SOLID_ACTUATOR_EXPOSURE_INCLUDE:health,info,prometheus,atengGateway,nacosService}");

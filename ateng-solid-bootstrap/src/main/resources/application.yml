@@ -1,5 +1,5 @@
 server:
-  port: 8080
+  port: ${SOLID_SERVER_PORT:28100}
   shutdown: graceful
   compression:
     enabled: true

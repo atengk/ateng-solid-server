@@ -1,6 +1,6 @@
 # ateng-solid-cloud-auth · 微服务认证启动壳
 
-> 一句话定位：[`ateng-solid-cloud`](../README.md) 下的无数据库 Servlet/MVC 微服务认证中心启动壳（业务口 `9100` / `prod` 管理口 `19100`），同源装配 [`ateng-solid-auth`](../../ateng-solid-auth/README.md) 与 [`ateng-solid-security`](../../ateng-solid-security/README.md)，通过 Dubbo Triple 与异步审计桥实现认证闭环。
+> 一句话定位：[`ateng-solid-cloud`](../README.md) 下的无数据库 Servlet/MVC 微服务认证中心启动壳（业务口 `28101` / `prod` 管理口 `29101`），同源装配 [`ateng-solid-auth`](../../ateng-solid-auth/README.md) 与 [`ateng-solid-security`](../../ateng-solid-security/README.md)，通过 Dubbo Triple 与异步审计桥实现认证闭环。
 
 ---
 
@@ -11,7 +11,7 @@
 | 无库认证宿主 | `SolidCloudAuthApplication` | `@SpringBootApplication` + `@ConfigurationPropertiesScan` | 严禁 `system`/JDBC/Flyway/WebFlux | [`CloudAuthArchitectureGuardTest`](./src/test/java/io/github/atengk/solid/cloud/auth/CloudAuthArchitectureGuardTest.java) |
 | Dubbo 消费桥 | `CloudAuthDubboReferenceConfiguration` | 4 个 `ReferenceBean<T>`（覆盖 17 方法；`consumer-enabled` 开关） | 零字段注入；消费端异常转 `BusinessException(503/504)` | [`CloudAuthDubboReferenceConfigurationTest`](./src/test/java/io/github/atengk/solid/cloud/auth/CloudAuthDubboReferenceConfigurationTest.java) |
 | 异步审计桥 | `CloudDomainEventPublisher` + `SolidOperateLogStorageProvider` | `@Primary` 拦截 `LoginAuditEvent`；`AsyncContext.wrap` | 异常吞并记 `error`，零 MQ 零阻塞 | [`CloudDomainEventPublisherTest`](./src/test/java/io/github/atengk/solid/cloud/auth/CloudDomainEventPublisherTest.java) |
-| 防穿透与探针 | `/admin/auth/**`、`:19100/actuator/**` | `B27` `SameTokenGlobalFilter` + `B25` 隐身 + 20s 排空 | 无 `SA-SAME-TOKEN` 拦截；`db.enabled: false` | [`CloudAuthRuntimeAndAuditTest`](./src/test/java/io/github/atengk/solid/cloud/auth/CloudAuthRuntimeAndAuditTest.java) |
+| 防穿透与探针 | `/admin/auth/**`、`:29101/actuator/**` | `B27` `SameTokenGlobalFilter` + `B25` 隐身 + 20s 排空 | 无 `SA-SAME-TOKEN` 拦截；`db.enabled: false` | [`CloudAuthRuntimeAndAuditTest`](./src/test/java/io/github/atengk/solid/cloud/auth/CloudAuthRuntimeAndAuditTest.java) |
 
 ---
 
@@ -127,9 +127,9 @@ management:
 **2. `prod` 隔离与防穿透验收矩阵**
 
 ```text
-无 SA-SAME-TOKEN 直击 :9100/admin/auth/info         -> HTTP 200 + code=403（B27 全局阻断）
-携带 X-Actuator-Token 击 :19100/actuator/nacosService -> HTTP 200；无 Token 击 :19100 返 HTTP 404（B25）
-直击 :9100/actuator/health（prod 双端口隔离）      -> NoResourceFoundException 返 Result 404（不含 status）
+无 SA-SAME-TOKEN 直击 :28101/admin/auth/info         -> HTTP 200 + code=403（B27 全局阻断）
+携带 X-Actuator-Token 击 :29101/actuator/nacosService -> HTTP 200；无 Token 击 :29101 返 HTTP 404（B25）
+直击 :28101/actuator/health（prod 双端口隔离）      -> NoResourceFoundException 返 Result 404（不含 status）
 ```
 
 **3. 边界与防御**
@@ -159,6 +159,6 @@ bash scripts/cloud.sh start auth
 
 ## 5. 完整配置清单与文档索引
 
-- **关键配置项与环境变量**：`server.port`（`9100`）、`management.server.port`（`${SOLID_AUTH_MANAGEMENT_PORT:19100}`）、`dubbo.application.{qos-enable,register-mode}`、`dubbo.registry.{register-mode,username,password}`（`${SOLID_NACOS_USERNAME}` / `${SOLID_NACOS_PASSWORD}`）、`dubbo.consumer.check: false`、`ateng.cloud.dubbo.{retries,timeout,same-token,exception.translate-consumer-rpc-exception}`、`ateng.solid.cloud.auth.consumer-enabled`、`ateng.boot.satoken.same-token.global-check`（`${SOLID_SAME_TOKEN_GLOBAL_CHECK:true}`）、`ateng.solid.auth.session-handle-secret`（`${SOLID_AUTH_SESSION_HANDLE_SECRET}`）、`ateng.boot.web.cors.enabled: false`、`management.health.db.enabled: false`。
+- **关键配置项与环境变量**：`server.port`（`28101`）、`management.server.port`（`${SOLID_AUTH_MANAGEMENT_PORT:29101}`）、`dubbo.application.{qos-enable,register-mode}`、`dubbo.registry.{register-mode,username,password}`（`${SOLID_NACOS_USERNAME}` / `${SOLID_NACOS_PASSWORD}`）、`dubbo.consumer.check: false`、`ateng.cloud.dubbo.{retries,timeout,same-token,exception.translate-consumer-rpc-exception}`、`ateng.solid.cloud.auth.consumer-enabled`、`ateng.boot.satoken.same-token.global-check`（`${SOLID_SAME_TOKEN_GLOBAL_CHECK:true}`）、`ateng.solid.auth.session-handle-secret`（`${SOLID_AUTH_SESSION_HANDLE_SECRET}`）、`ateng.boot.web.cors.enabled: false`、`management.health.db.enabled: false`。
 - **父模块与兄弟壳**：[`../README.md`](../README.md) · [`../CONTEXT.md`](../CONTEXT.md) · [`../ateng-solid-cloud-gateway/README.md`](../ateng-solid-cloud-gateway/README.md) · [`../ateng-solid-cloud-system/README.md`](../ateng-solid-cloud-system/README.md)
 - **后端架构决策与规格**：[`ADR-0008`](../../docs/adr/0008-cloud-shells-runtime-and-security-convergence.md) · [`Spec 5` 规格](../../docs/specs/spec5-cloud-coexistence-spec.md)

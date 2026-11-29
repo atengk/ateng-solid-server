@@ -571,7 +571,7 @@ class ArchitectureGuardTest {
     }
 
     private static final class ForbiddenValueFieldBean {
-        @Value("${server.port:8080}")
+        @Value("${server.port:28100}")
         private String port;
     }
 

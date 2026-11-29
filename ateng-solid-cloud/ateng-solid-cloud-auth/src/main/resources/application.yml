@@ -1,5 +1,5 @@
 server:
-  port: ${SOLID_AUTH_PORT:9100}
+  port: ${SOLID_AUTH_PORT:28101}
   shutdown: graceful
   compression:
     enabled: true

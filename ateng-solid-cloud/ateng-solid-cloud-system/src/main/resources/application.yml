@@ -1,5 +1,5 @@
 server:
-  port: ${SOLID_SYSTEM_PORT:9200}
+  port: ${SOLID_SYSTEM_PORT:28102}
   shutdown: graceful
   compression:
     enabled: true
@@ -92,7 +92,7 @@ dubbo:
       namespace: ${SOLID_NACOS_NAMESPACE:}
   protocol:
     name: tri
-    port: ${SOLID_DUBBO_PORT:50051}
+    port: ${SOLID_DUBBO_PORT:30102}
     serialization: fastjson2
   provider:
     group: ${SOLID_DUBBO_GROUP:ateng-solid}

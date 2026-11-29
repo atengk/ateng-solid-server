@@ -446,7 +446,7 @@ class CloudSystemFacadeAndGuardTest {
     private static void assertBaseYamlBaseline(PropertySource<?> base) {
         assertThat(base.getProperty("spring.config.import")).isNull();
         assertThat(base.getProperty("spring.application.name")).isEqualTo("ateng-solid-cloud-system");
-        assertThat(base.getProperty("server.port")).isEqualTo("${SOLID_SYSTEM_PORT:9200}");
+        assertThat(base.getProperty("server.port")).isEqualTo("${SOLID_SYSTEM_PORT:28102}");
         assertThat(base.getProperty("spring.flyway.table")).isEqualTo("${SOLID_FLYWAY_TABLE:flyway_schema_history}");
         assertThat(base.getProperty("spring.lifecycle.timeout-per-shutdown-phase")).isEqualTo("25s");
         assertThat(base.getProperty("ateng.cloud.nacos.drain-timeout")).isEqualTo("5s");
@@ -465,6 +465,7 @@ class CloudSystemFacadeAndGuardTest {
         assertThat(base.getProperty("dubbo.registry.use-as-config-center")).isEqualTo(false);
         assertThat(base.getProperty("dubbo.registry.use-as-metadata-center")).isEqualTo(false);
         assertThat(base.getProperty("dubbo.protocol.name")).isEqualTo("tri");
+        assertThat(base.getProperty("dubbo.protocol.port")).isEqualTo("${SOLID_DUBBO_PORT:30102}");
         assertThat(base.getProperty("dubbo.protocol.serialization")).isEqualTo("fastjson2");
         assertThat(base.getProperty("ateng.boot.web.cors.enabled")).isEqualTo(false);
         assertThat(base.getProperty("ateng.boot.web.enum.endpoint-enabled")).isEqualTo(false);
@@ -514,7 +515,7 @@ class CloudSystemFacadeAndGuardTest {
         assertThat(prod.getProperty("ateng.boot.storage.s3.secret-key")).isEqualTo("${SOLID_S3_SECRET_KEY}");
         assertThat(prod.getProperty("ateng.cloud.nacos.network.fail-on-loopback"))
                 .isEqualTo("${SOLID_NACOS_FAIL_ON_LOOPBACK:true}");
-        assertThat(prod.getProperty("management.server.port")).isEqualTo("${SOLID_SYSTEM_MANAGEMENT_PORT:19200}");
+        assertThat(prod.getProperty("management.server.port")).isEqualTo("${SOLID_SYSTEM_MANAGEMENT_PORT:29102}");
         assertThat(prod.getProperty("management.server.address")).isEqualTo("${SOLID_MANAGEMENT_ADDRESS:127.0.0.1}");
         assertThat(prod.getProperty("management.endpoints.web.exposure.include"))
                 .isEqualTo("${SOLID_ACTUATOR_EXPOSURE_INCLUDE:health,info,prometheus,preStop,nacosService}");

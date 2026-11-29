@@ -41,10 +41,10 @@
 ```mermaid
 flowchart TD
     subgraph Shells["双态启动壳群（装配期胶水与配置，禁写业务逻辑）"]
-        BOOT["ateng-solid-bootstrap<br/>(单体 MVC · 8080 / 8081)"]
-        GW["ateng-solid-cloud-gateway<br/>(WebFlux 网关 · 8080 / 18080)"]
-        CAUTH["ateng-solid-cloud-auth<br/>(MVC 认证壳 · 9100 / 19100)"]
-        CSYS["ateng-solid-cloud-system<br/>(MVC 系统壳 · 9200 / 19200 / Triple 50051)"]
+        BOOT["ateng-solid-bootstrap<br/>(单体 MVC · 28100 / 29100)"]
+        GW["ateng-solid-cloud-gateway<br/>(WebFlux 网关 · 28100 / 29100)"]
+        CAUTH["ateng-solid-cloud-auth<br/>(MVC 认证壳 · 28101 / 29101)"]
+        CSYS["ateng-solid-cloud-system<br/>(MVC 系统壳 · 28102 / 29102 / Triple 30102)"]
     end
 
     subgraph Core["共享业务与安全核（零 Cloud / Dubbo / WebFlux 依赖）"]
@@ -95,9 +95,9 @@ ateng-solid-server/
 ├── ateng-solid-cloud/                       # [新增] 微服务启动壳聚合目录（各子模块直接纳入根 pom.xml <modules>）
 │   ├── CONTEXT.md
 │   ├── application-cloud-local.example.yml  # 本地开发三壳共享脱敏配置模板
-│   ├── ateng-solid-cloud-gateway/           # WebFlux 网关壳（端口 8080 / 18080）
-│   ├── ateng-solid-cloud-auth/              # MVC 认证壳（端口 9100 / 19100）
-│   └── ateng-solid-cloud-system/            # MVC 系统壳（端口 9200 / 19200 / Dubbo 50051）
+│   ├── ateng-solid-cloud-gateway/           # WebFlux 网关壳（端口 28100 / 29100）
+│   ├── ateng-solid-cloud-auth/              # MVC 认证壳（端口 28101 / 29101）
+│   └── ateng-solid-cloud-system/            # MVC 系统壳（端口 28102 / 29102 / Dubbo 30102）
 ├── deploy/nacos/                            # [新增] Nacos 标准占位配置集模板（common + 3 壳 + gateway-routes.json）
 └── scripts/
     ├── server.sh                            # 单体专职脚本（零回归）
@@ -157,7 +157,7 @@ ateng-solid-server/
 ## 4. 跨服 RPC、异步审计事件通道与 `Same-Token` 零信任链路
 
 ### 4.1 Dubbo 3 Triple 装配基线
-- **协议与路由坐标**：协议 `tri`（Triple / HTTP2），`serialization: fastjson2`，服务端口 `50051`，注册模式 `interface`（`dubbo.{application,registry}.register-mode: interface`；`cloud-system` 显式设 `dubbo.application.protocol: tri`，防止 Nacos HTTP 服务 `ateng-solid-cloud-system` 混入 Triple `:50051` 实例；`username`/`password` 配于顶层 `dubbo.registry`），统一服务分组 `group: ${SOLID_DUBBO_GROUP:ateng-solid}` 与版本号 `version: ${SOLID_DUBBO_VERSION:1.0.0}`，`ateng.cloud.dubbo.retries: 0`、`timeout: 5000ms`。
+- **协议与路由坐标**：协议 `tri`（Triple / HTTP2），`serialization: fastjson2`，服务端口 `30102`（`${SOLID_DUBBO_PORT:30102}`），注册模式 `interface`（`dubbo.{application,registry}.register-mode: interface`；`cloud-system` 显式设 `dubbo.application.protocol: tri`，防止 Nacos HTTP 服务 `ateng-solid-cloud-system` 混入 Triple `:30102` 实例；`username`/`password` 配于顶层 `dubbo.registry`），统一服务分组 `group: ${SOLID_DUBBO_GROUP:ateng-solid}` 与版本号 `version: ${SOLID_DUBBO_VERSION:1.0.0}`，`ateng.cloud.dubbo.retries: 0`、`timeout: 5000ms`。
 - **`cloud-system`（Provider）**：在启动壳 `facade` 包内编写 4 个极薄 `@DubboService` 委托类（`RemoteUserDubboFacade`、`RemoteTenantDubboFacade`、`RemotePermissionDubboFacade`、`RemoteAuditLogDubboFacade`），仅转发至 `system` 原生 `Remote*ServiceImpl`（禁止包含业务逻辑或事务）。
 - **`cloud-auth`（Consumer）**：通过启动壳配置类集中使用 `@DubboReference(check = false, group = ..., version = ...)` 注册为标准 Spring Bean（`RemoteUserService`、`RemoteTenantService`、`RemotePermissionService`、`RemoteAuditLogService`），使 `ateng-solid-auth` 与 `ateng-solid-security` 零感知以原构造器方式注入；显式配置 **`ateng.cloud.dubbo.exception.translate-consumer-rpc-exception: true`**，将断网/超时/无 Provider 自动映射为受管 `BusinessException(503/504)`。
 
@@ -202,18 +202,18 @@ ateng-solid-server/
 | `solid-system` | `/admin/system/**` | `lb://ateng-solid-cloud-system` | 全需 `satoken-admin` 登录态 | 下游再按 `@SaCheckPermission` 鉴权 |
 | `solid-storage-local` | `/storage/local/download` | `lb://ateng-solid-cloud-system` | 加入网关 `exclude-paths` 放行 | 兼容 `B15` 本地存储头像签名直链，由网关透传 `SA-SAME-TOKEN` |
 
-- **CORS 单点收敛至网关**：`cloud-gateway` 统一托管跨域响应头（`dev` 放行 `http://localhost:5173` 与 `http://127.0.0.1:5173`，`prod` 默认关闭按 `${SOLID_CORS_ENABLED:false}` / `${SOLID_CORS_ALLOWED_ORIGINS:}` 控制）；`cloud-auth` 与 `cloud-system` 显式设置 `ateng.boot.web.cors.enabled: false`，避免网关与下游重复注入 `Access-Control-Allow-Origin` 导致浏览器拒收。
+- **CORS 单点收敛至网关**：`cloud-gateway` 统一托管跨域响应头（`dev` 放行 `http://localhost:${SOLID_DEV_WEB_PORT:28000}` 与 `http://127.0.0.1:${SOLID_DEV_WEB_PORT:28000}`，`prod` 默认关闭按 `${SOLID_CORS_ENABLED:false}` / `${SOLID_CORS_ALLOWED_ORIGINS:}` 控制）；`cloud-auth` 与 `cloud-system` 显式设置 `ateng.boot.web.cors.enabled: false`，避免网关与下游重复注入 `Access-Control-Allow-Origin` 导致浏览器拒收。
 
 ### 5.2 服务坐标、端口规划与停机窗口预算
 
 | 启动壳（`spring.application.name`） | Web 栈 | 业务端口 | `prod` 管理口（`127.0.0.1`） | RPC 端口 | 停机链路与预算上限（必须 `< K8s 30s`） |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| `ateng-solid-bootstrap`（既有单体） | Servlet MVC | `8080` | `8081` | 无 | 维持既有 `10s` drain + `20s` 相位超时 |
-| `ateng-solid-cloud-gateway` | WebFlux / Netty | **`8080`** | `18080` | 无 | `nacos.drain-timeout: 5s` + Netty `server.shutdown: graceful`（相位超时 `20s`） |
-| `ateng-solid-cloud-auth` | Servlet MVC（无库） | `9100` | `19100` | Triple Consumer | `nacos.drain-timeout: 5s` + `web.shutdown.drain-timeout: 5s` + Dubbo `shutwait: 10s` ➔ **串行上限 `20s`**（相位超时 `25s`） |
-| `ateng-solid-cloud-system` | Servlet MVC（有库） | `9200` | `19200` | Triple `50051` | `nacos.drain-timeout: 5s` + `web.shutdown.drain-timeout: 5s` + Dubbo `shutwait: 10s` ➔ **串行上限 `20s`**（相位超时 `25s`） |
+| `ateng-solid-bootstrap`（既有单体） | Servlet MVC | `28100` | `29100` | 无 | 维持既有 `10s` drain + `20s` 相位超时 |
+| `ateng-solid-cloud-gateway` | WebFlux / Netty | **`28100`** | `29100` | 无 | `nacos.drain-timeout: 5s` + Netty `server.shutdown: graceful`（相位超时 `20s`） |
+| `ateng-solid-cloud-auth` | Servlet MVC（无库） | `28101` | `29101` | Triple Consumer | `nacos.drain-timeout: 5s` + `web.shutdown.drain-timeout: 5s` + Dubbo `shutwait: 10s` ➔ **串行上限 `20s`**（相位超时 `25s`） |
+| `ateng-solid-cloud-system` | Servlet MVC（有库） | `28102` | `29102` | Triple `30102` | `nacos.drain-timeout: 5s` + `web.shutdown.drain-timeout: 5s` + Dubbo `shutwait: 10s` ➔ **串行上限 `20s`**（相位超时 `25s`） |
 
-> 注：前端 Vite 开发代理与生产反代均指向 `8080`，单体与网关自然互斥占用 `8080` 端口，`admin-web` 零改配置即可直接切换后端形态；两枚 MVC 微服务壳还统一设置 `ateng.boot.async.await-termination: 15s`（与 Dubbo/Web 停机预算协同）。
+> 注：前端 Vite 开发代理与生产反代均指向 `28100`，单体与网关自然互斥占用 `28100` 端口，`admin-web`（默认 `28000`）零改配置即可直接切换后端形态；两枚 MVC 微服务壳还统一设置 `ateng.boot.async.await-termination: 15s`（与 Dubbo/Web 停机预算协同）。
 
 ### 5.3 多壳 `ADR-0007` 可观测与 `B28`/`C10` 安全收敛矩阵
 
@@ -237,7 +237,7 @@ ateng-solid-server/
 - **`ateng-solid-server/scripts/server.sh`**：继续专职负责单体 `ateng-solid-bootstrap` 生命周期与独立单体部署包运行，零破坏改造。
 - **`ateng-solid-server/scripts/cloud.sh`（新增）**：
   - 子命令与单体脚本保持体验对称：`start | stop | restart | status | logs | build | check | help`，支持 `[all|system|auth|gateway]`（默认 `all`）；
-  - 启动顺序与健康等待：支持 `--build` / `--clean` / `--with-tests` / `--profile dev|prod` / `--env-file`；`start` 先校验三壳业务口与管理口（`8080/9100/9200/50051` 及 `prod` `18080/19100/19200`）与 Nacos 地址可达性，按 **`system ➔ auth ➔ gateway`** 顺序拉起并轮询各自 `/actuator/health/readiness`（或精简环境回退端口监听）直达就绪；
+  - 启动顺序与健康等待：支持 `--build` / `--clean` / `--with-tests` / `--profile dev|prod` / `--env-file`；`start` 先校验三壳业务口与管理口（`28100/28101/28102/30102` 及 `prod` `29100/29101/29102`）与 Nacos 地址可达性，按 **`system ➔ auth ➔ gateway`** 顺序拉起并轮询各自 `/actuator/health/readiness`（或精简环境回退端口监听）直达就绪；
   - 停止与隔离：按 **`gateway ➔ auth ➔ system`** 逆序发送 `SIGTERM`（Windows 对应进程树关闭），按壳隔离写入 `cloud-{gateway,auth,system}.{pid,meta,log}`；`logs [target]` 支持单壳或聚合追踪。
 - **根仓 `scripts/solid.sh`**：新增 `--mode <monolith|cloud>`（默认 `monolith`）参数，在 `cloud` 模式下将 `server` 子命令透明委派至 `ateng-solid-server/scripts/cloud.sh`，配合 `admin-web` 一键起停全栈微服务开发联调。
 

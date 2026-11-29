@@ -198,7 +198,7 @@ class CloudSystemArchitectureGuardTest {
     }
 
     private static final class ForbiddenValueBean {
-        @Value("${server.port:9200}")
+        @Value("${server.port:28102}")
         @SuppressWarnings("unused")
         private String port;
     }

@@ -24,15 +24,17 @@
 ### 2.1 宿主单点装配与多环境端口隔离
 - **宿主独占引入**：仅在 [`ateng-solid-bootstrap/pom.xml`](../../ateng-solid-bootstrap/pom.xml) 引入 `io.github.atengk:ateng-boot-observability`（由 `ateng-boot-bom` 纳管）；业务模块 `common`、`system-api`、`system`、`auth` 严禁引入可观测或 Actuator 编译依赖，亦不向业务代码注入 `@ObservedMetric`。
 - **开发/测试单口、生产双口**：
-  - `dev` / `test` 维持默认单端口 `8080`；
-  - `prod` 开启物理管理端口隔离：`management.server.port: ${SOLID_MANAGEMENT_PORT:8081}`、`management.server.address: ${SOLID_MANAGEMENT_ADDRESS:127.0.0.1}`。
+  - `dev` / `test` 维持单端口（`dev` 默认 `${SOLID_SERVER_PORT:28100}`，按根仓 `ADR-0009` 演进自 `8080`；`test` 为随机端口）；
+  - `prod` 开启物理管理端口隔离：`management.server.port: ${SOLID_MANAGEMENT_PORT:29100}`、`management.server.address: ${SOLID_MANAGEMENT_ADDRESS:127.0.0.1}`。
+
+> **演进注（2026-11-29，根仓 `ADR-0009`）**：原单口 `8080` 与 `prod` 管理口 `8081` 易与本地中间件及常见调试端口冲突，全栈已统一迁移至低冲突三段偏移端口方案：`dev` 业务口 `${SOLID_SERVER_PORT:28100}`、`prod` 管理口 `${SOLID_MANAGEMENT_PORT:29100}`（绑定 `127.0.0.1`），`--mgmt-port` 在 `prod` 默认取 `29100`。
 
 ### 2.2 `preStop` 安全收口与慢请求排噪
 - **端点切换**：`application.yml` 开启 `ateng.boot.web.shutdown.actuator-endpoint-enabled: true`，继续锁定 `ateng.boot.web.shutdown.mvc-endpoint-enabled: false` 关闭无鉴权 `/pre-stop` MVC 端点；并配置 `ateng.boot.web.slow-request.exclude-urls: ["/actuator/pre-stop"]` 消除 10s 流量排空导致的误报慢请求日志。
 - **白名单收敛**：将 `ateng.boot.observability.security.whitelisted-endpoints` 显式收敛为 `[health, info, prometheus]`（**剔除 `pre-stop`**），确保 `/actuator/pre-stop` 与 `/actuator` 根索引默认均受安全拦截。
 - **暴露与防线分层**：
   - `application.yml`（含 `dev` / `test` 默认基线）仅暴露 `health,info,prometheus`，不对外暴露 `preStop`；
-  - `application-prod.yml` 在独立管理端口（`127.0.0.1:8081`）下暴露 `${SOLID_ACTUATOR_EXPOSURE_INCLUDE:health,info,prometheus,preStop}`，并默认启用 `stealth-mode: true`（未授权返回 404 隐身并发布 `ActuatorAccessDeniedEvent`）、`allowed-ip-ranges: ${SOLID_ACTUATOR_ALLOWED_IPS:127.0.0.1,::1}`、`token: ${SOLID_ACTUATOR_TOKEN:}` 与 `trusted-proxies: ${SOLID_TRUSTED_PROXIES:}`；本机 Pod `preStop` HTTP 钩子可直接工作，横向非白名单访问均被 `[B25]` 子上下文过滤器拦截。
+  - `application-prod.yml` 在独立管理端口（`127.0.0.1:29100`）下暴露 `${SOLID_ACTUATOR_EXPOSURE_INCLUDE:health,info,prometheus,preStop}`，并默认启用 `stealth-mode: true`（未授权返回 404 隐身并发布 `ActuatorAccessDeniedEvent`）、`allowed-ip-ranges: ${SOLID_ACTUATOR_ALLOWED_IPS:127.0.0.1,::1}`、`token: ${SOLID_ACTUATOR_TOKEN:}` 与 `trusted-proxies: ${SOLID_TRUSTED_PROXIES:}`；本机 Pod `preStop` HTTP 钩子可直接工作，横向非白名单访问均被 `[B25]` 子上下文过滤器拦截。
 
 ### 2.3 K8s 黄金探针分级、去重与防刷缓存
 - **Liveness 与 Readiness 分离**：
@@ -48,7 +50,7 @@
 - **统一维度标签**：各环境分别配置 `ateng.boot.observability.metrics.common-tags.env`（`dev` / `test` / `prod`），由底座自动附加 `application="ateng-solid-server"` 与受管线程池度量。
 
 ### 2.5 运维脚本 `scripts/server.sh` 联动与零破坏契约
-- 新增 `--mgmt-port <port>`（联动 `SOLID_MANAGEMENT_PORT`，默认 `dev` 同业务端口、`prod` 为 `8081`），禁止通过 `--jvm-opts` / `--app-args` 传入冲突的 `-Dmanagement.server.port` 或 `--management.server.port`。
+- 新增 `--mgmt-port <port>`（联动 `SOLID_MANAGEMENT_PORT`，默认 `dev` 同业务端口、`prod` 为 `29100`），禁止通过 `--jvm-opts` / `--app-args` 传入冲突的 `-Dmanagement.server.port` 或 `--management.server.port`。
 - `check` / `start` 在双端口模式下同步检测管理端口冲突；`server.meta` 持久化 `MGMT_PORT` / `MGMT_HOST`（通配地址 `0.0.0.0`/`::` 归一化为 `127.0.0.1`），`start` / `status` 输出管理探针地址。
 - `start` 启动等待升级为校验业务端口监听 + `GET /actuator/health/readiness` 返回 HTTP `200`（精简镜像缺 `curl` 时自动回退端口监听）；`stop` 保持既有 `SIGTERM` 优雅停机语义不变。
 - 所有新增生产环境变量均提供安全默认值，**不加入** `REQUIRED_PROD_ENV_VARS`，保持 100% 向后兼容。

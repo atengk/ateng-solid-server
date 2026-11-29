@@ -48,7 +48,7 @@ spring:
 
 management:
   server:
-    port: ${SOLID_GATEWAY_MANAGEMENT_PORT:18080}
+    port: ${SOLID_GATEWAY_MANAGEMENT_PORT:29100}
     address: ${SOLID_MANAGEMENT_ADDRESS:127.0.0.1}
   endpoints:
     web:

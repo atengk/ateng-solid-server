@@ -419,7 +419,7 @@ class CloudAuthRuntimeAndAuditTest {
     private static void assertBaseYaml(PropertySource<?> base) {
         assertThat(base.getProperty("spring.config.import")).isNull();
         assertThat(base.getProperty("spring.application.name")).isEqualTo("ateng-solid-cloud-auth");
-        assertThat(base.getProperty("server.port")).isEqualTo("${SOLID_AUTH_PORT:9100}");
+        assertThat(base.getProperty("server.port")).isEqualTo("${SOLID_AUTH_PORT:28101}");
         assertThat(base.getProperty("spring.datasource.url")).isNull();
         assertThat(base.getProperty("spring.flyway.enabled")).isNull();
         assertThat(base.getProperty("spring.lifecycle.timeout-per-shutdown-phase")).isEqualTo("25s");
@@ -487,7 +487,7 @@ class CloudAuthRuntimeAndAuditTest {
                 .isEqualTo("${SOLID_AUTH_SESSION_HANDLE_SECRET}");
         assertThat(prod.getProperty("ateng.cloud.nacos.network.fail-on-loopback"))
                 .isEqualTo("${SOLID_NACOS_FAIL_ON_LOOPBACK:true}");
-        assertThat(prod.getProperty("management.server.port")).isEqualTo("${SOLID_AUTH_MANAGEMENT_PORT:19100}");
+        assertThat(prod.getProperty("management.server.port")).isEqualTo("${SOLID_AUTH_MANAGEMENT_PORT:29101}");
         assertThat(prod.getProperty("management.server.address")).isEqualTo("${SOLID_MANAGEMENT_ADDRESS:127.0.0.1}");
         assertThat(prod.getProperty("management.endpoints.web.exposure.include"))
                 .isEqualTo("${SOLID_ACTUATOR_EXPOSURE_INCLUDE:health,info,prometheus,preStop,nacosService}");

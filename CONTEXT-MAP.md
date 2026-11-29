@@ -20,10 +20,10 @@
 
 ```mermaid
 flowchart TD
-    BOOT["ateng-solid-bootstrap<br/>(单体 MVC · 8080/8081)"]
-    GW["ateng-solid-cloud-gateway<br/>(WebFlux 网关 · 8080/18080)"]
-    CAUTH["ateng-solid-cloud-auth<br/>(MVC 认证壳 · 9100/19100)"]
-    CSYS["ateng-solid-cloud-system<br/>(MVC 系统壳 · 9200/19200)"]
+    BOOT["ateng-solid-bootstrap<br/>(单体 MVC · 28100/29100)"]
+    GW["ateng-solid-cloud-gateway<br/>(WebFlux 网关 · 28100/29100)"]
+    CAUTH["ateng-solid-cloud-auth<br/>(MVC 认证壳 · 28101/29101)"]
+    CSYS["ateng-solid-cloud-system<br/>(MVC 系统壳 · 28102/29102)"]
 
     AUTH["ateng-solid-auth<br/>(/admin/auth/** · 101xxx)"]
     SYS["ateng-solid-system<br/>(/admin/system/** · sys_*)"]

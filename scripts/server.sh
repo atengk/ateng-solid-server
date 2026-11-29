@@ -7,16 +7,16 @@
 #   2. 独立部署包运行（同级或上级目录放置 ateng-solid-bootstrap-*.jar）
 #
 # 支持子命令：
-#   start       [--profile dev|prod] [--port 8080] [--mgmt-port 8081] [--env-file path] [--jar path]
+#   start       [--profile dev|prod] [--port 28100] [--mgmt-port 29100] [--env-file path] [--jar path]
 #               [--jvm-opts "..."] [--app-args "..."] [--build] [--clean] [--with-tests]
 #               [--fg] [--skip-env-check] [--timeout 60] [--log-dir dir] [--pid-dir dir]
 #               [-- <Spring Boot 应用运行参数...>]
-#   stop        [--port 8080] [--mgmt-port 8081] [--stop-timeout 25] [--force] [--log-dir dir] [--pid-dir dir]
+#   stop        [--port 28100] [--mgmt-port 29100] [--stop-timeout 25] [--force] [--log-dir dir] [--pid-dir dir]
 #   restart     [同 start / stop 参数，支持 --app-args 与 -- 透传]
-#   status      [--port 8080] [--mgmt-port 8081] [--log-dir dir] [--pid-dir dir]
+#   status      [--port 28100] [--mgmt-port 29100] [--log-dir dir] [--pid-dir dir]
 #   logs        [-f|--follow] [-n|--lines 100] [--error] [--log-dir dir] [--pid-dir dir]
 #   build       [--clean] [--with-tests]
-#   check       [--profile dev|prod] [--port 8080] [--mgmt-port 8081] [--env-file path] [--jar path] [--skip-env-check]
+#   check       [--profile dev|prod] [--port 28100] [--mgmt-port 29100] [--env-file path] [--jar path] [--skip-env-check]
 #   help        显示帮助说明（无子命令时默认执行）
 #
 # @author Ateng
@@ -35,7 +35,8 @@ fi
 # 运行时默认参数
 ACTION=""
 OPT_PROFILE="${SPRING_PROFILES_ACTIVE:-dev}"
-OPT_PORT="${SERVER_PORT:-8080}"
+OPT_PORT="${SOLID_SERVER_PORT:-${SERVER_PORT:-28100}}"
+OPT_PORT_SET=false
 OPT_MGMT_PORT=""
 OPT_MGMT_PORT_SET=false
 RESOLVED_MGMT_PORT=""
@@ -117,8 +118,8 @@ show_help() {
 
 常用选项（所有带值选项均同时支持 --opt val 与 --opt=val 写法）:
   -p, --profile <dev|prod>    激活 Spring Profile（默认: dev）
-      --port <port>           指定服务监听端口（默认: 8080）
-      --mgmt-port <port>      指定 Actuator 管理端口（默认: dev 同服务端口 / prod 8081）
+      --port <port>           指定服务监听端口（默认: 28100，支持 SOLID_SERVER_PORT 兼容 SERVER_PORT）
+      --mgmt-port <port>      指定 Actuator 管理端口（默认: dev 同服务端口 / prod 29100）
       --env-file <path>       指定环境变量文件（不覆盖宿主机已导出变量）
       --jar <path>            指定可运行 Fat JAR 路径
       --jvm-opts "<opts>"     自定义 JVM 参数（覆盖 JAVA_OPTS 与默认堆大小）
@@ -416,6 +417,10 @@ resolve_and_load_env() {
   if [[ "$OPT_PROFILE" != "prod" ]]; then
     load_windows_solid_env
   fi
+
+  if [[ "$OPT_PORT_SET" != "true" ]]; then
+    OPT_PORT="${SOLID_SERVER_PORT:-${SERVER_PORT:-28100}}"
+  fi
 }
 
 format_url_host() {
@@ -432,7 +437,7 @@ resolve_management_endpoint() {
   if [[ "$OPT_MGMT_PORT_SET" == "true" ]]; then
     mgmt_port="$OPT_MGMT_PORT"
   elif [[ "$OPT_PROFILE" == "prod" ]]; then
-    mgmt_port="${SOLID_MANAGEMENT_PORT:-8081}"
+    mgmt_port="${SOLID_MANAGEMENT_PORT:-29100}"
   else
     mgmt_port="$OPT_PORT"
   fi
@@ -1182,7 +1187,7 @@ cmd_status() {
     if [[ "$OPT_MGMT_PORT_SET" == "true" ]]; then
       target_mgmt_port="$OPT_MGMT_PORT"
     elif [[ "$target_profile" == "prod" ]]; then
-      target_mgmt_port="${SOLID_MANAGEMENT_PORT:-8081}"
+      target_mgmt_port="${SOLID_MANAGEMENT_PORT:-29100}"
     else
       target_mgmt_port="$target_port"
     fi
@@ -1314,6 +1319,7 @@ parse_args() {
         [[ "$#" -ge 2 ]] || { log_err "--port 缺少参数"; exit 1; }
         OPT_PORT="$2"
         is_positive_int "$OPT_PORT" || { log_err "--port 必须为正整数: $OPT_PORT"; exit 1; }
+        OPT_PORT_SET=true
         shift 2
         ;;
       --mgmt-port)

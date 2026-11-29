@@ -113,7 +113,7 @@ class CloudGatewayProdObservabilityStealthTest {
 
         businessPortClient.options()
                 .uri("/admin/auth/login")
-                .header(HttpHeaders.ORIGIN, "http://localhost:5173")
+                .header(HttpHeaders.ORIGIN, "http://localhost:28000")
                 .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
                 .exchange()
                 .expectHeader().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN);

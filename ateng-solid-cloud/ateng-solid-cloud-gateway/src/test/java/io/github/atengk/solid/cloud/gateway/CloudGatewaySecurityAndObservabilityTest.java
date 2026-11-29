@@ -76,7 +76,7 @@ class CloudGatewaySecurityAndObservabilityTest {
     private static final String TENANT_HEADER = "X-Tenant-Id";
     private static final String USER_HEADER = "X-User-Id";
     private static final String LOGIN_USER_ATTR = "login_user";
-    private static final String ALLOWED_DEV_ORIGIN = "http://localhost:5173";
+    private static final String ALLOWED_DEV_ORIGIN = "http://localhost:28000";
     private static final String EVIL_ORIGIN = "https://evil.example.com";
     private static final String AUTH_SERVICE_ID = "ateng-solid-cloud-auth";
     private static final String SYSTEM_SERVICE_ID = "ateng-solid-cloud-system";
@@ -129,9 +129,9 @@ class CloudGatewaySecurityAndObservabilityTest {
         registry.add("ateng.boot.observability.security.token", () -> TEST_ACTUATOR_TOKEN);
         registry.add("spring.cloud.gateway.globalcors.add-to-simple-url-handler-mapping", () -> "true");
         registry.add("spring.cloud.gateway.globalcors.cors-configurations.[/**].allowed-origins[0]",
-                () -> "http://localhost:5173");
+                () -> "http://localhost:28000");
         registry.add("spring.cloud.gateway.globalcors.cors-configurations.[/**].allowed-origins[1]",
-                () -> "http://127.0.0.1:5173");
+                () -> "http://127.0.0.1:28000");
         registry.add("spring.cloud.gateway.globalcors.cors-configurations.[/**].allowed-methods[0]", () -> "GET");
         registry.add("spring.cloud.gateway.globalcors.cors-configurations.[/**].allowed-methods[1]", () -> "POST");
         registry.add("spring.cloud.gateway.globalcors.cors-configurations.[/**].allowed-methods[2]", () -> "OPTIONS");

@@ -49,7 +49,7 @@ knife4j:
 
 management:
   server:
-    port: ${SOLID_MANAGEMENT_PORT:8081}
+    port: ${SOLID_MANAGEMENT_PORT:29100}
     address: ${SOLID_MANAGEMENT_ADDRESS:127.0.0.1}
   endpoints:
     web:
