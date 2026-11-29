@@ -143,19 +143,45 @@ jobs:
           cache: 'maven'
 
       - name: 打包 Spring Boot 可执行制品并生成 SHA-256
+        shell: bash
         run: |
+          rm -rf dist
           mkdir -p dist
-          if [ -f pom.xml ]; then
-            mvn versions:set -DnewVersion="${{ steps.meta.outputs.raw_version }}" -DgenerateBackupPoms=false
-            mvn clean package -DskipTests -B -T 1C -nsu
-            cp ateng-solid-bootstrap/target/*.jar dist/ 2>/dev/null || cp target/*.jar dist/ 2>/dev/null || true
+          if [ ! -f pom.xml ]; then
+            echo "::error::未在仓库根目录找到 pom.xml！"
+            exit 1
           fi
-          cd dist
-          for file in *; do
-            if [ -f "$file" ] && [ "$file" != "checksums.txt" ]; then
-              sha256sum "$file"
+          mvn versions:set -DnewVersion="${{ steps.meta.outputs.raw_version }}" -DprocessAllModules=true -DgenerateBackupPoms=false -B
+          mvn clean package -DskipTests -B -T 1C -nsu
+          shopt -s nullglob
+          target_dirs=(
+            "ateng-solid-bootstrap/target"
+            "ateng-solid-cloud/ateng-solid-cloud-gateway/target"
+            "ateng-solid-cloud/ateng-solid-cloud-auth/target"
+            "ateng-solid-cloud/ateng-solid-cloud-system/target"
+          )
+          for dir in "${target_dirs[@]}"; do
+            collected=0
+            for jar in "$dir"/*.jar; do
+              case "$jar" in
+                *.jar.original|*-sources.jar|*-javadoc.jar) continue ;;
+              esac
+              cp "$jar" dist/
+              collected=$((collected + 1))
+            done
+            if [ "$collected" -eq 0 ]; then
+              echo "::error::未在 ${dir} 检测到可执行 Fat JAR！"
+              exit 1
             fi
-          done > checksums.txt || true
+          done
+          cd dist || exit 1
+          shopt -s nullglob
+          jar_files=(*.jar)
+          if [ "${#jar_files[@]}" -ne 4 ]; then
+            echo "::error::预期收集 4 枚可执行 Fat JAR，实际收集 ${#jar_files[@]} 枚！"
+            exit 1
+          fi
+          LC_ALL=C sha256sum "${jar_files[@]}" > checksums.txt
 
       - name: 归档制品附件
         uses: actions/upload-artifact@v4
