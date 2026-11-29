@@ -17,6 +17,7 @@
     <description>ateng-solid 基于 ateng-cloud 的微服务启动壳聚合父模块（与单体启动壳长期共存）</description>
 
     <modules>
+        <module>ateng-solid-cloud-auth</module>
         <module>ateng-solid-cloud-system</module>
     </modules>
 </project>

@@ -1,0 +1,120 @@
+# ==============================================================================
+# 生产环境配置基线（认证无库壳仅要求 Nacos、Redis 与会话句柄密钥零默认值 Fail-Fast）
+# ==============================================================================
+
+spring:
+  config:
+    import:
+      - "optional:nacos:ateng-solid-common.yaml?group=${SOLID_NACOS_GROUP:DEFAULT_GROUP}"
+      - "optional:nacos:${spring.application.name}.yaml?group=${SOLID_NACOS_GROUP:DEFAULT_GROUP}"
+  cloud:
+    nacos:
+      server-addr: ${SOLID_NACOS_SERVER}
+  data:
+    redis:
+      host: ${SOLID_REDIS_HOST}
+      port: ${SOLID_REDIS_PORT:6379}
+      password: ${SOLID_REDIS_PASSWORD}
+      database: ${SOLID_REDIS_DATABASE:0}
+      lettuce:
+        pool:
+          enabled: true
+          max-active: ${SOLID_REDIS_POOL_MAX:16}
+          max-idle: ${SOLID_REDIS_POOL_MAX_IDLE:8}
+          min-idle: ${SOLID_REDIS_POOL_MIN_IDLE:4}
+          max-wait: ${SOLID_REDIS_POOL_MAX_WAIT:3s}
+          time-between-eviction-runs: 30s
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+knife4j:
+  enable: false
+
+management:
+  server:
+    port: ${SOLID_AUTH_MANAGEMENT_PORT:19100}
+    address: ${SOLID_MANAGEMENT_ADDRESS:127.0.0.1}
+  endpoints:
+    web:
+      exposure:
+        include: ${SOLID_ACTUATOR_EXPOSURE_INCLUDE:health,info,prometheus,preStop,nacosService}
+  endpoint:
+    health:
+      show-details: ${SOLID_ACTUATOR_SHOW_DETAILS:never}
+      group:
+        liveness:
+          show-details: ${SOLID_ACTUATOR_SHOW_DETAILS:never}
+        readiness:
+          show-details: ${SOLID_ACTUATOR_SHOW_DETAILS:never}
+
+ateng:
+  cloud:
+    nacos:
+      network:
+        fail-on-loopback: ${SOLID_NACOS_FAIL_ON_LOOPBACK:true}
+  boot:
+    core:
+      logging:
+        console:
+          enabled: true
+        file:
+          enabled: ${SOLID_LOG_FILE_ENABLED:true}
+          path: ${SOLID_LOG_PATH:logs}
+          max-file-size: ${SOLID_LOG_MAX_FILE_SIZE:100MB}
+          max-history: ${SOLID_LOG_MAX_HISTORY:30}
+          total-size-cap: ${SOLID_LOG_TOTAL_SIZE_CAP:10GB}
+          split-error: true
+          clean-history-on-start: false
+      slow-alert:
+        include-args: false
+    async:
+      concurrency-limit: ${SOLID_ASYNC_CONCURRENCY_LIMIT:256}
+    redis:
+      key-prefix: ${SOLID_REDIS_KEY_PREFIX:solid:}
+      redisson:
+        threads: ${SOLID_REDISSON_THREADS:0}
+        netty-threads: ${SOLID_REDISSON_NETTY_THREADS:0}
+        connection-pool-size: ${SOLID_REDISSON_POOL_MAX:32}
+        connection-minimum-idle-size: ${SOLID_REDISSON_POOL_MIN:8}
+    satoken:
+      token:
+        active-timeout: 30m
+      login-defense:
+        enabled: true
+    web:
+      trusted-proxies: ${SOLID_TRUSTED_PROXIES:}
+      log:
+        enabled: false
+      payload-log:
+        enabled: false
+      slow-request:
+        enabled: true
+        threshold: 3s
+      cors:
+        enabled: false
+      sanity-check:
+        enabled: true
+    observability:
+      metrics:
+        common-tags:
+          env: prod
+      security:
+        stealth-mode: true
+        token: ${SOLID_ACTUATOR_TOKEN:}
+        allowed-ip-ranges: ${SOLID_ACTUATOR_ALLOWED_IPS:127.0.0.1,::1}
+        trusted-proxies: ${SOLID_TRUSTED_PROXIES:}
+  solid:
+    tenant:
+      enabled: ${SOLID_TENANT_ENABLED:false}
+    auth:
+      captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}
+      session-handle-secret: ${SOLID_AUTH_SESSION_HANDLE_SECRET}
+
+logging:
+  level:
+    root: INFO
+    io.github.atengk.solid: INFO
