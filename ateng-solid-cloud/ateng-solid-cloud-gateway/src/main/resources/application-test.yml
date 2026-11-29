@@ -1,0 +1,48 @@
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisReactiveAutoConfiguration
+  cloud:
+    nacos:
+      discovery:
+        enabled: false
+      config:
+        enabled: false
+
+management:
+  endpoint:
+    health:
+      show-details: always
+      group:
+        liveness:
+          show-details: always
+        readiness:
+          include: readinessState
+          show-details: always
+
+ateng:
+  cloud:
+    nacos:
+      enabled: false
+      network:
+        fail-on-loopback: false
+    gateway:
+      dynamic-route:
+        enabled: false
+      rate-limiter:
+        enabled: false
+      openapi:
+        enabled: false
+      security:
+        sa-token-redis-dao-enabled: false
+  boot:
+    observability:
+      health:
+        cache-ttl: 0s
+        redis:
+          enabled: false
+      metrics:
+        common-tags:
+          env: test
