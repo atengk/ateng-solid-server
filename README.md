@@ -51,6 +51,30 @@ bash scripts/server.sh start --profile prod --mgmt-port=8081 --env-file .env.pro
 bash scripts/server.sh logs --error -n 200
 bash scripts/server.sh stop
 ```
+- **单仓白标脱壳定制（[`scripts/customize.sh`](./scripts/customize.sh)）**：若需连同前端与根仓整体重构（含 `monorepo` 合并），请返回根工作区执行根仓 `scripts/customize.sh`；若仅独立检出 `ateng-solid-server` 单仓做后端二开，可直接在当前仓内使用单仓模式：
+
+```bash
+# 1. 演练全量脱壳（改写 Maven 坐标、5 个子模块、Java 根包、Solid* 类前缀、配置/环境变量前缀与初始口令）
+bash scripts/customize.sh \
+  --mode full --topology single \
+  --slug acme-erp --package com.acme.erp \
+  --brand "Acme ERP" --title "星辰 ERP 服务" \
+  --dry-run --json
+
+# 2. 执行全量脱壳并自动运行 mvn clean test -B -T 1C -nsu 验收（无 Node 22+ 主机可用下方容器替代）
+bash scripts/customize.sh --mode full --topology single \
+  --slug acme-erp --package com.acme.erp --brand "Acme ERP" --title "星辰 ERP 服务" --verify
+
+# 3. 轻度换标（保留 Java 包名与模块名，仅更换应用名、DB/Redis 前缀与 V1.0.1 种子口令）
+bash scripts/customize.sh --mode brand --topology single \
+  --slug star-oa --brand "Star OA" --title "星耀协同办公服务" --init-password "YourInit@2026"
+
+# 4. 纯 Java 主机未装 Node.js >= 22 时的容器零安装执行方式
+docker run --rm -v "$PWD:/work" -w /work node:22-alpine \
+  node scripts/customize/index.mjs --mode full --topology single --slug acme-erp --package com.acme.erp --brand "Acme ERP" --title "星辰 ERP 服务" --dry-run --json
+```
+
+> 门禁提示：脱壳脚本只改写上层 `ateng-solid` 自身标识，严格保护 `ateng-boot` / `ateng-cloud` 底座依赖及本机 `application-local.yml`；若当前处于 `dev` 联调期且 `pom.xml` 仍使用 `-SNAPSHOT` 底座版本，默认将被门禁拦截（正式开新项目请基于已锁版 `main` 分支，测试联调可传 `--allow-prerelease` 放行）。
 - **核心规范入口**：
   - 独立开发行为准则：[`AGENTS.md`](./AGENTS.md)
   - 底层零补丁与跨仓联调门禁 SOP（同步副本）：[`docs/agents/foundation-first-gate.md`](./docs/agents/foundation-first-gate.md)
