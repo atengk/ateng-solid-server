@@ -1,0 +1,66 @@
+# ==============================================================================
+# 微服务系统启动壳本地敏感环境配置模板（严禁提交真实凭据）
+# 注意：application-dev.yml 会依次尝试导入共享 application-cloud-local.yml 与单壳 classpath:application-local.yml
+# ==============================================================================
+
+spring:
+  cloud:
+    nacos:
+      server-addr: ${SOLID_NACOS_SERVER:127.0.0.1:8848}
+      namespace: ${SOLID_NACOS_NAMESPACE:}
+      username: ${SOLID_NACOS_USERNAME:}
+      password: ${SOLID_NACOS_PASSWORD:}
+      discovery:
+        group: ${SOLID_NACOS_GROUP:DEFAULT_GROUP}
+      config:
+        group: ${SOLID_NACOS_GROUP:DEFAULT_GROUP}
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${SOLID_DB_HOST:YOUR_DB_HOST}:${SOLID_DB_PORT:3306}/${SOLID_DB_NAME:ateng_solid}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=${SOLID_DB_USE_SSL:false}&allowPublicKeyRetrieval=${SOLID_DB_ALLOW_PUBLIC_KEY_RETRIEVAL:true}
+    username: ${SOLID_DB_USERNAME:YOUR_DB_USERNAME}
+    password: ${SOLID_DB_PASSWORD:YOUR_DB_PASSWORD}
+    hikari:
+      minimum-idle: ${SOLID_DB_POOL_MIN:2}
+      maximum-pool-size: ${SOLID_DB_POOL_MAX:10}
+      leak-detection-threshold: ${SOLID_DB_LEAK_DETECTION_MS:10000}
+  data:
+    redis:
+      host: ${SOLID_REDIS_HOST:YOUR_REDIS_HOST}
+      port: ${SOLID_REDIS_PORT:6379}
+      password: ${SOLID_REDIS_PASSWORD:YOUR_REDIS_PASSWORD}
+      database: ${SOLID_REDIS_DATABASE:0}
+      lettuce:
+        pool:
+          enabled: true
+          max-active: ${SOLID_REDIS_POOL_MAX:8}
+          max-idle: ${SOLID_REDIS_POOL_MAX_IDLE:4}
+          min-idle: ${SOLID_REDIS_POOL_MIN_IDLE:2}
+          max-wait: ${SOLID_REDIS_POOL_MAX_WAIT:3s}
+  flyway:
+    enabled: ${SOLID_FLYWAY_ENABLED:true}
+
+ateng:
+  boot:
+    redis:
+      redisson:
+        threads: ${SOLID_REDISSON_THREADS:4}
+        netty-threads: ${SOLID_REDISSON_NETTY_THREADS:4}
+        connection-pool-size: ${SOLID_REDISSON_POOL_MAX:16}
+        connection-minimum-idle-size: ${SOLID_REDISSON_POOL_MIN:4}
+    mybatis-plus:
+      tenant:
+        enabled: ${SOLID_TENANT_ENABLED:false}
+      crypto:
+        secret-key: ${SOLID_CRYPTO_SECRET_KEY:YOUR_CRYPTO_SECRET_KEY}
+    storage:
+      type: s3
+      s3:
+        endpoint: ${SOLID_S3_ENDPOINT:http://YOUR_S3_HOST:9000}
+        bucket: ${SOLID_S3_BUCKET:YOUR_S3_BUCKET}
+        access-key: ${SOLID_S3_ACCESS_KEY:YOUR_S3_ACCESS_KEY}
+        secret-key: ${SOLID_S3_SECRET_KEY:YOUR_S3_SECRET_KEY}
+        path-style: true
+        auto-create-bucket: true
+  solid:
+    tenant:
+      enabled: ${SOLID_TENANT_ENABLED:false}

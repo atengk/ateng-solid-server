@@ -56,6 +56,10 @@ sandbox/
 **/application-local*.yaml
 !**/application-local.example.yml
 !**/application-local.example.yaml
+**/application-cloud-local*.yml
+**/application-cloud-local*.yaml
+!**/application-cloud-local.example.yml
+!**/application-cloud-local.example.yaml
 .env
 .env.*
 !.env.example

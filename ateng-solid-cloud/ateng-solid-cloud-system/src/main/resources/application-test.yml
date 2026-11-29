@@ -1,0 +1,94 @@
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisReactiveAutoConfiguration
+  cloud:
+    nacos:
+      discovery:
+        enabled: false
+      config:
+        enabled: false
+  datasource:
+    driver-class-name: org.h2.Driver
+    url: jdbc:h2:mem:ateng_solid_cloud_system_test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+    hikari:
+      minimum-idle: 1
+      maximum-pool-size: 5
+      keepalive-time: 0
+      leak-detection-threshold: 0
+  flyway:
+    enabled: true
+
+dubbo:
+  registry:
+    address: N/A
+  consumer:
+    check: false
+  protocol:
+    port: -1
+
+management:
+  endpoint:
+    health:
+      show-details: always
+      group:
+        liveness:
+          show-details: always
+        readiness:
+          include: readinessState,dynamicDatasource
+          show-details: always
+
+ateng:
+  cloud:
+    nacos:
+      enabled: false
+      network:
+        fail-on-loopback: false
+    dubbo:
+      application:
+        shut-wait: 0s
+      same-token:
+        enabled: false
+  boot:
+    async:
+      await-termination: 5s
+    redis:
+      enabled: false
+    storage:
+      enabled: false
+    satoken:
+      same-token:
+        enabled: false
+        global-check: false
+    web:
+      shutdown:
+        enabled: false
+        drain-timeout: 0s
+      cors:
+        enabled: false
+      ratelimit:
+        enabled: false
+      idempotent:
+        enabled: false
+    mybatis-plus:
+      crypto:
+        secret-key: ateng-solid-test-deterministic-key-32b
+      sql-log:
+        enabled: false
+    observability:
+      health:
+        cache-ttl: 0s
+        redis:
+          enabled: false
+        storage:
+          enabled: false
+      metrics:
+        common-tags:
+          env: test
+  solid:
+    init:
+      super-admin-password: Ateng@Test2026
