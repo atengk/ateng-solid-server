@@ -63,14 +63,16 @@ spring:
 dubbo:
   application:
     qos-enable: false
+    register-mode: interface
   registry:
     address: nacos://${spring.cloud.nacos.server-addr}
+    register-mode: interface
+    username: ${SOLID_NACOS_USERNAME:}
+    password: ${SOLID_NACOS_PASSWORD:}
     use-as-config-center: false
     use-as-metadata-center: false
     parameters:
       namespace: ${SOLID_NACOS_NAMESPACE:}
-      username: ${SOLID_NACOS_USERNAME:}
-      password: ${SOLID_NACOS_PASSWORD:}
   consumer:
     check: false
     group: ${SOLID_DUBBO_GROUP:ateng-solid}

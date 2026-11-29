@@ -41,6 +41,8 @@ spring:
 dubbo:
   application:
     qos-enable: false
+    register-mode: interface
+    protocol: tri
   protocol:
     name: tri
     port: ${SOLID_DUBBO_PORT:50051}

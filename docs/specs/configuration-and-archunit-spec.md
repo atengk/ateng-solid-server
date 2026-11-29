@@ -7,28 +7,35 @@
 ## 1. Maven POM 依赖边界与版本基线
 
 - **无父 POM 锁死**：根 `pom.xml` 不继承外部 `spring-boot-starter-parent`，通过 `<dependencyManagement>` 顺序导入：
-  1. `io.github.atengk:ateng-boot-bom`（`1.2.0` 基线；当前 `dev` 分支协同联调 `1.2.1-SNAPSHOT`，覆盖 `B14~B26` 等增量修复）；
-  2. `org.springframework.boot:spring-boot-dependencies:3.3.13`。
-  > **并存期 BOM 顺序铁律**：未来在同仓新增 `ateng-solid-cloud/*` 启动壳引入 `ateng-cloud-bom` 时，**必须保证 `ateng-boot-bom` 声明在 `ateng-cloud-bom` 之前**，防止传递 BOM 覆写高版本 `ateng-boot`。
-- **5 模块编译期依赖锁死矩阵**：
+  1. `io.github.atengk:ateng-boot-bom`（`1.2.0` 基线；当前 `dev` 分支协同联调 `1.2.1-SNAPSHOT`，覆盖 `B14~B28` 增量修复）；
+  2. `io.github.atengk:ateng-cloud-bom`（`1.1.0` 基线；当前 `dev` 分支协同联调 `1.1.1-SNAPSHOT`，覆盖 `C7~C10` 增量修复）；
+  3. `org.springframework.boot:spring-boot-dependencies:3.3.13`。
+  > **并存期 BOM 顺序铁律**：在同仓并列挂载 `ateng-solid-cloud/*` 微服务启动壳引入 `ateng-cloud-bom` 时，**必须保证 `ateng-boot-bom` 声明在 `ateng-cloud-bom` 之前**，防止传递 BOM 覆写高版本 `ateng-boot`。
+- **5 模块共享核 + 双态启动壳编译期依赖锁死矩阵**：
 
 | 模块 | 允许依赖的内部模块 | 允许依赖的外部/底座 Starter | 绝对禁令 |
 | :--- | :--- | :--- | :--- |
 | `ateng-solid-common` | 无 | `ateng-boot-core`、`jakarta.validation-api`、`lombok` | 禁 Web / MyBatis-Plus / Redis / Cloud |
-| `ateng-solid-system-api` | `common` | `jakarta.validation-api`、`lombok` | 禁 Web / MyBatis-Plus / Redis / Feign / Dubbo / Entity |
-| `ateng-solid-system` | `common`、`system-api` | `ateng-boot-{web,mybatis-plus,redis,satoken,excel,storage}` | 禁 `ateng-boot-all`、`ateng-cloud-*`、禁反向依赖 `auth` |
-| `ateng-solid-auth` | `common`、`system-api` | `ateng-boot-{web,redis,satoken}` | 禁依赖 `ateng-solid-system` 与任何持久层依赖 |
-| `ateng-solid-bootstrap` | `auth`、`system` | `ateng-boot-flyway`、`ateng-boot-observability`（仅宿主独占装配）、`commons-pool2`、`caffeine`（Spring Boot BOM 纳管）、`flyway-mysql` (`runtime`)、`software.amazon.awssdk:{s3,apache-client}` (`runtime`)、MySQL/H2、Test/ArchUnit | 禁编写业务 Controller / Service / Mapper；禁向 `common` / `system-api` / `system` / `auth` 传递或直接引入观测/Actuator 编译依赖 |
+| `ateng-solid-system-api` | `common` | `jakarta.validation-api`、`lombok` | 禁 Web / MyBatis-Plus / Redis / Feign / Dubbo / Entity / `Result<T>` |
+| `ateng-solid-security` | `common`、`system-api` | `ateng-boot-web`、`ateng-boot-satoken`、`spring-boot-autoconfigure` (`optional`) | 禁持久层（`com.baomidou..`、`javax.sql..`、`spring-jdbc`）、Redis、`system`、`auth`、`ateng-cloud-*` |
+| `ateng-solid-system` | `common`、`system-api` | `ateng-boot-{web,mybatis-plus,redis,satoken,excel,storage}` | 禁 `ateng-boot-all`、`ateng-cloud-*`、禁反向依赖 `auth` 与 `security` |
+| `ateng-solid-auth` | `common`、`system-api` | `ateng-boot-{web,redis,satoken}` | 禁依赖 `ateng-solid-system` 实现、`security` 与任何持久层依赖 |
+| `ateng-solid-bootstrap` | `auth`、`system`、`security` | `ateng-boot-flyway`、`ateng-boot-observability`、`commons-pool2`、`caffeine`、`flyway-mysql` (`runtime`)、`software.amazon.awssdk:{s3,apache-client}` (`runtime`)、MySQL/H2、Test/ArchUnit | 禁编写业务 Controller / Service / Mapper；禁向业务与安全核传递或引入观测/Cloud 编译依赖 |
+| `ateng-solid-cloud-gateway` | 无（零业务/安全核） | `ateng-cloud-gateway`、`ateng-cloud-nacos`、`spring-boot-starter-data-redis-reactive`、`commons-pool2`、`ateng-boot-observability` | 禁 Servlet/MVC/JDBC/MyBatis/`dubbo`/`sentinel`/`seata`/业务核 |
+| `ateng-solid-cloud-auth` | `auth`、`security` | `ateng-cloud-{nacos,dubbo}`、`ateng-boot-observability`、`commons-pool2`、`caffeine` | 禁 `system`、JDBC/MyBatis/Flyway、`gateway`/`sentinel`/`seata`、业务 `*Controller`/`*Mapper` |
+| `ateng-solid-cloud-system` | `system`、`security` | `ateng-cloud-{nacos,dubbo}`、`ateng-boot-{flyway,observability}`、`commons-pool2`、`caffeine`、JDBC/MySQL/S3 | 禁 `auth`、WebFlux、`gateway`/`sentinel`/`seata`、业务 `*Controller`/`*Mapper` |
 
-### 1.1 5 模块精确包拓扑与原语归属矩阵（`Spec 1` 定稿）
+### 1.1 模块精确包拓扑与原语归属矩阵（`Spec 5` 扩展态）
 
 | 模块 | 根包与子包结构 | 核心归属原语 / 契约 / 组件 |
 | :--- | :--- | :--- |
-| **`ateng-solid-common`** | `io.github.atengk.solid.common.`<br>`{constant, result, enums, validator, event, spi.auth, properties}` | `SolidConstants`、`CommonBizResultCode`（`100xxx`）、`CommonStatusEnum`、`LogStatusEnum`、`PasswordPolicyValidator`、`DomainEvent` / `DomainEventPublisher` / `SpringDomainEventPublisher` / `LoginAuditEvent`、`AuthGrantHandler` SPI（`AuthGrantCommand`/`AuthenticatedPrincipal`）、`SolidTenantProperties`（`ateng.solid.tenant`） |
-| **`ateng-solid-system-api`** | `io.github.atengk.solid.system.api.`<br>`{result, enums, service, dto, command}` | `SystemResultCode`（`102xxx`）、`DataScopeType`、`MenuTypeEnum`、`ConfigTypeEnum`、`VisibleStatusEnum`、4 个纯 Java `Remote*Service` 契约接口及跨模块裸 DTO/Command（严禁 Web/ORM/RPC 注解与 `Result<T>`） |
-| **`ateng-solid-auth`** | `io.github.atengk.solid.auth.`<br>`{result, properties, controller, service, grant, security, vo, request}` | `AuthResultCode`（`101xxx`）、`SolidAuthProperties`（`ateng.solid.auth`）、`PasswordAuthGrantHandler`、`AuthService`、个人中心与在线会话控制器及认证安全组件（零持久层、零存储依赖） |
-| **`ateng-solid-system`** | `io.github.atengk.solid.system.`<br>`{properties, bootstrap, controller, service, mapper, entity, listener, security, support, ...}` | `SolidSystemProperties`（`ateng.solid.{init,data-scope,user,cache}`）、`SuperAdminBootstrapper`（单体与 `cloud-system` 共用）、`TenantConfigConsistencyValidator`、`RbacPrivilegeGuard`、`AdaptiveRedisSupport`、`Remote*ServiceImpl`、`LoginAuditEventListener`、`DataPermissionHandler`、`TenantHeaderSwitchValidator`、业务控制器/服务/Mapper 与 `db/migration/system/` |
-| **`ateng-solid-bootstrap`** | `io.github.atengk.solid` | `SolidApplication`、多环境 `application*.yml` 双模基线、离线 `ArchitectureGuardTest`（严禁承载业务 Controller/Service/Mapper） |
+| **`ateng-solid-common`** | `io.github.atengk.solid.common.`<br>`{constant, result, enums, validator, event, spi.auth, properties}` | `SolidConstants`（含跨壳共享 `TENANT_UNAVAILABLE_CODE = 101005`）、`CommonBizResultCode`（`100xxx`）、`CommonStatusEnum`、`LogStatusEnum`、`PasswordPolicyValidator`、`DomainEvent` / `DomainEventPublisher` / `SpringDomainEventPublisher` / `LoginAuditEvent`、`AuthGrantHandler` SPI（`AuthGrantCommand`/`AuthenticatedPrincipal`）、`SolidTenantProperties`（`ateng.solid.tenant`） |
+| **`ateng-solid-system-api`** | `io.github.atengk.solid.system.api.`<br>`{result, enums, service, dto, command}` | `SystemResultCode`（`102xxx`）、`DataScopeType`、`MenuTypeEnum`、`ConfigTypeEnum`、`VisibleStatusEnum`、4 个纯 Java `Remote*Service` 契约接口（17 方法，含 `recordOperateLog`）及 10 个跨模块裸 DTO/Command（含 `OperateAuditCommand`；严禁 Web/ORM/RPC 注解与 `Result<T>`） |
+| **`ateng-solid-security`** | `io.github.atengk.solid.security` | `SolidSecurityAutoConfiguration`（`AutoConfiguration.imports` 按 `@ConditionalOnBean` 装配）、`SolidUserRolePermissionLoader`、`TenantHeaderSwitchValidatorImpl`、`TenantAvailabilityInterceptor`、`SolidSecurityWebMvcConfigurer`、`SolidOperateLogStorageProvider`（零持久层、零 Redis 直接依赖） |
+| **`ateng-solid-auth`** | `io.github.atengk.solid.auth.`<br>`{result, properties, controller, service, grant, security, vo, request}` | `AuthResultCode`（`101xxx`，`TENANT_UNAVAILABLE` 引用共享 `101005` 常量）、`SolidAuthProperties`（`ateng.solid.auth`）、`PasswordAuthGrantHandler`、`AuthService`、个人中心与在线会话控制器及认证防爆破/句柄组件（零持久层、零存储依赖） |
+| **`ateng-solid-system`** | `io.github.atengk.solid.system.`<br>`{properties, bootstrap, controller, service, mapper, entity, listener, security, support, ...}` | `SolidSystemProperties`、`SuperAdminBootstrapper`、`TenantConfigConsistencyValidator`、`RbacPrivilegeGuard`、`AdaptiveRedisSupport`、`Remote*ServiceImpl`（含 `RemoteAuditLogServiceImpl` 单源幂等双审计落库）、`LoginAuditEventListener`、`SolidDataPermissionHandler`、业务控制器/服务/Mapper 与 `db/migration/system/` |
+| **`ateng-solid-bootstrap`** | `io.github.atengk.solid` | `SolidApplication`、五档 `application*.yml` 双模基线、离线 `ArchitectureGuardTest`（17 条全球守卫） |
+| **`ateng-solid-cloud/*`** | `io.github.atengk.solid.cloud.{gateway,auth,system}` | `SolidCloudGatewayApplication`（零自定义过滤器）；`SolidCloudAuthApplication` + `CloudAuthDubboReferenceConfiguration`（4 `@Bean @DubboReference`）+ `@Primary CloudDomainEventPublisher`；`SolidCloudSystemApplication`（`BeanFactoryPostProcessor` 剔除 Facade 注入候选）+ 4 个 `@DubboService *DubboFacade`；三壳五档 YAML（`dubbo.{application,registry}.register-mode: interface`、`protocol: tri`）与各自 `*ArchitectureGuardTest` |
 
 ### 扩展模块可插拔装配约定 (`ateng-solid-ext-*` / `ateng-solid-biz-*`)
 - **只向内依赖**：扩展模块仅允许依赖 `ateng-solid-common`、`ateng-solid-system-api`（及自身业务所需的 `ateng-boot-*` Starter），**严禁依赖或篡改 `ateng-solid-system` / `ateng-solid-auth` 实现模块**；
@@ -59,15 +66,15 @@
   3. `SolidSystemProperties`（`system`，前缀 `ateng.solid`）：`init.{enabled = true, superAdminUsername = "superadmin", superAdminNickname = "超级管理员", superAdminPassword = ""}`、`dataScope.maxDeptInSize = 1000`、`user.{importMaxRows = 500, maxConcurrentImports = 2, importFeedbackTtl = Duration.ofMinutes(15)}`、`cache.{dictTtl = Duration.ofMinutes(30), configTtl = Duration.ofMinutes(30)}` 等系统参数。
 
 ### 增量底座本地联调与双阶锁版门禁（`ADR-0004`）
-- `B14~B26`（含 `ateng-boot#1171~#1175`、`#1185~#1187` 等）均已在上游 `dev` 闭环关单；本地遵循 [`foundation-first-gate.md`](../agents/foundation-first-gate.md) 双阶门禁：允许在 `dev` 分支消费 `1.2.1-SNAPSHOT` 推进编码、关单与后续 `Spec 5` 微服务协同改造，**向 `main` 合入与正式发版前须待 `ateng-boot` 发布递进正式版并锁回正式版本号**（`pre-commit` / `pre-push` 与 CI 守卫阻塞未锁版合入 `main`）。
+- `B14~B28` 与 `C7~C10`（含 `ateng-boot#1171~#1175`、`#1185~#1187` 等与 `ateng-cloud#207~#210`）均已在上游 `dev` 闭环关单；本地遵循 [`foundation-first-gate.md`](../agents/foundation-first-gate.md) 双阶门禁：允许在 `dev` 分支消费 `1.2.1-SNAPSHOT` / `1.1.1-SNAPSHOT` 推进编码、完成 `Spec 5` 微服务协同改造与全链路联调验收并关单，**向 `main` 合入与正式发版前须待 `ateng-boot` 与 `ateng-cloud` 发布递进正式版并锁回正式版本号**（`#37` 跟踪；`pre-commit` / `pre-push` 与 CI 守卫阻塞未锁版合入 `main`）。
 
 ---
 
-## 3. ArchUnit 自动化架构红线 (`ArchitectureGuardTest` · 15 条硬守卫)
+## 3. ArchUnit 自动化架构红线 (`ArchitectureGuardTest` · 17 条共享守卫 + 3 套 Cloud 壳守卫)
 
-所有规则及正负单点自检样本在 `ateng-solid-bootstrap` 的离线单元测试套件中强制执行（CI 必过）：
+所有规则及正负单点自检样本在 `ateng-solid-bootstrap`（17 条全局守卫）与 `ateng-solid-cloud/{gateway,auth,system}`（各自 `*ArchitectureGuardTest`）离线单元测试套件中强制执行（CI 必过）：
 
-1. **模块物理边界守卫（`auth` 隔离）**：`..solid.auth..` 包中的任何类 **严禁** 访问 `..solid.system..`（仅允许访问 `..solid.system.api..` 与 `..solid.common..`）。
+1. **模块物理边界守卫（`auth` 隔离）**：`..solid.auth..` 包中的任何类 **严禁** 访问 `..solid.system..` 实现包（仅允许访问 `..solid.system.api..` 与 `..solid.common..`）及 `..solid.security..`。
 2. **契约层纯净守卫（`system-api` 零框架污染）**：`..solid.system.api..` 包中的任何类 **严禁** 访问 Spring Web (`org.springframework.web..`)、MyBatis-Plus (`com.baomidou..`)、OpenFeign (`org.springframework.cloud.openfeign..`)、Dubbo (`org.apache.dubbo..`) 或 Servlet API (`jakarta.servlet..`)。
 3. **现代 Java 21 依赖注入守卫**：全仓库业务类 **严禁** 在字段上使用 `@Autowired` 或 `@Resource`（强制构造器注入 / `@RequiredArgsConstructor`）。
 4. **Controller 零 Entity 泄漏守卫**：标注 `@RestController` / `@Controller` 的所有公开方法参数与返回值（含泛型参数）**严禁**出现 `..entity..` 包中的持久化实体类。
@@ -76,9 +83,15 @@
 7. **Mapper 零逆向依赖守卫**：`..solid..mapper..` 包中的任何类 **严禁** 依赖 `..controller..` 或 `..service..`。
 8. **`system-api` 裸 DTO/VO 守卫**：`..solid.system.api..` 中所有公开方法参数与返回值（含泛型参数）**严禁** 出现 `io.github.atengk.boot.core.model.Result`（测试期硬守卫 `ADR-0001` 跨态异常语义一致性）。
 9. **强类型配置收口守卫**：全仓库业务类 **严禁** 使用 `@Value`（`org.springframework.beans.factory.annotation.Value`）或 `@RefreshScope`（强制走 `@ConfigurationProperties`）。
-10. **系统实现零逆向依赖守卫（`system` 隔离）**：`io.github.atengk.solid.system..` 包中的任何类 **严禁** 反向依赖 `io.github.atengk.solid.auth..`。
-11. **公共底层零上浮依赖守卫（`common` 隔离）**：`io.github.atengk.solid.common..` 包中的任何类 **严禁** 反向依赖 `system`、`auth` 或 `bootstrap` 上层模块。
+10. **系统实现零逆向依赖守卫（`system` 隔离）**：`io.github.atengk.solid.system..` 包中的任何类 **严禁** 反向依赖 `io.github.atengk.solid.auth..` 与 `io.github.atengk.solid.security..`。
+11. **公共底层零上浮依赖守卫（`common` 隔离）**：`io.github.atengk.solid.common..` 包中的任何类 **严禁** 反向依赖 `system`、`auth`、`security`、`bootstrap` 或 `cloud` 上层模块。
 12. **Controller 禁止越级穿透持久层守卫**：全部 `@RestController` / `@Controller` **严禁** 注入或直接依赖持久层 `*Mapper`。
 13. **Controller 全量声明式鉴权守卫**：全部 `@RestController` / `@Controller` 的 HTTP 映射方法（`@GetMapping`/`@PostMapping`/`@PutMapping`/`@DeleteMapping`/`@PatchMapping`/`@RequestMapping`）必须在类或方法上显式标注 `@SaCheck*`（`cn.dev33.satoken.annotation`）或 `@Anonymous`。
-14. **`system-api` 跨态可序列化守卫**：`ateng-solid-system-api` 中全部 DTO 与 Command 具体类（排除 Lombok `*Builder`）必须实现 `java.io.Serializable` 以便未来平滑升级至 Dubbo RPC 微服务态。
-15. **非 Web 边界零 Servlet 耦合扩展守卫**：`..service..`、`..support..`、`..grant..` 与非 `HandlerInterceptor` 的 `..security..` 类 **严禁** 依赖 `jakarta.servlet..`（精准豁免如 `TenantAvailabilityInterceptor` 的合法 Spring MVC `HandlerInterceptor`）。
+14. **`system-api` 跨态可序列化守卫**：`ateng-solid-system-api` 中全部 DTO 与 Command 具体类（排除 Lombok `*Builder`）必须实现 `java.io.Serializable`（>= 10 个模型）以便通过 Dubbo Triple Fastjson2 跨进程传递。
+15. **非 Web 边界零 Servlet 耦合扩展守卫**：`..service..`、`..support..`、`..grant..` 与非 `HandlerInterceptor` 的 `..security..` 类 **严禁** 依赖 `jakarta.servlet..`（精准豁免 `io.github.atengk.solid.security.TenantAvailabilityInterceptor`）。
+16. **共享核零 Cloud/Shell 污染守卫**：`common`、`system.api`、`security`、`system` 与 `auth` 共享业务安全核 **严禁** 依赖 `org.springframework.cloud..`、`org.apache.dubbo..`、`io.github.atengk.cloud..`、`reactor..`、`org.springframework.web.reactive..`、`io.github.atengk.solid.cloud..` 或 `BOOTSTRAP_SCOPE`。
+17. **`security` 共享护栏零状态零持久层守卫**：`io.github.atengk.solid.security..` **严禁** 依赖 `system` 实现（排除 `system.api`）、`auth`、MyBatis/JDBC（`com.baomidou..`、`javax.sql..`、`spring-jdbc`、`jakarta.persistence..`）或 Redis 客户端。
+- **Cloud 三壳独立守卫**：
+  - `GatewayArchitectureGuardTest`：拦截 Servlet、`ateng-boot-{web,satoken,mybatisplus,flyway}`、`ateng-cloud-{sentinel,seata,dubbo}`、`solid.{common,system,auth,security}` 及业务类/`@Value`/`@RefreshScope`；
+  - `CloudAuthArchitectureGuardTest`：拦截 `solid.system` 实现、JDBC/MyBatis/Flyway、`ateng-cloud-{gateway,sentinel,seata}` 及业务类/`@Value`/`@RefreshScope`；
+  - `CloudSystemArchitectureGuardTest`：拦截 `solid.auth`、WebFlux、`ateng-cloud-{gateway,sentinel,seata}`、业务类/`@Value`/`@RefreshScope`，并约束 `@DubboService` 仅允许标注于 `..cloud.system.facade..` 包中以 `DubboFacade` 结尾的类。

@@ -1,6 +1,6 @@
 # ateng-solid-bootstrap 单体聚合宿主与双模基线模块
 
-> 一句话定位：`ateng-solid-server` 单体运行装配入口，聚合 `auth` 与 `system` 模块并承载 `application*.yml` 双模外部化配置基线、运行时驱动及 15 条 ArchUnit 架构硬守卫。
+> 一句话定位：`ateng-solid-server` 单体运行装配入口，聚合 `auth`、`system` 与共享安全核 `security` 模块并承载 `application*.yml` 双模外部化配置基线、运行时驱动及 17 条 ArchUnit 架构硬守卫。
 
 ---
 
@@ -23,7 +23,7 @@
 | 多租户初始化、套餐裁剪与游标强退 | [`TenantAndPackageIntegrationTest`](./src/test/java/io/github/atengk/solid/TenantAndPackageIntegrationTest.java) · [`TenantKickoutAndExpireIntegrationTest`](./src/test/java/io/github/atengk/solid/TenantKickoutAndExpireIntegrationTest.java) · [`RemoteServicesIntegrationTest`](./src/test/java/io/github/atengk/solid/RemoteServicesIntegrationTest.java) | `/admin/system/{tenant,tenant-package}/**`、`Remote*Service`、4 步初始化与 500 游标强退 | 验证租户 `0` 保护 `102003`、4 步行锁与回滚、停删或 `expireTime <= now` 游标批扫强退会话及套餐跨租户裁剪 | [`TenantKickoutAndExpireIntegrationTest`](./src/test/java/io/github/atengk/solid/TenantKickoutAndExpireIntegrationTest.java) · [`TenantAndPackageIntegrationTest`](./src/test/java/io/github/atengk/solid/TenantAndPackageIntegrationTest.java) |
 | 枚举、字典、参数、SQL 转义与排序防线 | [`SysEnumControllerMockMvcTest`](./src/test/java/io/github/atengk/solid/SysEnumControllerMockMvcTest.java) · [`SysDictAndConfigIntegrationTest`](./src/test/java/io/github/atengk/solid/SysDictAndConfigIntegrationTest.java) · [`AuditLogIntegrationAndMockMvcTest`](./src/test/java/io/github/atengk/solid/AuditLogIntegrationAndMockMvcTest.java) · [`SqlLikeSortAndTreeCycleIntegrationTest`](./src/test/java/io/github/atengk/solid/SqlLikeSortAndTreeCycleIntegrationTest.java) | `/admin/system/{enums,dict,config,log}/**`、`LIKE ... ESCAPE '!'` 与 `pageRequest.orders()` 回退 | 验证 7 项静态枚举鉴权与批量上限、字典参数两级缓存、全站 SQL `LIKE` 通配符转义与非法排序回退默认排序 | [`SqlLikeSortAndTreeCycleIntegrationTest`](./src/test/java/io/github/atengk/solid/SqlLikeSortAndTreeCycleIntegrationTest.java) · [`AuditLogIntegrationAndMockMvcTest`](./src/test/java/io/github/atengk/solid/AuditLogIntegrationAndMockMvcTest.java) |
 | 持久层加密、迁移与引导验证 | [`FlywaySchemaAndSeedIntegrationTest`](./src/test/java/io/github/atengk/solid/FlywaySchemaAndSeedIntegrationTest.java) · [`ContactFieldEncryptPersistenceTest`](./src/test/java/io/github/atengk/solid/ContactFieldEncryptPersistenceTest.java) · [`SuperAdminBootstrapperIntegrationTest`](./src/test/java/io/github/atengk/solid/SuperAdminBootstrapperIntegrationTest.java) | 17 表迁移（`V1.0.0~V1.0.2`）、58 条菜单种子、SIV 加密往返与超管首次启动引导 | 校验 17 张表、确定性种子与 `uk_role_tenant_name_deleted` 唯一索引落库、`"v1:..."` 密文写入、ORM 解密、多 `NULL` 放行、软删重建与超管一次性强随机口令幂等初始化 | [`FlywaySchemaAndSeedIntegrationTest`](./src/test/java/io/github/atengk/solid/FlywaySchemaAndSeedIntegrationTest.java) · [`ContactFieldEncryptPersistenceTest`](./src/test/java/io/github/atengk/solid/ContactFieldEncryptPersistenceTest.java) · [`SuperAdminBootstrapperIntegrationTest`](./src/test/java/io/github/atengk/solid/SuperAdminBootstrapperIntegrationTest.java) |
-| 架构守卫与 `system-api` 契约 | [`ArchitectureGuardTest`](./src/test/java/io/github/atengk/solid/ArchitectureGuardTest.java) · [`SystemApiContractTest`](./src/test/java/io/github/atengk/solid/SystemApiContractTest.java) | 15 条 ArchUnit 硬红线 + 契约二进制序列化锁定 | 阻断跨模块逆向依赖、Controller 调 `*Mapper`/漏鉴权、非 Web 边界 Servlet 泄漏、`@Value`/`@RefreshScope`、`Result` 契约污染及 9 个 DTO/Command 可序列化往返 | [`ArchitectureGuardTest`](./src/test/java/io/github/atengk/solid/ArchitectureGuardTest.java) · [`SystemApiContractTest`](./src/test/java/io/github/atengk/solid/SystemApiContractTest.java) |
+| 架构守卫与 `system-api` 契约 | [`ArchitectureGuardTest`](./src/test/java/io/github/atengk/solid/ArchitectureGuardTest.java) · [`SystemApiContractTest`](./src/test/java/io/github/atengk/solid/SystemApiContractTest.java) | 17 条 ArchUnit 硬红线 + 契约二进制序列化锁定 | 阻断跨模块逆向依赖、Controller 调 `*Mapper`/漏鉴权、非 Web 边界 Servlet 泄漏、`@Value`/`@RefreshScope`、`Result` 契约污染及 10 个 DTO/Command 可序列化往返 | [`ArchitectureGuardTest`](./src/test/java/io/github/atengk/solid/ArchitectureGuardTest.java) · [`SystemApiContractTest`](./src/test/java/io/github/atengk/solid/SystemApiContractTest.java) |
 | 错误码防碰撞 | [`ResultCodeSegmentTest`](./src/test/java/io/github/atengk/solid/ResultCodeSegmentTest.java) | 千位号段校验 + 类路径 `IResultCode` 全扫描 | 校验 `100xxx`/`101xxx`/`102xxx` 无越界且与底座全部错误码零重复 | [`ResultCodeSegmentTest`](./src/test/java/io/github/atengk/solid/ResultCodeSegmentTest.java) |
 | `local` 真实中间件验证 | [`LocalRedisCapabilityIntegrationTest`](./src/test/java/io/github/atengk/solid/LocalRedisCapabilityIntegrationTest.java) · [`LocalRateLimiterMockMvcTest`](./src/test/java/io/github/atengk/solid/LocalRateLimiterMockMvcTest.java) · [`LocalStorageIntegrationTest`](./src/test/java/io/github/atengk/solid/LocalStorageIntegrationTest.java) | `@Tag("local")` + `-Dsolid.local.test=true`（`dev` Profile + 动态前缀隔离） | 默认离线 `mvn test` 自动跳过；激活后实机验证真实 MySQL、Caffeine+Pub/Sub、L2 空哨兵、分布式锁/幂等/信号量、双键批注、Redisson 限流及 S3 上传/2h `inline` 预签名/事务回滚防孤儿/提交后删旧头像 | [`LocalRedisCapabilityIntegrationTest`](./src/test/java/io/github/atengk/solid/LocalRedisCapabilityIntegrationTest.java) · [`LocalRateLimiterMockMvcTest`](./src/test/java/io/github/atengk/solid/LocalRateLimiterMockMvcTest.java) · [`LocalStorageIntegrationTest`](./src/test/java/io/github/atengk/solid/LocalStorageIntegrationTest.java) |
 
@@ -59,7 +59,7 @@ flowchart LR
 
 ---
 
-## 3. 核心基线配置与 15 条架构守卫
+## 3. 核心基线配置与 17 条架构守卫
 
 ### 3.1 `ateng-boot` 安全基线与 `password-hash` 专属线程池（`application.yml`）
 
@@ -110,11 +110,11 @@ ateng:
 
 - 仅 `bootstrap` 引入 `ateng-boot-observability`，`dev`/`test` 维持单端口暴露只读 `health,info,prometheus`；`prod` 独立管理端口（`8081` 绑定 `127.0.0.1`）启用 `stealth-mode`（404 隐身）与来源网段/Token 防线并按 `liveness`/`readiness`（排除 `storage`、禁原生 `db`、`cache-ttl: 15s`）接入 K8s 探针与受控 `/actuator/pre-stop` 优雅排空。
 
-### 3.5 15 条 ArchUnit 架构红线（`ArchitectureGuardTest`）
+### 3.5 17 条 ArchUnit 架构红线（`ArchitectureGuardTest`）
 
 | 序号 | 守卫方法 | 强制拦截红线 |
 | :---: | :--- | :--- |
-| 1 | `authMustNotDependOnSystemImplementation` | `auth` 禁止依赖 `system` 除 `system.api` 外的全部实现包 |
+| 1 | `authMustNotDependOnSystemImplementation` | `auth` 禁止依赖 `system` 除 `system.api` 外的全部实现包与 `security` 护栏模块 |
 | 2 | `systemApiMustRemainFrameworkPure` | `system-api` 禁止引入 Web、MyBatis-Plus、Redis、Feign、Dubbo 或 Servlet |
 | 3 | `noFieldInjectionAllowed` | 全局禁止 `@Autowired` / `@Resource` 字段注入 |
 | 4 | `controllersMustNotLeakEntities` | Controller 公开方法出入参（含泛型）禁止暴露 `.entity` 包实体 |
@@ -123,12 +123,14 @@ ateng:
 | 7 | `mapperMustNotDependOnControllerOrService` | Mapper 持久层禁止反向依赖 Controller 或 Service |
 | 8 | `systemApiMustNotExposeResultWrapper` | `system-api` 方法签名、泛型及字段严禁引用 `Result<T>` |
 | 9 | `noValueOrRefreshScopeAllowed` | 全局禁止使用 Spring `@Value` 与 `@RefreshScope`（强类型收口 `@ConfigurationProperties`） |
-| 10 | `systemMustNotDependOnAuth` | `system` 模块严禁反向依赖 `auth` 模块 |
-| 11 | `commonMustNotDependOnUpstreamModules` | `common` 模块严禁反向依赖 `system`、`auth` 或 `bootstrap` 上层模块 |
+| 10 | `systemMustNotDependOnAuth` | `system` 模块严禁反向依赖 `auth` 与 `security` 模块 |
+| 11 | `commonMustNotDependOnUpstreamModules` | `common` 模块严禁反向依赖 `system`、`auth`、`security`、`bootstrap` 或 `cloud` 上层模块 |
 | 12 | `controllersMustNotDependOnMappers` | 全部 Controller 严禁越级注入或直接调用持久层 `*Mapper` |
 | 13 | `controllerHttpMappingsMustDeclareExplicitAuthOrAnonymous` | 全部 Controller HTTP 映射方法必须在类或方法上显式标注 `@SaCheck*` 或 `@Anonymous` |
 | 14 | `systemApiDtosAndCommandsMustImplementSerializable` | `system-api` 全部具体 DTO 与 Command 类（排除 Lombok Builder）必须实现 `Serializable` |
 | 15 | `nonWebBoundaryPackagesMustNotDependOnServlet` | `service` / `support` / `grant` 与非 `HandlerInterceptor` 的 `security` 类严禁依赖 `jakarta.servlet..`（精准豁免 `TenantAvailabilityInterceptor`） |
+| 16 | `sharedCoreMustRemainCloudAndShellAgnostic` | 共享业务与安全核（`common`/`system.api`/`security`/`system`/`auth`）严禁引入 `spring-cloud`、`dubbo`、`ateng-cloud`、`reactor`、`web.reactive`、`cloud` 壳或 `BOOTSTRAP_SCOPE` |
+| 17 | `securityModuleMustRemainStatelessAndPersistenceFree` | `security` 共享护栏模块严禁依赖 `system` 实现（排除 `system.api`）、`auth`、MyBatis/JDBC 持久层或 Redis |
 
 ---
 

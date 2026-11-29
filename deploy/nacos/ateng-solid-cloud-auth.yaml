@@ -19,6 +19,7 @@ spring:
 dubbo:
   application:
     qos-enable: false
+    register-mode: interface
 
 management:
   server:

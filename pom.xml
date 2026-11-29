@@ -10,7 +10,7 @@
     <packaging>pom</packaging>
 
     <name>${project.groupId}:${project.artifactId}</name>
-    <description>ateng-solid 企业级多租户管理后台后端服务（同源双装配架构：5 模块单体先行，预留 ateng-cloud 微服务并存扩展边界）</description>
+    <description>ateng-solid 企业级多租户管理后台后端服务（同源双装配架构：5 模块共享业务与安全核 + 单体壳 + ateng-cloud 微服务三壳长期并存）</description>
     <url>https://github.com/atengk/ateng-solid-server</url>
 
     <licenses>

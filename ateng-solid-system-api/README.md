@@ -1,6 +1,6 @@
 # ateng-solid-system-api 系统管理域纯 Java 跨模块契约模块
 
-> 一句话定位：定义系统管理域对外暴露的 4 个纯 Java `Remote*Service` 契约接口（16 方法）、跨模块 DTO/Command 模型、4 个系统级枚举与系统错误码段（`102000~102999`），实现单体模块隔离与微服务同源双装配。
+> 一句话定位：定义系统管理域对外暴露的 4 个纯 Java `Remote*Service` 契约接口（17 方法）、10 个跨模块 DTO/Command 模型、4 个系统级枚举与系统错误码段（`102000~102999`），实现单体模块隔离与微服务同源双装配。
 
 ---
 
@@ -16,7 +16,7 @@
 | 用户契约 | [`RemoteUserService`](./src/main/java/io/github/atengk/solid/system/api/service/RemoteUserService.java) | 8 方法（认证查询、资料读写、头像、改密/平滑升级哈希） | 显式 `tenantId`；单查返 `null` 或抛 `102001`；禁明文密文回流 | [`ArchitectureGuardTest`](../ateng-solid-bootstrap/src/test/java/io/github/atengk/solid/ArchitectureGuardTest.java)<br/>[`SystemApiContractTest`](../ateng-solid-bootstrap/src/test/java/io/github/atengk/solid/SystemApiContractTest.java) |
 | 租户契约 | [`RemoteTenantService`](./src/main/java/io/github/atengk/solid/system/api/service/RemoteTenantService.java) | 3 方法（按编码/主键查租户、可用性校验） | 返回 `TenantAuthDTO`（含 `isAvailableAt`）或 `boolean` | [`ArchitectureGuardTest`](../ateng-solid-bootstrap/src/test/java/io/github/atengk/solid/ArchitectureGuardTest.java)<br/>[`SystemApiContractTest`](../ateng-solid-bootstrap/src/test/java/io/github/atengk/solid/SystemApiContractTest.java) |
 | 权限契约 | [`RemotePermissionService`](./src/main/java/io/github/atengk/solid/system/api/service/RemotePermissionService.java) | 4 方法（角色、角色权限、直赋权限、动态路由树） | 集合查询无匹配保底返回空集合 `[]` | [`ArchitectureGuardTest`](../ateng-solid-bootstrap/src/test/java/io/github/atengk/solid/ArchitectureGuardTest.java)<br/>[`SystemApiContractTest`](../ateng-solid-bootstrap/src/test/java/io/github/atengk/solid/SystemApiContractTest.java) |
-| 审计契约 | [`RemoteAuditLogService`](./src/main/java/io/github/atengk/solid/system/api/service/RemoteAuditLogService.java) | 1 方法（`recordLoginAudit`） | 消费 `LoginAuditCommand`（含 `action`），幂等写日志并仅在登录成功时回写轨迹 | [`ArchitectureGuardTest`](../ateng-solid-bootstrap/src/test/java/io/github/atengk/solid/ArchitectureGuardTest.java)<br/>[`SystemApiContractTest`](../ateng-solid-bootstrap/src/test/java/io/github/atengk/solid/SystemApiContractTest.java) |
+| 审计契约 | [`RemoteAuditLogService`](./src/main/java/io/github/atengk/solid/system/api/service/RemoteAuditLogService.java) | 2 方法（`recordLoginAudit`、`recordOperateLog`） | 消费 `LoginAuditCommand` 与 21 字段 `OperateAuditCommand`，按 `eventId` 24h 幂等落库 `sys_login_log` / `sys_oper_log` | [`ArchitectureGuardTest`](../ateng-solid-bootstrap/src/test/java/io/github/atengk/solid/ArchitectureGuardTest.java)<br/>[`SystemApiContractTest`](../ateng-solid-bootstrap/src/test/java/io/github/atengk/solid/SystemApiContractTest.java) |
 
 ---
 
@@ -39,15 +39,16 @@
 ```mermaid
 flowchart LR
     AUTH["ateng-solid-auth"] -->|"仅依赖纯契约接口"| API["ateng-solid-system-api<br/>(Remote*Service / DTO / Command / Enum)"]
-    SYS["ateng-solid-system"] -->|"实现 16 个契约方法"| API
-    CLOUD["ateng-solid-cloud-* (远期)"] -.->|"Dubbo / Feign 薄代理适配"| API
+    SEC["ateng-solid-security"] -->|"跨壳安全 SPI 消费"| API
+    SYS["ateng-solid-system"] -->|"实现 17 个契约方法"| API
+    CLOUD["ateng-solid-cloud-{auth,system}"] -->|"Dubbo Triple Facade & Reference 透传"| API
 ```
 
 ---
 
 ## 3. 契约接口与传输模型清单
 
-### 3.1 `Remote*Service` 精确契约（共 16 方法）
+### 3.1 `Remote*Service` 精确契约（共 17 方法）
 
 1. **专属约定**：所有涉及租户隔离的方法均显式接收 `Long tenantId`（或 `ownerTenantId` 与 `effectiveTenantId`），由实现端在线程边界内显式定界。
 2. **契约方法签名汇总**：
@@ -70,6 +71,7 @@ flowchart LR
 | `RemotePermissionService` | `List<String> getDirectPermissionsByUserId(Long tenantId, Long userId)` | 无匹配返回空集合 |
 | `RemotePermissionService` | `List<RouteMenuDTO> getRouteMenusByUserId(Long ownerTenantId, Long effectiveTenantId, Long userId, boolean superAdmin, boolean tenantEnabled)` | 返回完成 `M`/`C` 树组装、停用与 `platform_only` 剪枝的菜单树 |
 | `RemoteAuditLogService` | `void recordLoginAudit(LoginAuditCommand cmd)` | 幂等落库 `sys_login_log`；仅 `action != "LOGOUT"` 且 `status == 0 && userId != null` 回写最近登录态 |
+| `RemoteAuditLogService` | `void recordOperateLog(OperateAuditCommand cmd)` | 消费 21 字段操作审计指令，按 `eventId` 幂等落库 `sys_oper_log` 并脱敏截断异常信息 |
 
 3. **边界防御**：
    - `AdminAuthUserDTO` 排除 `passwordHash` 的 `toString()` 序列化，确保慢哈希串不落入诊断日志；

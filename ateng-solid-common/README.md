@@ -8,7 +8,7 @@
 
 | 能力域 | 特性名称 | 核心类 / 接口 / SPI | 关键配置项 / 枚举别名 | 核心输入/输出与错误码 | 锚定验证测试 (`*Test.java`) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| 全局常量 | 租户与账号体系常量 | [`SolidConstants`](./src/main/java/io/github/atengk/solid/common/constant/SolidConstants.java) | 无 | `PLATFORM_TENANT_ID = 0L`、`PLATFORM_TENANT_CODE = "000000"`、`ADMIN_LOGIN_TYPE = "admin"`、`SUPER_ADMIN_ROLE = "super_admin"` | 纯常量类（随 [`ArchitectureGuardTest`](../ateng-solid-bootstrap/src/test/java/io/github/atengk/solid/ArchitectureGuardTest.java) 守卫编译隔离） |
+| 全局常量 | 租户与账号体系常量 | [`SolidConstants`](./src/main/java/io/github/atengk/solid/common/constant/SolidConstants.java) | 无 | `PLATFORM_TENANT_ID = 0L`、`PLATFORM_TENANT_CODE = "000000"`、`ADMIN_LOGIN_TYPE = "admin"`、`SUPER_ADMIN_ROLE = "super_admin"`、`TENANT_UNAVAILABLE_CODE = 101005` | 纯常量类（[`TenantUnavailableCodeConsistencyTest`](../ateng-solid-auth/src/test/java/io/github/atengk/solid/auth/result/TenantUnavailableCodeConsistencyTest.java) 双向断言 `101005` 一致性） |
 | 公共错误码 | 公共业务错误码段 | [`CommonBizResultCode`](./src/main/java/io/github/atengk/solid/common/result/CommonBizResultCode.java) | 无 | `100001`–`100005`（实现 `IResultCode`） | [`ResultCodeSegmentTest`](../ateng-solid-bootstrap/src/test/java/io/github/atengk/solid/ResultCodeSegmentTest.java) |
 | 基础枚举 | 通用启停与日志状态 | [`CommonStatusEnum`](./src/main/java/io/github/atengk/solid/common/enums/CommonStatusEnum.java)、[`LogStatusEnum`](./src/main/java/io/github/atengk/solid/common/enums/LogStatusEnum.java) | 注册别名：`commonStatus`、`logStatus` | 实现 `IBaseEnum<Integer>`（`0` / `1`） | [`ConfigurationBaselineIntegrationTest`](../ateng-solid-bootstrap/src/test/java/io/github/atengk/solid/ConfigurationBaselineIntegrationTest.java) |
 | 口令校验 | 全局强口令复杂度校验 | [`PasswordPolicyValidator`](./src/main/java/io/github/atengk/solid/common/validator/PasswordPolicyValidator.java) | `MIN_LENGTH=8`, `MAX_LENGTH=20`, `MIN_CATEGORY_COUNT=3` | `isValid(String)` / `validate(String)` 失败抛 `100001` | [`PasswordPolicyValidatorTest`](./src/test/java/io/github/atengk/solid/common/validator/PasswordPolicyValidatorTest.java) |
@@ -96,7 +96,8 @@ ateng:
       status-cache-ttl: 60s   # TenantAuthDTO 状态缓存 TTL（读时仍校验实时时间以实现 0 秒过期截断）
 ```
 
-2. **属性读取与关联边界**：由 `SolidApplication` 的 `@ConfigurationPropertiesScan("io.github.atengk.solid")` 自动绑定，禁止在业务类中使用 `@Value` 零散注入。
+2. **属性读取与双态绑定边界**：单体由 `SolidApplication`、微服务分别由 `SolidCloudAuthApplication` / `SolidCloudSystemApplication` 配合 `SolidSecurityAutoConfiguration` 上的 `@EnableConfigurationProperties(SolidTenantProperties.class)` 自动绑定，严禁在业务类中使用 `@Value` 或 `@RefreshScope`。
+3. **边界与防御**：`SolidTenantProperties` 默认保持 `enabled = false`（开箱单租户零侵入），仅开启 SaaS 多租户时配合开启 `ateng.boot.mybatis-plus.tenant.enabled`；`status-cache-ttl` 仅约束字典对象缓存 TTL，可用性校验读时仍按实时时间截断过期租户。
 
 ---
 
@@ -127,6 +128,8 @@ ateng:
 | `TENANT_HEADER_NAME` | `"X-Tenant-Id"` | 多租户切换请求头 |
 | `TRACE_HEADER_NAME` | `"X-Trace-Id"` | 链路追踪请求头 |
 | `PASSWORD_HASH_POOL_NAME` | `"password-hash"` | 密码慢哈希受管线程池别名 |
+| `TENANT_UNAVAILABLE_CODE` | `101005` | 所属租户不存在、已停用或已过期统一业务错误码（供 `security` 与 `auth` 零依赖共享） |
+| `TENANT_UNAVAILABLE_MSG` | `"所属租户不存在、已停用或已过期，请联系平台管理员"` | 租户不可用统一提示文案 |
 
 ### 5.2 基础枚举与公共错误码（`100000~100999`）
 

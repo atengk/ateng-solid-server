@@ -1,19 +1,23 @@
 # ateng-solid-server 后端工程规范 (AGENTS.md)
 
-`ateng-solid-server` 是 Java 21 LTS（虚拟线程）+ Spring Boot 3.3 + `ateng-boot-bom` 构建的 **5 模块同源双装配**后端核心（单体先行稳固，与 `ateng-cloud` 微服务启动壳长期并存）。包名 `io.github.atengk.solid.*`，依赖版本真源见 [`pom.xml`](./pom.xml)。
+`ateng-solid-server` 是 Java 21 LTS（虚拟线程）+ Spring Boot 3.3 + `ateng-boot-bom` / `ateng-cloud-bom` 构建的 **5 模块共享业务与安全核 + 双态同源装配（`bootstrap` 单体壳 + `ateng-cloud` 微服务三壳，共 9 个源码模块）** 后端服务。包名 `io.github.atengk.solid.*`，依赖版本真源见 [`pom.xml`](./pom.xml)。
 
 ---
 
 ## 1. 模块边界与依赖铁律
 
-- **5 模块单向依赖**：
-  - `ateng-solid-common`（`100xxx` 公共常量、错误码、枚举、事件端口）；
-  - `ateng-solid-system-api`（`102xxx` 纯 Java `Remote*Service` 契约与 DTO/VO，仅依赖 `common`；严禁 Web/ORM/Redis/Feign/Dubbo 注解与 Entity；方法直接返回裸 DTO/VO，异常直接抛 `BusinessException`，禁返回 `Result<T>`）；
-  - `ateng-solid-system`（实现 `*-api`，`/admin/system/**`，Flyway 迁移置 `ateng-solid-system/src/main/resources/db/migration/system/`）；
-  - `ateng-solid-auth`（`/admin/auth/**`，`101xxx`，仅依赖 `common` + `system-api`，严禁依赖 `system` 实现包，零自建持久化表）；
-  - `ateng-solid-bootstrap`（单体启动宿主、双模配置、事件桥接与 ArchUnit 守卫）。
+- **5 模块共享业务与安全核 + 双态启动壳拓扑**（基础 6 模块 + Cloud 3 壳 = 9 个源码模块）：
+  - **共享业务与安全核**（零 `ateng-cloud`/Dubbo/WebFlux/启动壳依赖，受 `ArchitectureGuardTest` 17 条规则保护）：
+    - `ateng-solid-common`（`100xxx` 公共常量、跨壳共享 `101005`、错误码、枚举、事件端口）；
+    - `ateng-solid-system-api`（`102xxx` 纯 Java `Remote*Service` 契约 17 方法与 10 个 DTO/Command，仅依赖 `common`；严禁 Web/ORM/Redis/Feign/Dubbo 注解与 Entity；方法直接返回裸 DTO/VO，异常直接抛 `BusinessException`，禁返回 `Result<T>`）；
+    - `ateng-solid-security`（零持久层 MVC 运行时安全护栏：`SolidUserRolePermissionLoader`、`TenantHeaderSwitchValidatorImpl`、`TenantAvailabilityInterceptor`、`SolidOperateLogStorageProvider`，仅依赖 `common` + `system-api` + `ateng-boot-{web,satoken}`，禁依赖 `system`/`auth`/JDBC/Redis）；
+    - `ateng-solid-system`（实现 `*-api` 全部 17 方法，`/admin/system/**`，Flyway 迁移置 `ateng-solid-system/src/main/resources/db/migration/system/`，禁依赖 `auth` 与 `security`）；
+    - `ateng-solid-auth`（`/admin/auth/**`，`101xxx`，仅依赖 `common` + `system-api`，严禁依赖 `system` 实现包与 `security`，零自建持久化表）。
+  - **双态启动壳群**（仅装配胶水与配置，禁自建业务 `*Controller`/`*Mapper`）：
+    - `ateng-solid-bootstrap`（单体启动宿主、五档配置、可观测管理面与 17 条全局 ArchUnit 守卫）；
+    - `ateng-solid-cloud/{gateway,auth,system}`（`Spec 5` 微服务三壳：WebFlux 网关 + 无库认证壳 + Triple 数据壳；各壳持独立 ArchUnit 守卫与五档 YAML；Dubbo 锁定 `register-mode: interface` 防同名服务端口混淆）。
 - **跨模块硬边界**：严禁跨模块注入对方 `Mapper`、跨模块 SQL JOIN 或数据库物理外键；二开/扩展（`ext-*`/`biz-*`）通过独立 Maven 模块 + `AutoConfiguration.imports` + SPI 装配，不改内核源码、不向内核主表加列（首期不建空目录）。
-- **依赖克制**：按需引入 `ateng-boot-*` Starter（`core`/`web`/`mybatis-plus`/`redis`/`satoken`/`excel`/`storage`/`flyway`），并**允许仅在 `ateng-solid-bootstrap` 引入 `ateng-boot-observability`**（`common`/`system-api`/`system`/`auth` 业务模块严禁引入观测或 Actuator 编译依赖）；严禁引入 `ateng-boot-all`、单体业务模块内 `ateng-cloud-*` 运行时依赖，以及 `hutool-all`/`guava`/`commons-collections`；不强依赖 `ateng-boot-openapi`。
+- **依赖克制与 BOM 序**：按需引入 `ateng-boot-*` Starter（`core`/`web`/`mybatis-plus`/`redis`/`satoken`/`excel`/`storage`/`flyway`），**仅启动宿主模块允许引入 `ateng-boot-observability`**（`common`/`system-api`/`security`/`system`/`auth` 业务与安全核严禁引入观测或 Actuator 编译依赖）；父 `pom.xml` `<dependencyManagement>` 必须保证 **`ateng-boot-bom` 声明在 `ateng-cloud-bom` 之前**；严禁引入 `ateng-boot-all`、业务核内 `ateng-cloud-*` 运行时依赖，以及 `hutool-all`/`guava`/`commons-collections`。
 - **底层零补丁与主干锁版门禁（Zero Workaround, Lock on `main`）**：遇 `ateng-boot` / `ateng-cloud` 能力不足或缺陷，严禁上层补丁将就、严禁底座写死本项目约定，**应先向对应底座提通用 Issue 并登记增强清单，未经用户明确确认严禁直接修改 `ateng-boot` / `ateng-cloud` 源码**；仅在获准协同改造后于底座 `dev` 本地改造并提交底座 `dev`，刷新 `-SNAPSHOT` 后可在 `dev` 继续开发、自测与提交（允许联调期远端 `dev` CI 暂红），**合入 `main` 与发版前必须锁回递进正式版**（由 `main` `pre-commit`、`pre-push`、`main` CI 与 `release.yml` 拦截 `-SNAPSHOT`）。
 
 ---

@@ -59,7 +59,7 @@
 - 查找单条记录不存在时返回 `null`（防登录枚举）或按语义抛出 `BusinessException(SystemResultCode.RECORD_NOT_FOUND)`，集合查询无匹配保底返回空集合 `Collections.emptyList()`；
 - **零明文密码跨模块传输**：个人改密时旧密码验证（抛 `AuthResultCode(101006)`）与新密码复杂度校验/PBKDF2 慢哈希全部在 `ateng-solid-auth` 完成，仅将慢哈希串经 `updatePasswordHash` 交由 `system` 落库。
 
-### 4.2 4 个 `Remote*Service` 精确方法清单（共 16 方法）
+### 4.2 4 个 `Remote*Service` 精确方法清单（共 17 方法）
 
 | 契约接口 | 方法签名 | 返回空/异常约定与核心职责 |
 | :--- | :--- | :--- |

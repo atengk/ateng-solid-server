@@ -1,18 +1,23 @@
 # ateng-solid-server
 
-**ateng-solid-server** 是 **ateng-solid** 全端开源上层框架的后端核心，基于独立通用的 [`ateng-boot`](https://github.com/atengk/ateng-boot) 基础设施底座构建，采用 **5 模块同源双装配（单体先行稳固 + 预留 [`ateng-cloud`](https://github.com/atengk/ateng-cloud) 并存挂壳）架构**。它既是验证并完善 `ateng-boot` / `ateng-cloud` 的实战工程，也为二开扩展行业业务模块（`biz-*`）提供纯净、零补丁的后端脚手架内核。
+**ateng-solid-server** 是 **ateng-solid** 全端开源上层框架的后端核心，基于独立通用的 [`ateng-boot`](https://github.com/atengk/ateng-boot) 与 [`ateng-cloud`](https://github.com/atengk/ateng-cloud) 基础设施底座构建，采用 **“5 模块共享业务与安全核 + `bootstrap` 单体壳 + `ateng-solid-cloud/*` 微服务三壳”同源双装配架构**（共 9 个源码模块 / 11 个 Maven Reactor 单元）。它既是验证并完善 `ateng-boot` / `ateng-cloud` 的实战工程，也为二开扩展行业业务模块（`biz-*`）提供纯净、零补丁的后端脚手架内核。
 
 ---
 
-## 1. 工程定位与 5 模块拓扑
+## 1. 工程定位与双态模块拓扑
 
-- **架构形态**：Java 21 LTS（虚拟线程）+ Spring Boot + `ateng-boot` Maven 多模块（精确依赖版本见 [父 POM](./pom.xml)）。
+- **架构形态**：Java 21 LTS（虚拟线程）+ Spring Boot + `ateng-boot` / `ateng-cloud` Maven 多模块（精确依赖版本见 [父 POM](./pom.xml)）。
 - **Maven 模块划分**（`groupId: io.github.atengk`，基础包名 `io.github.atengk.solid.*`）：
-  1. [`ateng-solid-common`](./ateng-solid-common/README.md)：全局常量、通用错误码（`100xxx`）、基础枚举与上下文辅助；
-  2. [`ateng-solid-system-api`](./ateng-solid-system-api/README.md)：系统域纯 Java 契约接口（`Remote*Service`）、跨模块 DTO/VO 与错误码（`102xxx`）；
-  3. [`ateng-solid-system`](./ateng-solid-system/README.md)：系统管理域实现（`/admin/system/**`、租户与套餐、RBAC + `@DataScope`、组织、枚举/字典、参数、日志与 Flyway 域内迁移脚本）；
-  4. [`ateng-solid-auth`](./ateng-solid-auth/README.md)：认证与会话中心（`/admin/auth/**`、`loginType="admin"`、验证码、防爆破、在线会话、`101xxx`）；
-  5: [`ateng-solid-bootstrap`](./ateng-solid-bootstrap/README.md)：单体聚合启动入口、`application*.yml`、跨模块本地事件装配、可观测管理面与 ArchUnit 架构守卫。
+  1. [`ateng-solid-common`](./ateng-solid-common/README.md)：全局常量（含跨壳共享 `101005`）、通用错误码（`100xxx`）、基础枚举与上下文辅助；
+  2. [`ateng-solid-system-api`](./ateng-solid-system-api/README.md)：系统域纯 Java 契约接口（`Remote*Service` 共 17 方法）、10 个跨模块 DTO/Command 与错误码（`102xxx`）；
+  3. [`ateng-solid-security`](./ateng-solid-security/README.md)：零持久层跨启动壳共享安全护栏模块（`Sa-Token` 权限装载、超管切租户、租户 `101005` 可用性守卫、操作审计跨壳桥接）；
+  4. [`ateng-solid-system`](./ateng-solid-system/README.md)：系统管理域实现（`/admin/system/**`、租户与套餐、RBAC + `@DataScope`、组织、枚举/字典、参数、双审计幂等落库与 Flyway 域内迁移脚本）；
+  5. [`ateng-solid-auth`](./ateng-solid-auth/README.md)：认证与会话中心（`/admin/auth/**`、`loginType="admin"`、验证码、防爆破、在线会话、`101xxx`）；
+  6. [`ateng-solid-bootstrap`](./ateng-solid-bootstrap/README.md)：单体聚合启动入口、`application*.yml`、本地事件装配、可观测管理面与 17 条 ArchUnit 架构守卫；
+  7. [`ateng-solid-cloud`](./ateng-solid-cloud/README.md)：基于 `gateway + nacos + dubbo` 极简三件套的微服务三壳聚合目录：
+     - [`ateng-solid-cloud-gateway`](./ateng-solid-cloud/ateng-solid-cloud-gateway/README.md)（WebFlux 边缘网关 `8080/18080`）
+     - [`ateng-solid-cloud-auth`](./ateng-solid-cloud/ateng-solid-cloud-auth/README.md)（无数据库认证壳 `9100/19100`）
+     - [`ateng-solid-cloud-system`](./ateng-solid-cloud/ateng-solid-cloud-system/README.md)（系统数据壳 `9200/19200` + Triple `50051`）。
 
 ---
 
@@ -51,10 +56,18 @@ bash scripts/server.sh start --profile prod --mgmt-port=8081 --env-file .env.pro
 bash scripts/server.sh logs --error -n 200
 bash scripts/server.sh stop
 ```
+- **微服务三壳协同运维脚本（[`scripts/cloud.sh`](./scripts/cloud.sh)）**：支持按 `system ➔ auth ➔ gateway` 依赖序拉起、按逆序优雅停机（`< 20s`）及 `Nacos` 连通性前置巡检（共享配置文件见 [`ateng-solid-cloud/application-cloud-local.example.yml`](./ateng-solid-cloud/application-cloud-local.example.yml)）：
+
+```bash
+bash scripts/cloud.sh check
+bash scripts/cloud.sh start all --build
+bash scripts/cloud.sh status
+bash scripts/cloud.sh stop
+```
 - **单仓白标脱壳定制（[`scripts/customize.sh`](./scripts/customize.sh)）**：若需连同前端与根仓整体重构（含 `monorepo` 合并），请返回根工作区执行根仓 `scripts/customize.sh`；若仅独立检出 `ateng-solid-server` 单仓做后端二开，可直接在当前仓内使用单仓模式：
 
 ```bash
-# 1. 演练全量脱壳（改写 Maven 坐标、5 个子模块、Java 根包、Solid* 类前缀、配置/环境变量前缀与初始口令）
+# 1. 演练全量脱壳（改写 Maven 坐标、基础 5 个子模块、Java 根包、Solid* 类前缀、配置/环境变量前缀与初始口令）
 bash scripts/customize.sh \
   --mode full --topology single \
   --slug acme-erp --package com.acme.erp \

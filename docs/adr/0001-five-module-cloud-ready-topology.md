@@ -1,9 +1,9 @@
-# ADR-0001: 5 模块同源双装配架构与 `*-api` 物理契约层设计
+# ADR-0001: 5 模块同源双装配架构与 `*-api` 物理契约层设计（`Spec 5` 演进为基础 6 模块 + Cloud 三壳）
 
-- **状态**：`Accepted`（2026-11-18 增量修订：确立“单体 + 微服务同源并存”演化路径）
-- **日期**：2026-11-18
+- **状态**：`Accepted`（2026-11-18 确立“单体 + 微服务同源并存”；2026-11-29 经 [`ADR-0008`](./0008-cloud-shells-runtime-and-security-convergence.md) 增量演进为“5 共享核 + `bootstrap` 单体壳”基础 6 模块与 Cloud 三壳）
+- **日期**：2026-11-18（2026-11-29 增量修订）
 - **作者**：Ateng
-- **关联模块**：`common`、`system-api`、`system`、`auth`、`bootstrap`（预留后续 `cloud-*` 并存启动壳）
+- **关联模块**：`common`、`system-api`、`security`（`Spec 5` 新增）、`system`、`auth`、`bootstrap`、`ateng-solid-cloud/*`
 
 ---
 
@@ -35,3 +35,10 @@
 
 - **优点**：一套前端、一套数据库脚本、一套核心业务逻辑，通过不同的启动宿主即可零漂移同时交付单体包与微服务集群包。
 - **代价**：新增跨模块调用必须走 `*-api` 接口与纯 DTO/VO；异步通信需经领域事件抽象，不能图省事直接在 `auth` 中注入 `system` 的实现或 Mapper。
+
+---
+
+## 4. `Spec 5` 演进说明（2026-11-29）
+
+> _与原 5 模块边界存在增量演进（详见 [`ADR-0008`](./0008-cloud-shells-runtime-and-security-convergence.md) §2.1 与 [`Spec 5` 蓝图](../specs/spec5-cloud-coexistence-blueprint.md)）：_
+> 在启动 `ateng-solid-cloud/{gateway,auth,system}` 装配时，原滞留于 `system` 与 `auth` 内的 4 组零持久层运行时安全与审计桥接组件（`SolidUserRolePermissionLoader`、`TenantHeaderSwitchValidatorImpl`、`TenantAvailabilityInterceptor` + WebMvc 配置、`SolidOperateLogStorageProvider`）需在全部 MVC 启动壳间单源复用；因此基础模块由 5 模块平滑扩展为 **6 模块（即 `5 个共享核`：`common`/`system-api`/`security`/`system`/`auth` + `1 个单体壳`：`bootstrap`）**，并列挂载 `3 个 Cloud 启动壳`（总计 9 个源码模块；原有业务核隔离红线保持不变）。

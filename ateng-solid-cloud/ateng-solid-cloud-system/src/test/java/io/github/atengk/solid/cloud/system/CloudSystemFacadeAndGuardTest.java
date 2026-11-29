@@ -455,6 +455,13 @@ class CloudSystemFacadeAndGuardTest {
         assertThat(base.getProperty("ateng.boot.async.await-termination")).isEqualTo("15s");
         assertThat(base.getProperty("ateng.boot.async.pools.password-hash.await-termination")).isEqualTo("15s");
         assertThat(base.getProperty("dubbo.application.qos-enable")).isEqualTo(false);
+        assertThat(base.getProperty("dubbo.application.register-mode")).isEqualTo("interface");
+        assertThat(base.getProperty("dubbo.application.protocol")).isEqualTo("tri");
+        assertThat(base.getProperty("dubbo.registry.register-mode")).isEqualTo("interface");
+        assertThat(base.getProperty("dubbo.registry.username")).isEqualTo("${SOLID_NACOS_USERNAME:}");
+        assertThat(base.getProperty("dubbo.registry.password")).isEqualTo("${SOLID_NACOS_PASSWORD:}");
+        assertThat(base.getProperty("dubbo.registry.parameters.username")).isNull();
+        assertThat(base.getProperty("dubbo.registry.parameters.password")).isNull();
         assertThat(base.getProperty("dubbo.registry.use-as-config-center")).isEqualTo(false);
         assertThat(base.getProperty("dubbo.registry.use-as-metadata-center")).isEqualTo(false);
         assertThat(base.getProperty("dubbo.protocol.name")).isEqualTo("tri");
