@@ -112,7 +112,7 @@ class TenantRuntimeGuardMockMvcTest {
         SysTenantPackage pkg = new SysTenantPackage();
         pkg.setId(PACKAGE_STD_ID);
         pkg.setPackageName("标准SaaS套餐");
-        pkg.setMenuCheckStrictly(true);
+        pkg.setMenuCheckStrictly(1);
         pkg.setStatus(CommonStatusEnum.NORMAL.getCode());
         sysTenantPackageMapper.insert(pkg);
 
@@ -169,8 +169,8 @@ class TenantRuntimeGuardMockMvcTest {
             role.setRoleName("租户管理员");
             role.setRoleKey("tenant_admin");
             role.setDataScope(1);
-            role.setMenuCheckStrictly(true);
-            role.setDeptCheckStrictly(false);
+            role.setMenuCheckStrictly(1);
+            role.setDeptCheckStrictly(0);
             role.setSort(1);
             role.setStatus(CommonStatusEnum.NORMAL.getCode());
             sysRoleMapper.insert(role);

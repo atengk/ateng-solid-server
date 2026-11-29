@@ -10,7 +10,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | 数据宿主与隔离 | `SolidCloudSystemApplication` | `@EnableDubbo` + `BeanFactoryPostProcessor` | 将 `facade.*` 设为 `autowireCandidate=false` 防注入冲突 | [`CloudSystemArchitectureGuardTest`](./src/test/java/io/github/atengk/solid/cloud/system/CloudSystemArchitectureGuardTest.java) |
 | 远程契约门面 | 4 个 `Remote*DubboFacade`（17 方法） | `@DubboService`、`protocol: tri`、`register-mode: interface` | Nacos 注册表剥离 `:30102` 防网关 HTTP 流量错投 | [`RemoteDubboFacadesUnitTest`](./src/test/java/io/github/atengk/solid/cloud/system/RemoteDubboFacadesUnitTest.java) |
-| HTTP 与本地下载防穿透 | `/admin/system/**`、`/storage/local/download` | `B27` `SameTokenGlobalFilter` + `db/migration/system` | 无 `SA-SAME-TOKEN` 返 `403`；`101005` 跨壳同样有效 | [`CloudSystemFacadeAndGuardTest`](./src/test/java/io/github/atengk/solid/cloud/system/CloudSystemFacadeAndGuardTest.java) |
+| HTTP 与本地下载防穿透 | `/admin/system/**`、`/storage/local/download` | `B27` `SameTokenGlobalFilter` + `db/migration/system/{vendor,common}` | 无 `SA-SAME-TOKEN` 返 `403`；`101005` 跨壳同样有效 | [`CloudSystemFacadeAndGuardTest`](./src/test/java/io/github/atengk/solid/cloud/system/CloudSystemFacadeAndGuardTest.java) |
 | 双端口与最后下线 | `:29102/actuator/**` | `readiness.include` 锁定 3 项 + `20s` 排空预算 | 主业务口隔断 Actuator；无 Token 返 `404`（`B25`） | [`CloudSystemFacadeAndGuardTest`](./src/test/java/io/github/atengk/solid/cloud/system/CloudSystemFacadeAndGuardTest.java) |
 
 ---
@@ -102,7 +102,8 @@ spring:
   flyway:
     enabled: false
     locations:
-      - classpath:db/migration/system
+      - classpath:db/migration/system/{vendor}
+      - classpath:db/migration/system/common
     table: ${SOLID_FLYWAY_TABLE:flyway_schema_history}
 ateng:
   boot:
@@ -128,7 +129,7 @@ GET /admin/system/enums                       -> SysEnumController 接管（关�
 ```
 
 **3. 边界与防御**
-- `ateng-solid-system` 自持 `classpath:db/migration/system` 脚本；与单体共享本地测试库时保持 `flyway_schema_history` 默认表名免迁移冲突，独立微服务拆库则通过 `SOLID_FLYWAY_TABLE` 参数化定制。
+- `ateng-solid-system` 自持 `classpath:db/migration/system/{vendor}` 与 `common` 多方言脚本；与单体共享本地测试库时保持 `flyway_schema_history` 默认表名免迁移冲突，独立微服务拆库则通过 `SOLID_FLYWAY_TABLE` 参数化定制。
 - 上传头像/附件由 `ateng.boot.storage.type` 控制（默认 `s3` 对接 RustFS/MinIO，回退 `local` 时仅开启加密签名下载端点 `download-endpoint-enabled: true` 并关闭直传上传端点）。
 
 ### 3.3 双端口隔离、`B25` 隐身防御与停机排空收口

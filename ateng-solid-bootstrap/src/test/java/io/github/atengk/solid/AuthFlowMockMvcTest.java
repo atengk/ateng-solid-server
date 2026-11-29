@@ -137,8 +137,8 @@ class AuthFlowMockMvcTest {
             viewerRole.setRoleName("只读访客");
             viewerRole.setRoleKey("viewer");
             viewerRole.setDataScope(5);
-            viewerRole.setMenuCheckStrictly(true);
-            viewerRole.setDeptCheckStrictly(false);
+            viewerRole.setMenuCheckStrictly(1);
+            viewerRole.setDeptCheckStrictly(0);
             viewerRole.setSort(2);
             viewerRole.setStatus(CommonStatusEnum.NORMAL.getCode());
             sysRoleMapper.insert(viewerRole);

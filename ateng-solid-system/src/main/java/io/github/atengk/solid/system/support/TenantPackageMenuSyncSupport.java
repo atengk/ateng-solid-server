@@ -127,7 +127,7 @@ public class TenantPackageMenuSyncSupport {
             throw new BusinessException(CommonBizResultCode.PARAM_INVALID, "存在无效或已删除的菜单节点");
         }
         for (SysMenu menu : menus) {
-            if (Boolean.TRUE.equals(menu.getPlatformOnly())) {
+            if (SystemContextSupport.isFlagTrue(menu.getPlatformOnly())) {
                 throw new BusinessException(
                         SystemResultCode.TENANT_QUOTA_OR_SCOPE_EXCEEDED,
                         "禁止将平台专属菜单分配给租户套餐：" + menu.getTitle()
@@ -159,7 +159,7 @@ public class TenantPackageMenuSyncSupport {
                         .select(SysMenu::getId)
                         .in(SysMenu::getId, rawMenuIds)
                         .eq(SysMenu::getStatus, CommonStatusEnum.NORMAL.getCode())
-                        .eq(SysMenu::getPlatformOnly, Boolean.FALSE)
+                        .eq(SysMenu::getPlatformOnly, SystemContextSupport.FLAG_FALSE)
         ));
         if (CollectionUtils.isEmpty(activeMenus)) {
             return Collections.emptyList();
@@ -208,7 +208,7 @@ public class TenantPackageMenuSyncSupport {
                 Wrappers.<SysMenu>lambdaQuery()
                         .select(SysMenu::getId, SysMenu::getParentId, SysMenu::getMenuType)
                         .eq(SysMenu::getStatus, CommonStatusEnum.NORMAL.getCode())
-                        .eq(SysMenu::getPlatformOnly, Boolean.FALSE)
+                        .eq(SysMenu::getPlatformOnly, SystemContextSupport.FLAG_FALSE)
         ));
         if (CollectionUtils.isEmpty(activeMenus)) {
             return Set.copyOf(allowedMenuIds);

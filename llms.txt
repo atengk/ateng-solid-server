@@ -9,7 +9,7 @@
   - `ateng-solid-system-api` 保持纯 Java 契约（零 Web / MyBatis-Plus / Redis / Feign / Dubbo 注解与 Entity），`Remote*Service` 统一返回裸 DTO/VO（禁 `Result<T>`）并在异常时抛 `BusinessException`；
   - `ateng-solid-security` 仅依赖 `common`、`system-api` 与 `ateng-boot-{web,satoken}`，严禁依赖 `system`/`auth`/JDBC/Redis；
   - `ateng-solid-auth` 仅依赖 `common` 与 `system-api`，严禁依赖 `system` 实现包与 `security`；共享业务与安全核全部严禁引入 Cloud/Dubbo/Reactive/启动壳依赖；
-  - Controller 显式返回 `Result<T>` / `PageResult<VO>` 并严禁泄漏 ORM `Entity`；全部业务注入强制构造器注入（`@RequiredArgsConstructor`）；Flyway 脚本随所属领域置入模块资源目录（`ateng-solid-system/src/main/resources/db/migration/system/`）。
+  - Controller 显式返回 `Result<T>` / `PageResult<VO>` 并严禁泄漏 ORM `Entity`；全部业务注入强制构造器注入（`@RequiredArgsConstructor`）；Flyway 多方言脚本随所属领域置入模块资源目录（`ateng-solid-system/src/main/resources/db/migration/system/{vendor}/` 与 `common/`）。
 - **底座优先与 1:1 文档沉淀**：编码前核对 [底层零补丁与跨仓联调门禁 SOP](./docs/agents/foundation-first-gate.md)；完成功能并通过 `mvn clean test -B -T 1C -nsu` 后，按 [文档 1:1 保真与模块规范](./docs/agents/documentation-specification.md) 逆向更新对应模块 `README.md`、Spec、`CONTEXT.md` 与本索引。
 
 ## 全局规范与架构决策
@@ -17,7 +17,7 @@
 - [后端工程规范 AGENTS.md](./AGENTS.md): 5 模块共享核与双态启动壳边界、BOM 顺序、并发安全与按需触发导航
 - [后端模块拓扑 CONTEXT-MAP.md](./CONTEXT-MAP.md): 共享核与 Cloud 启动壳依赖关系与领域边界地图
 - [后端项目门面 README.md](./README.md): 工程定位、MVP 与 Spec 5 范围及双模脚本入口
-- [后端 ADR 看板](./docs/adr/README.md): 同源双装配、6 位错误码与持久化基线、单体与 Cloud 共存、`@FieldEncrypt` 边界、五档配置与连接池基线、Redis 两级与降级、可观测双端口治理、微服务运行时与零信任收敛（`ADR-0001` ~ `ADR-0008`）
+- [后端 ADR 看板](./docs/adr/README.md): 同源双装配、6 位错误码与持久化基线、单体与 Cloud 共存、`@FieldEncrypt` 边界、五档配置与连接池基线、Redis 两级与降级、可观测双端口治理、微服务运行时与零信任收敛、多数据库与 Flyway 方言分流架构（`ADR-0001` ~ `ADR-0009`）
 - [同源双装配守则](./docs/agents/cloud-readiness.md): `bootstrap` 与 `ateng-solid-cloud/*` 目录拓扑、17 条守卫及跨服接缝规范
 - [跨端通信与数据契约](./docs/agents/contracts.md): 响应信封 `Result<T>`、错误码段、`tenant_id BIGINT` 与三段式权限码
 - [编码规范、架构拆解与注释准则](./docs/agents/coding-standards.md): 复用提取阶梯、大类拆分线、设计模式选型、事务防 N+1 与文档/逻辑注释规范
@@ -38,7 +38,7 @@
 - [ateng-solid-common 文档](./ateng-solid-common/README.md) | [词汇表](./ateng-solid-common/CONTEXT.md): 全局常量（含 `101005` 跨壳定义）、公共错误码（`100xxx`）、基础枚举与领域事件端口
 - [ateng-solid-system-api 文档](./ateng-solid-system-api/README.md) | [词汇表](./ateng-solid-system-api/CONTEXT.md): 纯 Java 跨模块 `Remote*Service` 契约（17 方法）、10 个 DTO/Command 与系统错误码（`102xxx`）
 - [ateng-solid-security 文档](./ateng-solid-security/README.md) | [词汇表](./ateng-solid-security/CONTEXT.md): 零持久层跨启动壳 MVC 运行时安全护栏（权限装载、超管切租户、`101005` 拦截、`@OperateLog` 跨壳桥接）
-- [ateng-solid-system 文档](./ateng-solid-system/README.md) | [词汇表](./ateng-solid-system/CONTEXT.md): 系统管理域业务实现（`/admin/system/**`）、双审计幂等落库与 `db/migration/system/` 迁移脚本
+- [ateng-solid-system 文档](./ateng-solid-system/README.md) | [词汇表](./ateng-solid-system/CONTEXT.md): 系统管理域业务实现（`/admin/system/**`）、双审计幂等落库与 `db/migration/system/{vendor,common}/` 多方言迁移脚本
 - [ateng-solid-auth 文档](./ateng-solid-auth/README.md) | [词汇表](./ateng-solid-auth/CONTEXT.md): 管理端认证与会话治理（`/admin/auth/**`，`101xxx`），零自建持久化表
 - [ateng-solid-bootstrap 文档](./ateng-solid-bootstrap/README.md) | [词汇表](./ateng-solid-bootstrap/CONTEXT.md): 单体聚合启动宿主、双模配置基线与 17 条共享 ArchUnit 架构守卫入口
 - [ateng-solid-cloud 文档](./ateng-solid-cloud/README.md) | [词汇表](./ateng-solid-cloud/CONTEXT.md): 微服务三壳聚合入口、本地共享模板与 Nacos 配置集模板（[routes](./deploy/nacos/gateway-routes.json) · [common](./deploy/nacos/ateng-solid-common.yaml) · [gateway](./deploy/nacos/ateng-solid-cloud-gateway.yaml) · [auth](./deploy/nacos/ateng-solid-cloud-auth.yaml) · [system](./deploy/nacos/ateng-solid-cloud-system.yaml)）

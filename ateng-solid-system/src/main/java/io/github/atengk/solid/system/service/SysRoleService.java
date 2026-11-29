@@ -85,8 +85,8 @@ public class SysRoleService {
             role.setRoleName(payload.roleName());
             role.setRoleKey(payload.roleKey());
             role.setDataScope(defaultScope.getCode());
-            role.setMenuCheckStrictly(payload.menuCheckStrictly());
-            role.setDeptCheckStrictly(Boolean.FALSE);
+            role.setMenuCheckStrictly(SystemContextSupport.toFlag(payload.menuCheckStrictly()));
+            role.setDeptCheckStrictly(SystemContextSupport.FLAG_FALSE);
             role.setSort(payload.sort());
             role.setStatus(payload.status());
             role.setRemark(payload.remark());
@@ -136,7 +136,7 @@ public class SysRoleService {
                     .eq(SysRole::getId, existing.getId())
                     .set(SysRole::getRoleName, payload.roleName())
                     .set(SysRole::getRoleKey, payload.roleKey())
-                    .set(SysRole::getMenuCheckStrictly, payload.menuCheckStrictly())
+                    .set(SysRole::getMenuCheckStrictly, SystemContextSupport.toFlag(payload.menuCheckStrictly()))
                     .set(SysRole::getSort, payload.sort())
                     .set(SysRole::getStatus, payload.status())
                     .set(SysRole::getRemark, payload.remark());
@@ -220,7 +220,7 @@ public class SysRoleService {
                 ? authorizationSupport.validateAndNormalizeCustomDeptIds(tenantId, request.getDeptIds())
                 : Collections.emptyList();
         rbacPrivilegeGuard.assertDataScopeWithinActor(actor, targetScope, customDeptIds);
-        boolean deptCheckStrictly = Boolean.TRUE.equals(request.getDeptCheckStrictly());
+        int deptCheckStrictly = SystemContextSupport.toFlag(request.getDeptCheckStrictly(), false);
 
         TenantContextHolder.runWithTenant(tenantId, () -> {
             sysRoleMapper.update(

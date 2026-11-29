@@ -33,8 +33,8 @@ public interface SysUserMapper extends AtengBaseMapper<SysUser> {
                 AND u.tenant_id = #{criteria.tenantId}
               </if>
               <if test="criteria.username != null and criteria.username != ''">
-                AND (u.username LIKE CONCAT('%', #{criteria.username}, '%') ESCAPE '!'
-                     OR u.nickname LIKE CONCAT('%', #{criteria.username}, '%') ESCAPE '!')
+                AND (u.username LIKE #{criteria.username} ESCAPE '!'
+                     OR u.nickname LIKE #{criteria.username} ESCAPE '!')
               </if>
               <if test="criteria.encryptedPhone != null and criteria.encryptedPhone != ''">
                 AND u.phone = #{criteria.encryptedPhone}
@@ -148,8 +148,8 @@ public interface SysUserMapper extends AtengBaseMapper<SysUser> {
               AND u.deleted = 0
               AND u.status = #{status}
               <if test="keyword != null and keyword != ''">
-                AND (u.username LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!'
-                     OR u.nickname LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!')
+                AND (u.username LIKE #{keyword} ESCAPE '!'
+                     OR u.nickname LIKE #{keyword} ESCAPE '!')
               </if>
             ORDER BY u.id ASC
             </script>

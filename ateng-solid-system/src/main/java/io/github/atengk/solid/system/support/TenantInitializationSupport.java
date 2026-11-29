@@ -147,8 +147,8 @@ public class TenantInitializationSupport {
         role.setRoleName(TENANT_ADMIN_ROLE_NAME);
         role.setRoleKey(TENANT_ADMIN_ROLE_KEY);
         role.setDataScope(DataScopeType.ALL.getCode());
-        role.setMenuCheckStrictly(Boolean.TRUE);
-        role.setDeptCheckStrictly(Boolean.FALSE);
+        role.setMenuCheckStrictly(SystemContextSupport.FLAG_TRUE);
+        role.setDeptCheckStrictly(SystemContextSupport.FLAG_FALSE);
         role.setSort(1);
         role.setStatus(CommonStatusEnum.NORMAL.getCode());
         role.setRemark("租户初始化自动创建的默认租户管理员角色");

@@ -26,7 +26,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BooleanSupplier;
 
 /**
- * 本地真实中间件（MySQL 8.4 + Redis 8.x + Redisson）专项集成测试公共基类，提供运行级隔离前缀、容器共享配置与安全清理工具。
+ * 本地真实中间件（MySQL 8.4 / PostgreSQL + Redis 8.x + Redisson）专项集成测试公共基类，提供运行级隔离前缀、容器共享配置与安全清理工具。
  *
  * @author Ateng
  * @since 2026-11-27

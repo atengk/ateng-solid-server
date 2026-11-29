@@ -188,7 +188,7 @@ class CloudSystemFacadeAndGuardTest {
         SysTenantPackage pkg = new SysTenantPackage();
         pkg.setId(PACKAGE_ID);
         pkg.setPackageName("系统壳测试套餐");
-        pkg.setMenuCheckStrictly(true);
+        pkg.setMenuCheckStrictly(1);
         pkg.setStatus(CommonStatusEnum.NORMAL.getCode());
         sysTenantPackageMapper.insert(pkg);
 
@@ -447,6 +447,10 @@ class CloudSystemFacadeAndGuardTest {
         assertThat(base.getProperty("spring.config.import")).isNull();
         assertThat(base.getProperty("spring.application.name")).isEqualTo("ateng-solid-cloud-system");
         assertThat(base.getProperty("server.port")).isEqualTo("${SOLID_SYSTEM_PORT:28102}");
+        assertThat(base.getProperty("spring.flyway.locations[0]"))
+                .isEqualTo("classpath:db/migration/system/{vendor}");
+        assertThat(base.getProperty("spring.flyway.locations[1]"))
+                .isEqualTo("classpath:db/migration/system/common");
         assertThat(base.getProperty("spring.flyway.table")).isEqualTo("${SOLID_FLYWAY_TABLE:flyway_schema_history}");
         assertThat(base.getProperty("spring.lifecycle.timeout-per-shutdown-phase")).isEqualTo("25s");
         assertThat(base.getProperty("ateng.cloud.nacos.drain-timeout")).isEqualTo("5s");
@@ -500,6 +504,8 @@ class CloudSystemFacadeAndGuardTest {
 
     private static void assertProdYamlBaseline(PropertySource<?> prod) {
         assertThat(prod.getProperty("spring.cloud.nacos.server-addr")).isEqualTo("${SOLID_NACOS_SERVER}");
+        assertThat(prod.getProperty("spring.datasource.driver-class-name")).isEqualTo("${SOLID_DB_DRIVER:}");
+        assertThat(prod.getProperty("spring.datasource.url")).isEqualTo("${SOLID_DB_URL}");
         assertThat(prod.getProperty("spring.datasource.username")).isEqualTo("${SOLID_DB_USERNAME}");
         assertThat(prod.getProperty("spring.datasource.password")).isEqualTo("${SOLID_DB_PASSWORD}");
         assertThat(prod.getProperty("spring.data.redis.host")).isEqualTo("${SOLID_REDIS_HOST}");
@@ -527,6 +533,7 @@ class CloudSystemFacadeAndGuardTest {
 
     private static void assertTestAndExampleYamlBaseline(PropertySource<?> testYaml, PropertySource<?> example) {
         assertThat(testYaml.getProperty("spring.config.import")).isNull();
+        assertThat(testYaml.getProperty("ateng.boot.flyway.vendor.resolve-h2-compatibility-mode")).isEqualTo(true);
         assertThat(testYaml.getProperty("spring.cloud.nacos.discovery.enabled")).isEqualTo(false);
         assertThat(testYaml.getProperty("spring.cloud.nacos.config.enabled")).isEqualTo(false);
         assertThat(testYaml.getProperty("dubbo.registry.address")).isEqualTo("N/A");
@@ -537,6 +544,9 @@ class CloudSystemFacadeAndGuardTest {
 
         assertThat(example.getProperty("spring.cloud.nacos.server-addr"))
                 .isEqualTo("${SOLID_NACOS_SERVER:127.0.0.1:8848}");
+        assertThat(example.getProperty("spring.datasource.driver-class-name")).isEqualTo("${SOLID_DB_DRIVER:}");
+        assertThat(String.valueOf(example.getProperty("spring.datasource.url")))
+                .startsWith("${SOLID_DB_URL:jdbc:mysql://YOUR_DB_HOST:3306/ateng_solid?");
         assertThat(example.getProperty("spring.datasource.username"))
                 .isEqualTo("${SOLID_DB_USERNAME:YOUR_DB_USERNAME}");
     }

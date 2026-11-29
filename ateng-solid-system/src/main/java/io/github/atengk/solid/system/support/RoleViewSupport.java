@@ -107,7 +107,7 @@ public final class RoleViewSupport {
         int sort = request.getSort() != null ? request.getSort() : 0;
         boolean menuCheckStrictly = request.getMenuCheckStrictly() != null
                 ? request.getMenuCheckStrictly()
-                : (existing == null || !Boolean.FALSE.equals(existing.getMenuCheckStrictly()));
+                : (existing == null || !SystemContextSupport.isFlagFalse(existing.getMenuCheckStrictly()));
         String remark = SystemContextSupport.trimToNull(request.getRemark());
         return new NormalizedRolePayload(roleName, roleKey, sort, status, menuCheckStrictly, remark);
     }
@@ -125,8 +125,8 @@ public final class RoleViewSupport {
                 .roleName(role.getRoleName())
                 .roleKey(role.getRoleKey())
                 .dataScope(role.getDataScope())
-                .menuCheckStrictly(role.getMenuCheckStrictly())
-                .deptCheckStrictly(role.getDeptCheckStrictly())
+                .menuCheckStrictly(SystemContextSupport.toBooleanFlag(role.getMenuCheckStrictly()))
+                .deptCheckStrictly(SystemContextSupport.toBooleanFlag(role.getDeptCheckStrictly()))
                 .sort(role.getSort())
                 .status(role.getStatus())
                 .remark(role.getRemark())
@@ -150,8 +150,8 @@ public final class RoleViewSupport {
                 .roleName(role.getRoleName())
                 .roleKey(role.getRoleKey())
                 .dataScope(role.getDataScope())
-                .menuCheckStrictly(role.getMenuCheckStrictly())
-                .deptCheckStrictly(role.getDeptCheckStrictly())
+                .menuCheckStrictly(SystemContextSupport.toBooleanFlag(role.getMenuCheckStrictly()))
+                .deptCheckStrictly(SystemContextSupport.toBooleanFlag(role.getDeptCheckStrictly()))
                 .sort(role.getSort())
                 .status(role.getStatus())
                 .remark(role.getRemark())

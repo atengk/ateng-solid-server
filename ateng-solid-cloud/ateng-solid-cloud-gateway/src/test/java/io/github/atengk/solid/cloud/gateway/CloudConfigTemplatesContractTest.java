@@ -65,7 +65,7 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("spring.cloud.nacos.password", "${SOLID_NACOS_PASSWORD:}"),
                 Map.entry("spring.cloud.nacos.discovery.group", "${SOLID_NACOS_GROUP:DEFAULT_GROUP}"),
                 Map.entry("spring.cloud.nacos.config.group", "${SOLID_NACOS_GROUP:DEFAULT_GROUP}"),
-                Map.entry("spring.datasource.driver-class-name", "com.mysql.cj.jdbc.Driver"),
+                Map.entry("spring.datasource.driver-class-name", "${SOLID_DB_DRIVER:}"),
                 Map.entry("spring.datasource.username", "${SOLID_DB_USERNAME:YOUR_DB_USERNAME}"),
                 Map.entry("spring.datasource.password", "${SOLID_DB_PASSWORD:YOUR_DB_PASSWORD}"),
                 Map.entry("spring.data.redis.host", "${SOLID_REDIS_HOST:YOUR_REDIS_HOST}"),
@@ -93,7 +93,7 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.boot.storage.s3.auto-create-bucket", "${SOLID_S3_AUTO_CREATE_BUCKET:true}")
         ));
         assertThat(String.valueOf(example.getProperty("spring.datasource.url")))
-                .contains("${SOLID_DB_HOST:YOUR_DB_HOST}", "${SOLID_DB_NAME:ateng_solid}");
+                .startsWith("${SOLID_DB_URL:jdbc:mysql://YOUR_DB_HOST:3306/ateng_solid?");
         assertKeysNotNull(example,
                 "spring.datasource.hikari.minimum-idle", "spring.datasource.hikari.maximum-pool-size",
                 "spring.datasource.hikari.leak-detection-threshold", "spring.data.redis.lettuce.pool.max-active",
@@ -406,9 +406,11 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("management.server.port", "${SOLID_SYSTEM_MANAGEMENT_PORT:29102}"),
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,dynamicDatasource,redis")
         ));
+        assertThat(system.getProperty("spring.datasource.driver-class-name")).isEqualTo("${SOLID_DB_DRIVER:}");
         assertThat(String.valueOf(system.getProperty("spring.datasource.url")))
-                .contains("${SOLID_DB_HOST:YOUR_DB_HOST}", "${SOLID_DB_NAME:ateng_solid}");
-        assertListEquals(system, "spring.flyway.locations", "classpath:db/migration/system");
+                .startsWith("${SOLID_DB_URL:jdbc:mysql://YOUR_DB_HOST:3306/ateng_solid?");
+        assertListEquals(system, "spring.flyway.locations",
+                "classpath:db/migration/system/{vendor}", "classpath:db/migration/system/common");
         assertListEquals(system, "ateng.boot.satoken.super-admin-roles", "super_admin");
         assertListEquals(system, "ateng.boot.mybatis-plus.tenant.ignore-tables",
                 "sys_tenant", "sys_tenant_package", "sys_tenant_package_menu",

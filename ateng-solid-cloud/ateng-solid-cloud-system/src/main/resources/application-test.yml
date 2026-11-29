@@ -56,6 +56,9 @@ ateng:
   boot:
     async:
       await-termination: 5s
+    flyway:
+      vendor:
+        resolve-h2-compatibility-mode: true
     redis:
       enabled: false
     storage:

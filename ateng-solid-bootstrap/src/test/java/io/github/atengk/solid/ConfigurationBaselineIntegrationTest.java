@@ -252,6 +252,10 @@ class ConfigurationBaselineIntegrationTest {
         assertThat(baseSources).hasSize(1);
         PropertySource<?> base = baseSources.getFirst();
         assertThat(base.getProperty("server.port")).isEqualTo("${SOLID_SERVER_PORT:28100}");
+        assertThat(base.getProperty("spring.flyway.locations[0]"))
+                .isEqualTo("classpath:db/migration/system/{vendor}");
+        assertThat(base.getProperty("spring.flyway.locations[1]"))
+                .isEqualTo("classpath:db/migration/system/common");
         assertThat(base.getProperty("ateng.boot.web.ratelimit.enabled")).isEqualTo(true);
         assertThat(base.getProperty("ateng.boot.web.ratelimit.key-prefix"))
                 .isEqualTo("${SOLID_REDIS_KEY_PREFIX:solid:}rate_limit:");
@@ -281,6 +285,7 @@ class ConfigurationBaselineIntegrationTest {
         List<PropertySource<?>> testSources = loader.load("test", new ClassPathResource("application-test.yml"));
         assertThat(testSources).hasSize(1);
         PropertySource<?> testYaml = testSources.getFirst();
+        assertThat(testYaml.getProperty("ateng.boot.flyway.vendor.resolve-h2-compatibility-mode")).isEqualTo(true);
         assertThat(testYaml.getProperty("ateng.boot.web.ratelimit.enabled")).isEqualTo(false);
         assertThat(testYaml.getProperty("ateng.boot.web.idempotent.enabled")).isEqualTo(false);
         assertThat(testYaml.getProperty("management.endpoint.health.show-details")).isEqualTo("always");
@@ -314,6 +319,8 @@ class ConfigurationBaselineIntegrationTest {
         List<PropertySource<?>> prodSources = loader.load("prod", new ClassPathResource("application-prod.yml"));
         assertThat(prodSources).hasSize(1);
         PropertySource<?> prod = prodSources.getFirst();
+        assertThat(prod.getProperty("spring.datasource.driver-class-name")).isEqualTo("${SOLID_DB_DRIVER:}");
+        assertThat(prod.getProperty("spring.datasource.url")).isEqualTo("${SOLID_DB_URL}");
         assertThat(prod.getProperty("spring.datasource.username")).isEqualTo("${SOLID_DB_USERNAME}");
         assertThat(prod.getProperty("spring.datasource.password")).isEqualTo("${SOLID_DB_PASSWORD}");
         assertThat(prod.getProperty("spring.data.redis.host")).isEqualTo("${SOLID_REDIS_HOST}");

@@ -16,8 +16,10 @@ spring:
   lifecycle:
     timeout-per-shutdown-phase: 25s
   datasource:
-    driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://${SOLID_DB_HOST:YOUR_DB_HOST}:${SOLID_DB_PORT:3306}/${SOLID_DB_NAME:ateng_solid}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=${SOLID_DB_USE_SSL:true}&allowPublicKeyRetrieval=${SOLID_DB_ALLOW_PUBLIC_KEY_RETRIEVAL:false}
+    driver-class-name: ${SOLID_DB_DRIVER:}
+    url: ${SOLID_DB_URL:jdbc:mysql://YOUR_DB_HOST:3306/ateng_solid?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=true&allowPublicKeyRetrieval=false}
+    # PostgreSQL 示例:
+    # url: ${SOLID_DB_URL:jdbc:postgresql://YOUR_DB_HOST:5432/ateng_solid?currentSchema=public&TimeZone=Asia/Shanghai}
     username: ${SOLID_DB_USERNAME:YOUR_DB_USERNAME}
     password: ${SOLID_DB_PASSWORD:YOUR_DB_PASSWORD}
     hikari:
@@ -33,7 +35,8 @@ spring:
   flyway:
     enabled: ${SOLID_FLYWAY_ENABLED:false}
     locations:
-      - classpath:db/migration/system
+      - classpath:db/migration/system/{vendor}
+      - classpath:db/migration/system/common
     table: ${SOLID_FLYWAY_TABLE:flyway_schema_history}
     validate-on-migrate: true
     out-of-order: false

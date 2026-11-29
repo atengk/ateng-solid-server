@@ -58,9 +58,19 @@ public class SystemContextSupport {
     public static final int MAX_PATH_ID_COUNT = 100;
 
     /**
-     * SQL LIKE 查询跨数据库统一转义符（同时兼容 MySQL 与 H2 MODE=MySQL）
+     * SQL LIKE 查询跨数据库统一转义符（同时兼容 MySQL、PostgreSQL 与 H2 双模）
      */
     public static final char LIKE_ESCAPE_CHAR = '!';
+
+    /**
+     * 数据库小整型布尔标识：假值（0）
+     */
+    public static final int FLAG_FALSE = 0;
+
+    /**
+     * 数据库小整型布尔标识：真值（1）
+     */
+    public static final int FLAG_TRUE = 1;
 
     private static final String SAFE_ERROR_PLACEHOLDER = "系统内部处理异常，详情请检索服务端日志";
     private static final int MAX_AUDIT_ERROR_MSG_LEN = 2000;
@@ -226,6 +236,85 @@ public class SystemContextSupport {
             sb.append(ch);
         }
         return sb.toString();
+    }
+
+    /**
+     * 生成跨数据库通用的包含模糊查询模式串（在 Java 侧完成转义并拼接 {@code %...%}，避免依赖 3 参数 {@code CONCAT}）。
+     *
+     * @param raw 原始检索关键字
+     * @return {@code %escaped%} 模式串；入参为空或纯空白时返回 {@code null}
+     */
+    public static String toLikeContainsPattern(String raw) {
+        String escaped = escapeLikePattern(raw);
+        return escaped != null ? "%" + escaped + "%" : null;
+    }
+
+    /**
+     * 将外部契约布尔值转换为持久层小整型标志值（{@code 0/1}，保持 {@code null} 语义）。
+     *
+     * @param value 布尔值（可为 {@code null}）
+     * @return {@code 1}、{@code 0} 或 {@code null}
+     */
+    public static Integer toFlag(Boolean value) {
+        if (value == null) {
+            return null;
+        }
+        return value ? FLAG_TRUE : FLAG_FALSE;
+    }
+
+    /**
+     * 将外部契约布尔值转换为持久层小整型标志值（{@code null} 回退默认值）。
+     *
+     * @param value        布尔值
+     * @param defaultValue 默认布尔值
+     * @return {@code 1} 或 {@code 0}
+     */
+    public static int toFlag(Boolean value, boolean defaultValue) {
+        return (value != null ? value : defaultValue) ? FLAG_TRUE : FLAG_FALSE;
+    }
+
+    /**
+     * 判断持久层小整型标志列是否为真（{@code 1}）。
+     *
+     * @param flag 小整型标志值
+     * @return 为 {@code 1} 返回 {@code true}
+     */
+    public static boolean isFlagTrue(Integer flag) {
+        return Integer.valueOf(FLAG_TRUE).equals(flag);
+    }
+
+    /**
+     * 判断持久层小整型标志列是否为假（{@code 0}）。
+     *
+     * @param flag 小整型标志值
+     * @return 为 {@code 0} 返回 {@code true}
+     */
+    public static boolean isFlagFalse(Integer flag) {
+        return Integer.valueOf(FLAG_FALSE).equals(flag);
+    }
+
+    /**
+     * 将持久层小整型标志值转换为对外契约布尔值（保持 {@code null} 语义）。
+     *
+     * @param flag 小整型标志值
+     * @return {@code true}、{@code false} 或 {@code null}
+     */
+    public static Boolean toBooleanFlag(Integer flag) {
+        if (flag == null) {
+            return null;
+        }
+        return flag == FLAG_TRUE;
+    }
+
+    /**
+     * 将持久层小整型标志值转换为对外契约布尔值（{@code null} 回退默认值）。
+     *
+     * @param flag         小整型标志值
+     * @param defaultValue 默认布尔值
+     * @return 布尔值
+     */
+    public static boolean toBooleanFlag(Integer flag, boolean defaultValue) {
+        return flag != null ? flag == FLAG_TRUE : defaultValue;
     }
 
     /**

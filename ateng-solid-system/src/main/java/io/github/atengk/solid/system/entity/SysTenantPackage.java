@@ -31,9 +31,9 @@ public class SysTenantPackage extends BaseLogicEntity {
     private String packageName;
 
     /**
-     * 菜单树是否父子联动（true=联动，false=独立）
+     * 菜单树是否父子联动（1=联动，0=独立）
      */
-    private Boolean menuCheckStrictly;
+    private Integer menuCheckStrictly;
 
     /**
      * 套餐启停状态（0=正常，1=停用）

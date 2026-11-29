@@ -26,7 +26,7 @@ public interface SysDictDataMapper extends AtengBaseMapper<SysDictData> {
      */
     @Select("""
             <script>
-            SELECT dict_type AS dictType, COUNT(1) AS total
+            SELECT dict_type AS dict_type, COUNT(1) AS total
             FROM sys_dict_data
             WHERE deleted = 0
               <choose>

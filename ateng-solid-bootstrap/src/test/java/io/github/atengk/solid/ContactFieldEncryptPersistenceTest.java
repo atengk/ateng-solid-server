@@ -233,14 +233,14 @@ class ContactFieldEncryptPersistenceTest {
         SysRole superAdminRole = sysRoleMapper.selectById(1L);
         assertThat(superAdminRole).isNotNull();
         assertThat(superAdminRole.getRoleKey()).isEqualTo("super_admin");
-        assertThat(superAdminRole.getMenuCheckStrictly()).isTrue();
-        assertThat(superAdminRole.getDeptCheckStrictly()).isFalse();
+        assertThat(superAdminRole.getMenuCheckStrictly()).isEqualTo(1);
+        assertThat(superAdminRole.getDeptCheckStrictly()).isEqualTo(0);
 
         SysMenu userMenu = sysMenuMapper.selectById(1100L);
         assertThat(userMenu).isNotNull();
         assertThat(userMenu.getName()).isEqualTo("SysUser");
-        assertThat(userMenu.getKeepAlive()).isTrue();
-        assertThat(userMenu.getPlatformOnly()).isFalse();
+        assertThat(userMenu.getKeepAlive()).isEqualTo(1);
+        assertThat(userMenu.getPlatformOnly()).isEqualTo(0);
 
         SysDictType genderType = sysDictTypeMapper.selectById(10001L);
         assertThat(genderType).isNotNull();

@@ -80,7 +80,7 @@ public class SysUserQueryService {
         List<Long> deptSubtreeIds = resolveDeptSubtreeIds(tenantId, safeQuery.getDeptId());
         UserQueryCriteria criteria = new UserQueryCriteria(
                 tenantId,
-                SystemContextSupport.escapeLikePattern(safeQuery.getUsername()),
+                SystemContextSupport.toLikeContainsPattern(safeQuery.getUsername()),
                 ContactFieldCrypto.encryptPhoneForQuery(safeQuery.getPhone()),
                 safeQuery.getStatus(),
                 deptSubtreeIds,
@@ -125,12 +125,12 @@ public class SysUserQueryService {
      */
     public List<UserOptionVO> listActiveUserOptions(String keyword) {
         Long tenantId = contextSupport.requireEffectiveTenantId();
-        String trimmedKeyword = SystemContextSupport.escapeLikePattern(keyword);
+        String likeKeyword = SystemContextSupport.toLikeContainsPattern(keyword);
         Page<SysUser> page = TenantContextHolder.runWithTenant(tenantId, () -> sysUserMapper.selectActiveUserOptionsWithDataScope(
                 new Page<>(1, 200, false),
                 tenantId,
                 CommonStatusEnum.NORMAL.getCode(),
-                trimmedKeyword
+                likeKeyword
         ));
         List<SysUser> users = page != null ? page.getRecords() : Collections.emptyList();
         if (CollectionUtils.isEmpty(users)) {
@@ -410,7 +410,7 @@ public class SysUserQueryService {
                 : Collections.emptyList();
         return new UserQueryCriteria(
                 tenantId,
-                SystemContextSupport.escapeLikePattern(safeRequest.getUsername()),
+                SystemContextSupport.toLikeContainsPattern(safeRequest.getUsername()),
                 ContactFieldCrypto.encryptPhoneForQuery(safeRequest.getPhone()),
                 safeRequest.getStatus(),
                 resolvedDeptIds,

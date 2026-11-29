@@ -99,7 +99,7 @@ class TenantKickoutAndExpireIntegrationTest {
         SysTenantPackage pkg = new SysTenantPackage();
         pkg.setId(PKG_ID);
         pkg.setPackageName("强退验证套餐");
-        pkg.setMenuCheckStrictly(true);
+        pkg.setMenuCheckStrictly(1);
         pkg.setStatus(CommonStatusEnum.NORMAL.getCode());
         sysTenantPackageMapper.insert(pkg);
 

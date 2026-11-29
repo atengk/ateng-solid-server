@@ -10,7 +10,7 @@
 | :--- | :---: | :--- | :--- | :--- |
 | [`ateng-solid-cloud-gateway`](./ateng-solid-cloud-gateway/README.md) | `28100` (`29100`) | `ateng-cloud-gateway` + `nacos` + `reactive redis` | 独占 WebFlux；集中鉴权、`CORS` 收口、`C9`/`C10`/`B28`、`SA-SAME-TOKEN` | [`GatewayYamlBaselineTest`](./ateng-solid-cloud-gateway/src/test/java/io/github/atengk/solid/cloud/gateway/GatewayYamlBaselineTest.java) |
 | [`ateng-solid-cloud-auth`](./ateng-solid-cloud-auth/README.md) | `28101` (`29101`) | `ateng-cloud-{nacos,dubbo}` + `auth` + `security` | 绝对无库/无 `system`；4 个 `ReferenceBean` + `CloudDomainEventPublisher` + `B25`/`B27` | [`CloudAuthRuntimeAndAuditTest`](./ateng-solid-cloud-auth/src/test/java/io/github/atengk/solid/cloud/auth/CloudAuthRuntimeAndAuditTest.java) |
-| [`ateng-solid-cloud-system`](./ateng-solid-cloud-system/README.md) | `28102` (`29102`) / Triple `30102` | `ateng-cloud-{nacos,dubbo}` + `system` + `security` | 4 个 `@DubboService` `DubboFacade` 隔离开箱；`register-mode: interface`；MySQL/Flyway/S3 | [`CloudSystemFacadeAndGuardTest`](./ateng-solid-cloud-system/src/test/java/io/github/atengk/solid/cloud/system/CloudSystemFacadeAndGuardTest.java) |
+| [`ateng-solid-cloud-system`](./ateng-solid-cloud-system/README.md) | `28102` (`29102`) / Triple `30102` | `ateng-cloud-{nacos,dubbo}` + `system` + `security` | 4 个 `@DubboService` `DubboFacade` 隔离开箱；`register-mode: interface`；MySQL/PostgreSQL + Flyway `{vendor}`/S3 | [`CloudSystemFacadeAndGuardTest`](./ateng-solid-cloud-system/src/test/java/io/github/atengk/solid/cloud/system/CloudSystemFacadeAndGuardTest.java) |
 | 本地共享与 Nacos 模板 | `nacos DEFAULT_GROUP` | `application-cloud-local.example.yml` + `deploy/nacos/*` | 零明文占位符；`optional:` 本地直联与 Nacos 配置集同源对齐 | [`CloudConfigTemplatesContractTest`](./ateng-solid-cloud-gateway/src/test/java/io/github/atengk/solid/cloud/gateway/CloudConfigTemplatesContractTest.java) |
 
 ---
@@ -29,7 +29,7 @@ flowchart LR
     AUTH <-->|"Dubbo 3 Triple + Fastjson2 + SA-SAME-TOKEN<br/>(4 个 Remote*Service · register-mode: interface)"| SYS
     NACOS[("Nacos 注册/配置中心")] -.-> GW & AUTH & SYS
     REDIS[("Redis 共享令牌/路由/限流/幂等")] -.-> GW & AUTH & SYS
-    MYSQL[("MySQL 8 · ateng_solid + Flyway")] -.-> SYS
+    MYSQL[("MySQL 8 / PostgreSQL<br/>ateng_solid + Flyway")] -.-> SYS
 ```
 
 ---
@@ -140,7 +140,7 @@ ateng:
 ```text
 三壳通用必填: SOLID_NACOS_SERVER, SOLID_REDIS_HOST, SOLID_REDIS_PASSWORD
 cloud-auth   : SOLID_AUTH_SESSION_HANDLE_SECRET（无需 DB 与 S3）
-cloud-system : SOLID_DB_HOST, SOLID_DB_USERNAME, SOLID_DB_PASSWORD, SOLID_CRYPTO_SECRET_KEY,
+cloud-system : SOLID_DB_URL, SOLID_DB_USERNAME, SOLID_DB_PASSWORD, SOLID_CRYPTO_SECRET_KEY,
                SOLID_S3_ENDPOINT, SOLID_S3_BUCKET, SOLID_S3_ACCESS_KEY, SOLID_S3_SECRET_KEY
 ```
 

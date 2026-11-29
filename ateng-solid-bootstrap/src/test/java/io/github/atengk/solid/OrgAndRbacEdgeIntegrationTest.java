@@ -106,7 +106,7 @@ class OrgAndRbacEdgeIntegrationTest {
         SysTenantPackage halfPkg = new SysTenantPackage();
         halfPkg.setId(5301L);
         halfPkg.setPackageName("独立勾选半选目录测试套餐");
-        halfPkg.setMenuCheckStrictly(false);
+        halfPkg.setMenuCheckStrictly(0);
         halfPkg.setStatus(CommonStatusEnum.NORMAL.getCode());
         sysTenantPackageMapper.insert(halfPkg);
 
@@ -238,7 +238,7 @@ class OrgAndRbacEdgeIntegrationTest {
             sysMenuService.updateMenu(tightenReq);
 
             SysMenu refreshedBtn = sysMenuMapper.selectById(btnId);
-            assertThat(refreshedBtn.getPlatformOnly()).isTrue();
+            assertThat(refreshedBtn.getPlatformOnly()).isEqualTo(1);
             Long remainPkgCount = jdbcTemplate.queryForObject(
                     "SELECT COUNT(1) FROM sys_tenant_package_menu WHERE menu_id IN (?, ?, ?)",
                     Long.class, dirId, pageId, btnId);

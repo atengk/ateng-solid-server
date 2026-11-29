@@ -135,8 +135,8 @@ class RateLimiterMockMvcTest {
             role.setRoleName("导入导出测试角色");
             role.setRoleKey("rate_operator");
             role.setDataScope(DataScopeType.ALL.getCode());
-            role.setMenuCheckStrictly(true);
-            role.setDeptCheckStrictly(false);
+            role.setMenuCheckStrictly(1);
+            role.setDeptCheckStrictly(0);
             role.setSort(1);
             role.setStatus(CommonStatusEnum.NORMAL.getCode());
             sysRoleMapper.insert(role);

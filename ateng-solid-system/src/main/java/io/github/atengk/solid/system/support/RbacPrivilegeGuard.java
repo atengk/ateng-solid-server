@@ -559,7 +559,7 @@ public class RbacPrivilegeGuard {
             if (menu == null || !CommonStatusEnum.NORMAL.getCode().equals(menu.getStatus())) {
                 return false;
             }
-            if (!platformView && Boolean.TRUE.equals(menu.getPlatformOnly())) {
+            if (!platformView && SystemContextSupport.isFlagTrue(menu.getPlatformOnly())) {
                 return false;
             }
             return tenantEnabled || !MenuTreeSupport.isTenantGovernanceMenu(menu);

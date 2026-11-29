@@ -255,7 +255,7 @@ class RemoteServicesIntegrationTest {
         SysTenantPackage basicPkg = new SysTenantPackage();
         basicPkg.setId(PACKAGE_BASIC_ID);
         basicPkg.setPackageName("基础企业套餐");
-        basicPkg.setMenuCheckStrictly(true);
+        basicPkg.setMenuCheckStrictly(1);
         basicPkg.setStatus(CommonStatusEnum.NORMAL.getCode());
         sysTenantPackageMapper.insert(basicPkg);
 
@@ -297,8 +297,8 @@ class RemoteServicesIntegrationTest {
             opsRole.setRoleName("运维主管");
             opsRole.setRoleKey("ops_mgr");
             opsRole.setDataScope(1);
-            opsRole.setMenuCheckStrictly(true);
-            opsRole.setDeptCheckStrictly(false);
+            opsRole.setMenuCheckStrictly(1);
+            opsRole.setDeptCheckStrictly(0);
             opsRole.setSort(1);
             opsRole.setStatus(CommonStatusEnum.NORMAL.getCode());
             sysRoleMapper.insert(opsRole);
@@ -309,8 +309,8 @@ class RemoteServicesIntegrationTest {
             disabledRole.setRoleName("停用角色");
             disabledRole.setRoleKey("disabled_role");
             disabledRole.setDataScope(5);
-            disabledRole.setMenuCheckStrictly(true);
-            disabledRole.setDeptCheckStrictly(false);
+            disabledRole.setMenuCheckStrictly(1);
+            disabledRole.setDeptCheckStrictly(0);
             disabledRole.setSort(2);
             disabledRole.setStatus(CommonStatusEnum.DISABLED.getCode());
             sysRoleMapper.insert(disabledRole);

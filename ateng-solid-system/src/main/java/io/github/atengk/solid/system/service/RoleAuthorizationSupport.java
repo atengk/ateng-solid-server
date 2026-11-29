@@ -22,6 +22,7 @@ import io.github.atengk.solid.system.mapper.SysTenantPackageMapper;
 import io.github.atengk.solid.system.mapper.SysTenantPackageMenuMapper;
 import io.github.atengk.solid.system.support.MenuTreeSupport;
 import io.github.atengk.solid.system.support.RbacPrivilegeGuard.ActorPrivilegeContext;
+import io.github.atengk.solid.system.support.SystemContextSupport;
 import io.github.atengk.solid.system.vo.MenuTreeVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -377,7 +378,7 @@ public class RoleAuthorizationSupport {
                     "单租户模式下禁止授予多租户治理菜单：" + menu.getTitle()
             );
         }
-        if (!platformView && Boolean.TRUE.equals(menu.getPlatformOnly())) {
+        if (!platformView && SystemContextSupport.isFlagTrue(menu.getPlatformOnly())) {
             throw new BusinessException(
                     SystemResultCode.TENANT_QUOTA_OR_SCOPE_EXCEEDED,
                     "普通租户禁止越权授予平台专属菜单：" + menu.getTitle()
@@ -386,7 +387,7 @@ public class RoleAuthorizationSupport {
     }
 
     private static boolean isGrantableNode(SysMenu menu, boolean platformView, boolean multiTenantEnabled) {
-        if (!platformView && Boolean.TRUE.equals(menu.getPlatformOnly())) {
+        if (!platformView && SystemContextSupport.isFlagTrue(menu.getPlatformOnly())) {
             return false;
         }
         return multiTenantEnabled || !MenuTreeSupport.isTenantGovernanceMenu(menu);

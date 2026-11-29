@@ -167,9 +167,9 @@ public class SysMenuService {
                     .set(SysMenu::getSort, payload.sort())
                     .set(SysMenu::getVisible, payload.visible())
                     .set(SysMenu::getStatus, payload.status())
-                    .set(SysMenu::getKeepAlive, payload.keepAlive())
-                    .set(SysMenu::getIsExternal, payload.isExternal())
-                    .set(SysMenu::getPlatformOnly, payload.platformOnly());
+                    .set(SysMenu::getKeepAlive, SystemContextSupport.toFlag(payload.keepAlive()))
+                    .set(SysMenu::getIsExternal, SystemContextSupport.toFlag(payload.isExternal()))
+                    .set(SysMenu::getPlatformOnly, SystemContextSupport.toFlag(payload.platformOnly()));
             try {
                 TenantContextHolder.runWithoutTenant(() -> sysMenuMapper.update(new SysMenu(), wrapper));
             } catch (DuplicateKeyException ex) {
@@ -177,7 +177,7 @@ public class SysMenuService {
             }
 
             // 2. 当节点收紧为平台专属时，级联收紧全部子孙并清理历史分发至套餐与普通租户角色的残留绑定
-            if (!Boolean.TRUE.equals(existing.getPlatformOnly()) && payload.platformOnly()) {
+            if (!SystemContextSupport.isFlagTrue(existing.getPlatformOnly()) && payload.platformOnly()) {
                 Set<Long> subtreeIds = MenuTreeSupport.collectSubtreeIds(existing.getId(), allMenus);
                 pruneNonPlatformMenuBindings(subtreeIds);
             }
@@ -338,7 +338,7 @@ public class SysMenuService {
                     new SysMenu(),
                     Wrappers.<SysMenu>lambdaUpdate()
                             .in(SysMenu::getId, subtreeIds)
-                            .set(SysMenu::getPlatformOnly, Boolean.TRUE)
+                            .set(SysMenu::getPlatformOnly, SystemContextSupport.FLAG_TRUE)
             );
             sysTenantPackageMenuMapper.delete(
                     Wrappers.<SysTenantPackageMenu>lambdaQuery().in(SysTenantPackageMenu::getMenuId, subtreeIds)
@@ -359,6 +359,6 @@ public class SysMenuService {
         if (status != null && !Objects.equals(menu.getStatus(), status)) {
             return false;
         }
-        return platformOnly == null || Objects.equals(Boolean.TRUE.equals(menu.getPlatformOnly()), platformOnly);
+        return platformOnly == null || Objects.equals(SystemContextSupport.isFlagTrue(menu.getPlatformOnly()), platformOnly);
     }
 }

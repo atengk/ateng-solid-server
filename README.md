@@ -36,8 +36,8 @@
 
 ## 3. 运行环境、启动脚本与测试
 
-- **运行基线**：OpenJDK 21 LTS + Apache Maven 3.9+ + MySQL 8.4 LTS / Redis 8.x（Schema 演进采用 `ateng-boot-flyway`）。
-- **五档分层配置**：默认 `dev` 自动导入 `.gitignore` 忽略的 `application-local.yml`（模板见 `application-local.example.yml`）；`prod` 强制零默认值 `${SOLID_*}` Fail-Fast 注入敏感凭据与分级连接池/文件日志；`test` 依托 H2（`MODE=MySQL`）与内存降级 100% 离线自洽并物理隔离本地配置。
+- **运行基线**：OpenJDK 21 LTS + Apache Maven 3.9+ + MySQL 8.4 LTS / PostgreSQL 15+ + Redis 8.x（Schema 演进采用 `ateng-boot-flyway` `{vendor}` 多方言目录分流）。
+- **五档分层配置**：默认 `dev` 自动导入 `.gitignore` 忽略的 `application-local.yml`（模板见 `application-local.example.yml`）；`prod` 强制零默认值 `${SOLID_*}`（`SOLID_DB_URL`、`SOLID_DB_USERNAME`、`SOLID_DB_PASSWORD` 等）Fail-Fast 注入敏感凭据与分级连接池/文件日志；`test` 依托 H2（`MODE=MySQL` / `MODE=PostgreSQL`）与内存降级 100% 离线自洽并物理隔离本地配置。
 - **服务启停与构建脚本（[`scripts/server.sh`](./scripts/server.sh)）**：支持源码仓内开发联调与独立 Fat JAR 生产部署两种形态（无子命令时默认输出 `--help`；所有带值选项兼容 `--opt=val` 写法，支持通过 `--jvm-opts`、`--app-args`、`SOLID_APP_ARGS` 及末尾 `--` 向 `SpringApplication` 透传参数）：
 
 ```bash

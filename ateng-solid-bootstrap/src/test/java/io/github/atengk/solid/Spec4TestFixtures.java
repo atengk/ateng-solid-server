@@ -79,7 +79,7 @@ final class Spec4TestFixtures {
         SysTenantPackage pkg = new SysTenantPackage();
         pkg.setId(seed.packageId());
         pkg.setPackageName(seed.packageName());
-        pkg.setMenuCheckStrictly(true);
+        pkg.setMenuCheckStrictly(1);
         pkg.setStatus(CommonStatusEnum.NORMAL.getCode());
         mappers.packageMapper().insert(pkg);
 
@@ -109,8 +109,8 @@ final class Spec4TestFixtures {
         role.setRoleName(seed.roleName());
         role.setRoleKey(seed.roleKey());
         role.setDataScope(1);
-        role.setMenuCheckStrictly(true);
-        role.setDeptCheckStrictly(false);
+        role.setMenuCheckStrictly(1);
+        role.setDeptCheckStrictly(0);
         role.setSort(1);
         role.setStatus(CommonStatusEnum.NORMAL.getCode());
         mappers.roleMapper().insert(role);

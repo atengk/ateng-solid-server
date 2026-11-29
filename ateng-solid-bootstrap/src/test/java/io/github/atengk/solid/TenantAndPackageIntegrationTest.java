@@ -150,7 +150,7 @@ class TenantAndPackageIntegrationTest {
         SysTenantPackage pkg = new SysTenantPackage();
         pkg.setId(EXISTING_PKG_ID);
         pkg.setPackageName("初始标准版套餐");
-        pkg.setMenuCheckStrictly(true);
+        pkg.setMenuCheckStrictly(1);
         pkg.setStatus(CommonStatusEnum.NORMAL.getCode());
         sysTenantPackageMapper.insert(pkg);
 

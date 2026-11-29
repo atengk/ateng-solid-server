@@ -11,7 +11,7 @@
     - `ateng-solid-common`（`100xxx` 公共常量、跨壳共享 `101005`、错误码、枚举、事件端口）；
     - `ateng-solid-system-api`（`102xxx` 纯 Java `Remote*Service` 契约 17 方法与 10 个 DTO/Command，仅依赖 `common`；严禁 Web/ORM/Redis/Feign/Dubbo 注解与 Entity；方法直接返回裸 DTO/VO，异常直接抛 `BusinessException`，禁返回 `Result<T>`）；
     - `ateng-solid-security`（零持久层 MVC 运行时安全护栏：`SolidUserRolePermissionLoader`、`TenantHeaderSwitchValidatorImpl`、`TenantAvailabilityInterceptor`、`SolidOperateLogStorageProvider`，仅依赖 `common` + `system-api` + `ateng-boot-{web,satoken}`，禁依赖 `system`/`auth`/JDBC/Redis）；
-    - `ateng-solid-system`（实现 `*-api` 全部 17 方法，`/admin/system/**`，Flyway 迁移置 `ateng-solid-system/src/main/resources/db/migration/system/`，禁依赖 `auth` 与 `security`）；
+    - `ateng-solid-system`（实现 `*-api` 全部 17 方法，`/admin/system/**`，Flyway 多方言迁移置 `ateng-solid-system/src/main/resources/db/migration/system/{mysql,postgresql,common}/`，禁依赖 `auth` 与 `security`）；
     - `ateng-solid-auth`（`/admin/auth/**`，`101xxx`，仅依赖 `common` + `system-api`，严禁依赖 `system` 实现包与 `security`，零自建持久化表）。
   - **双态启动壳群**（仅装配胶水与配置，禁自建业务 `*Controller`/`*Mapper`）：
     - `ateng-solid-bootstrap`（单体启动宿主、五档配置、可观测管理面与 17 条全局 ArchUnit 守卫）；
@@ -28,7 +28,7 @@
 - **实体阶梯与 H2 双库兼容**：
   - 常规表继 `BaseLogicEntity`（`deleted BIGINT DEFAULT 0` 软删回填主键 `id`，无 `@Version`，`createBy`/`updateBy` 为 `VARCHAR(64)`）；高并发防覆盖表按需继 `BaseFullEntity`；流水日志与关联表继 `BaseIdEntity`；
   - 联合唯一索引采用 `(tenant_id, biz_key, deleted)`（平台共享表 `(biz_key, deleted)`）；
-  - 业务 SQL 须 100% 兼容测试期 H2（`MODE=MySQL`）与生产 MySQL 8.x，严禁使用 `FIND_IN_SET`、`ON UPDATE CURRENT_TIMESTAMP` 或 `${}` 拼接。
+  - 业务 SQL 须 100% 兼容测试期 H2（`MODE=MySQL` / `MODE=PostgreSQL`）与生产 MySQL 8.x / PostgreSQL 15+，严禁使用 `FIND_IN_SET`、`ON UPDATE CURRENT_TIMESTAMP`、MySQL 3 参 `CONCAT`、非标列别名引号差异或 `${}` 拼接；公共开关标志列（映射 DDL `TINYINT`/`SMALLINT` 0/1）在 Entity 侧统一使用 `Integer`，对外 DTO/VO 保持 `Boolean`。
 - **多租户、认证与脱敏**：
   - 租户隔离表及 4 张关联表携带 `tenant_id BIGINT NOT NULL DEFAULT 0` 并实现 `TenantAware<Long>`（默认租户 `0` / `'000000'`，默认关闭开关 `ateng.solid.tenant.enabled=false`）；免过滤表为 `sys_tenant`/`sys_tenant_package`/`sys_tenant_package_menu`/`sys_menu`/`sys_dict_type`/`sys_dict_data`/`flyway_schema_history`。
   - 管理端 `/admin/**` 绑定 `loginType="admin"`（请求头 `satoken-admin`）；超管角色收敛为 `super_admin`（严禁放行 `"admin"`）；仅租户 `0` 且 `super_admin` 可受控切换 `X-Tenant-Id`。

@@ -86,17 +86,17 @@ public class SysMenu extends BaseLogicEntity {
     private Integer status;
 
     /**
-     * 页面是否开启 KeepAlive 缓存
+     * 页面是否开启 KeepAlive 缓存（1=缓存，0=不缓存）
      */
-    private Boolean keepAlive;
+    private Integer keepAlive;
 
     /**
-     * 是否为外部链接
+     * 是否为外部链接（0=否，1=是）
      */
-    private Boolean isExternal;
+    private Integer isExternal;
 
     /**
-     * 是否仅平台默认租户可见维护（true 时禁止入选任何租户套餐）
+     * 是否仅平台默认租户可见维护（1=是，0=否；为 1 时禁止入选任何租户套餐）
      */
-    private Boolean platformOnly;
+    private Integer platformOnly;
 }

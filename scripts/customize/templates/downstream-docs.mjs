@@ -246,7 +246,7 @@ export function renderServerAgentsMd(id) {
 - **5 模块单向依赖**：
   - \`${id.moduleNames.common}\`（\`100xxx\` 公共常量、错误码、枚举、事件端口）；
   - \`${id.moduleNames.systemApi}\`（\`102xxx\` 纯 Java \`Remote*Service\` 契约与 DTO/VO，仅依赖 \`common\`；禁 Web/ORM/Entity 与 \`Result<T>\`）；
-  - \`${id.moduleNames.system}\`（实现 \`*-api\`，\`/admin/system/**\`，Flyway 迁移置 \`${id.moduleNames.system}/src/main/resources/db/migration/system/\`）；
+  - \`${id.moduleNames.system}\`（实现 \`*-api\`，\`/admin/system/**\`，Flyway 迁移置 \`${id.moduleNames.system}/src/main/resources/db/migration/system/{vendor}/\` 与 \`common/\`）；
   - \`${id.moduleNames.auth}\`（\`/admin/auth/**\`，\`101xxx\`，仅依赖 \`common\` + \`system-api\`，禁依赖 \`system\` 实现包）；
   - \`${id.moduleNames.bootstrap}\`（单体启动宿主、配置、事件桥接与 \`ArchitectureGuardTest\` 守卫）。
 - **扩展边界**：新增行业业务通过独立 Maven 模块或 \`${id.javaPackage}.biz.*\` 扩展装配，优先消费 \`ateng-boot-*\` 既有 Starter，严禁在业务模块引入 \`ateng-boot-all\` 或跨模块 SQL JOIN / 外键。
@@ -256,7 +256,7 @@ export function renderServerAgentsMd(id) {
 ## 2. Java 21、持久层与安全硬约束
 
 - **分层与对象映射**：强制 \`@RequiredArgsConstructor\` 构造器注入（禁 \`@Autowired\` 字段注入）；Controller 显式返回 \`Result<T>\` / \`PageResult<VO>\`（禁 Entity 出入参）；I/O 临界区用 \`ReentrantLock\` 替代 \`synchronized\`；模型转换使用 \`BeanUtil\` 或静态工厂。
-- **实体阶梯与 H2 兼容**：业务主表继 \`BaseLogicEntity\`（业务新表前缀 \`biz_*\`），流水关联表继 \`BaseIdEntity\`；SQL 必须兼容 H2（\`MODE=MySQL\`）与 MySQL 8.x，禁 \`FIND_IN_SET\` 与 \`\${}\` 拼接。
+- **实体阶梯与 H2 兼容**：业务主表继 \`BaseLogicEntity\`（业务新表前缀 \`biz_*\`），流水关联表继 \`BaseIdEntity\`；SQL 必须兼容 H2（\`MODE=MySQL\` / \`MODE=PostgreSQL\`）与 MySQL 8.x / PostgreSQL 15+，禁 \`FIND_IN_SET\` 与 \`\${}\` 拼接。
 - **多租户、认证与配置**：
   - 租户开关配置键 \`${id.configPrefix}.tenant.enabled\` 与 \`ateng.boot.mybatis-plus.tenant.enabled\` 必须保持一致；
   - 管理端 \`/admin/**\` 绑定 \`loginType="admin"\`（请求头 \`satoken-admin\`），超管角色 \`super_admin\`；

@@ -22,6 +22,7 @@ import io.github.atengk.solid.system.mapper.SysTenantPackageMapper;
 import io.github.atengk.solid.system.mapper.SysTenantPackageMenuMapper;
 import io.github.atengk.solid.system.mapper.SysUserRoleMapper;
 import io.github.atengk.solid.system.support.MenuTreeSupport;
+import io.github.atengk.solid.system.support.SystemContextSupport;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
@@ -314,9 +315,9 @@ public class RemotePermissionServiceImpl implements RemotePermissionService {
                 .icon(menu.getIcon())
                 .sort(menu.getSort())
                 .visible(menu.getVisible())
-                .keepAlive(menu.getKeepAlive())
-                .isExternal(menu.getIsExternal())
-                .platformOnly(menu.getPlatformOnly())
+                .keepAlive(SystemContextSupport.toBooleanFlag(menu.getKeepAlive()))
+                .isExternal(SystemContextSupport.toBooleanFlag(menu.getIsExternal()))
+                .platformOnly(SystemContextSupport.toBooleanFlag(menu.getPlatformOnly()))
                 .children(CollectionUtils.isEmpty(children) ? Collections.emptyList() : children)
                 .build();
     }
@@ -333,7 +334,7 @@ public class RemotePermissionServiceImpl implements RemotePermissionService {
             if (!CommonStatusEnum.NORMAL.getCode().equals(menu.getStatus())) {
                 return false;
             }
-            if (!platformView && Boolean.TRUE.equals(menu.getPlatformOnly())) {
+            if (!platformView && SystemContextSupport.isFlagTrue(menu.getPlatformOnly())) {
                 return false;
             }
             return tenantEnabled || !MenuTreeSupport.isTenantGovernanceMenu(menu);

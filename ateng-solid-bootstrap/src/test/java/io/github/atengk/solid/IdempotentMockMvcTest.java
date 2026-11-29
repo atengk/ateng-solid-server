@@ -114,8 +114,8 @@ class IdempotentMockMvcTest {
             role.setRoleName("幂等导入测试员");
             role.setRoleKey("idemp_operator");
             role.setDataScope(DataScopeType.ALL.getCode());
-            role.setMenuCheckStrictly(true);
-            role.setDeptCheckStrictly(false);
+            role.setMenuCheckStrictly(1);
+            role.setDeptCheckStrictly(0);
             role.setSort(1);
             role.setStatus(CommonStatusEnum.NORMAL.getCode());
             sysRoleMapper.insert(role);

@@ -176,8 +176,8 @@ final class TenantAndPackageTestFixtures {
             role.setRoleName("租户管理员");
             role.setRoleKey("tenant_admin");
             role.setDataScope(1);
-            role.setMenuCheckStrictly(true);
-            role.setDeptCheckStrictly(false);
+            role.setMenuCheckStrictly(1);
+            role.setDeptCheckStrictly(0);
             role.setSort(1);
             role.setStatus(CommonStatusEnum.NORMAL.getCode());
             roleMapper.insert(role);

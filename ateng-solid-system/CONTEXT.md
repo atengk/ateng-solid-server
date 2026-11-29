@@ -67,3 +67,15 @@ _Avoid_: 仅依赖前端按钮隐藏，或在服务端直接覆盖写入客户�
 **多租户双开关一致性校验 (Tenant Toggle Consistency Guard)**:
 在应用启动阶段校验多租户能力开关与依赖数据权限规则（如配置禁用状态与跨租户边界冲突）的一致性，阻断矛盾运行配置带病启动。
 _Avoid_: 在多租户关闭或异常组合配置下静默降级运行导致越权暴露
+
+**方言迁移目录 (Vendor Migration Directory)**:
+按目标数据库方言隔离存放建表与方言专属 DDL 的版本化迁移目录（如 `mysql`、`postgresql`）。
+_Avoid_: 将不同数据库的专有 DDL 混写在同一目录或尝试用残缺子集强行兼容所有库
+
+**公共标准迁移目录 (Common Migration Directory)**:
+存放跨全部受支持关系型数据库单源共享的纯标准 SQL 迁移脚本目录（如确定性元数据种子与标准索引）。
+_Avoid_: 在公共目录中使用反引号、`ENGINE=InnoDB`、`TINYINT`/`DATETIME` 等单库专有语法，或在各库重复复制维护多份种子脚本
+
+**小整型开关列 (SmallInt Flag Column)**:
+持久层以整数 `0`/`1` 存储、对外 API 契约按语义暴露布尔值的跨库统一标志列。
+_Avoid_: 在持久层实体直接使用 Java `Boolean` 直映整型列引发强类型数据库写入冲突，或迫使种子 SQL 在 `0/1` 与 `true/false` 间分裂

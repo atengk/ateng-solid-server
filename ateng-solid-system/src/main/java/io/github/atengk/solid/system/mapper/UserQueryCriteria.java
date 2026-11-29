@@ -7,8 +7,7 @@ import java.util.List;
  * 用户分页与导出持久化查询条件载体（专供 {@link SysUserMapper} 使用，避免 Mapper 层反向依赖请求 DTO）。
  *
  * @param tenantId       当前生效工作租户主键
- * @param username       账号或昵称模糊关键字
- * @param nickname       昵称模糊关键字
+ * @param username       账号或昵称包含匹配模式串（Java 层已转义并拼接 {@code %...%}）
  * @param encryptedPhone 经确定性加密后的完整手机号密文（精确等值匹配）
  * @param status         账号启停状态
  * @param deptIds        展开部门子树后的目标部门主键集合

@@ -281,8 +281,8 @@ class DataScopeH2SqlIntegrationTest {
         role.setRoleName(roleKey);
         role.setRoleKey(roleKey);
         role.setDataScope(scope.getCode());
-        role.setMenuCheckStrictly(true);
-        role.setDeptCheckStrictly(false);
+        role.setMenuCheckStrictly(1);
+        role.setDeptCheckStrictly(0);
         role.setSort(1);
         role.setStatus(status.getCode());
         sysRoleMapper.insert(role);

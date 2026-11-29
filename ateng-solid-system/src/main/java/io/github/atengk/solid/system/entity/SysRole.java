@@ -47,14 +47,14 @@ public class SysRole extends BaseLogicEntity implements TenantAware<Long> {
     private Integer dataScope;
 
     /**
-     * 菜单权限树是否父子联动（true=联动，false=独立）
+     * 菜单权限树是否父子联动（1=联动，0=独立）
      */
-    private Boolean menuCheckStrictly;
+    private Integer menuCheckStrictly;
 
     /**
-     * 自定部门树是否父子联动（false=独立勾选，true=联动）
+     * 自定部门树是否父子联动（0=独立勾选，1=联动）
      */
-    private Boolean deptCheckStrictly;
+    private Integer deptCheckStrictly;
 
     /**
      * 显示排序

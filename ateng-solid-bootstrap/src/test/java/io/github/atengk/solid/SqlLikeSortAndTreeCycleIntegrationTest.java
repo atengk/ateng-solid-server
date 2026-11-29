@@ -452,7 +452,7 @@ class SqlLikeSortAndTreeCycleIntegrationTest {
         SysTenantPackage pkg = new SysTenantPackage();
         pkg.setId(id);
         pkg.setPackageName(name);
-        pkg.setMenuCheckStrictly(true);
+        pkg.setMenuCheckStrictly(1);
         pkg.setStatus(CommonStatusEnum.NORMAL.getCode());
         pkg.setCreateTime(createTime);
         sysTenantPackageMapper.insert(pkg);

@@ -218,9 +218,9 @@ public final class MenuValidationSupport {
         entity.setSort(payload.sort());
         entity.setVisible(payload.visible());
         entity.setStatus(payload.status());
-        entity.setKeepAlive(payload.keepAlive());
-        entity.setIsExternal(payload.isExternal());
-        entity.setPlatformOnly(payload.platformOnly());
+        entity.setKeepAlive(SystemContextSupport.toFlag(payload.keepAlive()));
+        entity.setIsExternal(SystemContextSupport.toFlag(payload.isExternal()));
+        entity.setPlatformOnly(SystemContextSupport.toFlag(payload.platformOnly()));
     }
 
     private static CommonMenuFields resolveCommonFields(
@@ -259,9 +259,9 @@ public final class MenuValidationSupport {
     private static boolean resolvePlatformOnly(SysMenu existing, Boolean rawPlatformOnly, SysMenu parent) {
         boolean resolved = rawPlatformOnly != null
                 ? rawPlatformOnly
-                : (existing != null ? Boolean.TRUE.equals(existing.getPlatformOnly())
-                : (parent != null && Boolean.TRUE.equals(parent.getPlatformOnly())));
-        if (parent != null && Boolean.TRUE.equals(parent.getPlatformOnly()) && !resolved) {
+                : (existing != null ? SystemContextSupport.isFlagTrue(existing.getPlatformOnly())
+                : (parent != null && SystemContextSupport.isFlagTrue(parent.getPlatformOnly())));
+        if (parent != null && SystemContextSupport.isFlagTrue(parent.getPlatformOnly()) && !resolved) {
             throw new BusinessException(CommonBizResultCode.PARAM_INVALID, "平台专属父节点下禁止挂载非平台专属子节点");
         }
         return resolved;
@@ -334,7 +334,7 @@ public final class MenuValidationSupport {
         assertRouteNameUnique(name, duplicateNameChecker);
         boolean keepAlive = request.getKeepAlive() != null
                 ? request.getKeepAlive()
-                : (existing == null || !Boolean.FALSE.equals(existing.getKeepAlive()));
+                : (existing == null || !SystemContextSupport.isFlagFalse(existing.getKeepAlive()));
         return new NormalizedMenuPayload(
                 request.getParentId(), MenuTypeEnum.MENU.getCode(), base.title(), name, path, component, null,
                 base.perms(), icon, base.sort(), base.visible(), base.status(), keepAlive, false, base.platformOnly()

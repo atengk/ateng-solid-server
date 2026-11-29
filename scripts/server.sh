@@ -66,7 +66,7 @@ OPT_ERROR_LOG=false
 
 # 生产环境（application-prod.yml）零默认值 Fail-Fast 必填环境变量
 REQUIRED_PROD_ENV_VARS=(
-  "SOLID_DB_HOST"
+  "SOLID_DB_URL"
   "SOLID_DB_USERNAME"
   "SOLID_DB_PASSWORD"
   "SOLID_REDIS_HOST"
@@ -775,7 +775,7 @@ check_profile_config() {
   if [[ "$OPT_PROFILE" == "dev" ]] && is_source_repo; then
     local local_yml="$BASE_DIR/ateng-solid-bootstrap/src/main/resources/application-local.yml"
     if [[ ! -f "$local_yml" ]]; then
-      log_warn "未检测到本地配置 $local_yml（dev 将缺失 MySQL/Redis/S3 连接凭据；请从 application-local.example.yml 复制配置）"
+      log_warn "未检测到本地配置 $local_yml（dev 将缺失数据库（MySQL/PostgreSQL）/Redis/S3 连接凭据；请从 application-local.example.yml 复制配置）"
     else
       log_ok "已检测到本地开发配置文件: application-local.yml"
       if [[ "$OPT_SKIP_ENV_CHECK" == "false" ]]; then

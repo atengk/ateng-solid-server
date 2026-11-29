@@ -285,7 +285,7 @@ class TreeCycleGuardTest {
         menu.setPerms(perms);
         menu.setStatus(CommonStatusEnum.NORMAL.getCode());
         menu.setVisible(0);
-        menu.setPlatformOnly(false);
+        menu.setPlatformOnly(0);
         return menu;
     }
 }

@@ -68,7 +68,7 @@ public class SysTenantPackageService {
 
             SysTenantPackage entity = new SysTenantPackage();
             entity.setPackageName(payload.packageName());
-            entity.setMenuCheckStrictly(payload.menuCheckStrictly());
+            entity.setMenuCheckStrictly(SystemContextSupport.toFlag(payload.menuCheckStrictly()));
             entity.setStatus(payload.status());
             entity.setRemark(payload.remark());
             try {
@@ -104,7 +104,7 @@ public class SysTenantPackageService {
             LambdaUpdateWrapper<SysTenantPackage> wrapper = Wrappers.<SysTenantPackage>lambdaUpdate()
                     .eq(SysTenantPackage::getId, existing.getId())
                     .set(SysTenantPackage::getPackageName, payload.packageName())
-                    .set(SysTenantPackage::getMenuCheckStrictly, payload.menuCheckStrictly())
+                    .set(SysTenantPackage::getMenuCheckStrictly, SystemContextSupport.toFlag(payload.menuCheckStrictly()))
                     .set(SysTenantPackage::getStatus, payload.status())
                     .set(SysTenantPackage::getRemark, payload.remark());
             try {
@@ -239,7 +239,7 @@ public class SysTenantPackageService {
                 : (existing != null ? existing.getStatus() : SystemContextSupport.normalizeStatus(null));
         boolean menuCheckStrictly = request.getMenuCheckStrictly() != null
                 ? request.getMenuCheckStrictly()
-                : (existing == null || !Boolean.FALSE.equals(existing.getMenuCheckStrictly()));
+                : (existing == null || !SystemContextSupport.isFlagFalse(existing.getMenuCheckStrictly()));
         String remark = SystemContextSupport.trimToNull(request.getRemark());
         return new NormalizedPackagePayload(packageName, menuCheckStrictly, status, remark);
     }

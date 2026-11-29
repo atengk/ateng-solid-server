@@ -7,10 +7,11 @@
 
 ## 1. 全局命名、双库兼容与字段类型铁律
 
-1. **字符集、排序规则与双库兼容（MySQL 8.4 LTS & H2 `2.2.224 MODE=MySQL`）**：
-   - 全库 17 张表统一使用 **`ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci`**（与云端 MySQL 8.4 LTS 服务端默认排序规则 100% 对齐，消除跨表/临时表 `Illegal mix of collations` 风险；已实测兼容 H2 `2.2.224` `MODE=MySQL;DATABASE_TO_LOWER=TRUE`）。
-   - **禁止使用 H2 不兼容的 MySQL 专属语法**：严禁使用 `ON UPDATE CURRENT_TIMESTAMP`、自定义存储过程、触发器、视图函数或反斜杠字符集前缀；时间审计字段统一交由 MyBatis-Plus `DefaultMetaObjectHandler` 填充。
-   - **Flyway MySQL 方言包硬依赖**：`ateng-boot-flyway` 将 `org.flywaydb:flyway-mysql` 声明为 `<optional>true</optional>`，因此 `ateng-solid-bootstrap/pom.xml`（及后续 `ateng-solid-cloud-system`）**必须显式声明 `org.flywaydb:flyway-mysql`（`runtime`）**；JDBC URL 模板须携带 `allowPublicKeyRetrieval=true` 适配 MySQL 8.4 默认 `caching_sha2_password` 认证插件（实机联调如遇 Flyway `10.10.0` / `mysql-connector-j 8.3.0` 版本校验告警，可按需在父 POM 覆盖升至 `8.4+` / `10.15+`）。
+1. **多数据库兼容架构（MySQL 8.4 LTS、PostgreSQL 15+/18 与 H2 `MODE=MySQL` / `MODE=PostgreSQL`，参见 [`ADR-0009`](../adr/0009-multi-database-and-flyway-vendor-architecture.md)）**：
+   - 全库 17 张表按 Flyway `{vendor}` 分流：MySQL 方言脚本统一使用 `ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci`；PostgreSQL 方言脚本统一使用 `SMALLINT`（对应下表中的 `TINYINT` 开关列）、`TIMESTAMP`（对应下表中的 `DATETIME` 时间列）、独立 `CREATE [UNIQUE] INDEX` 及 `COMMENT ON TABLE/COLUMN`；通用种子与增量 DDL 置于 `common/`（纯 ANSI SQL）。
+   - **跨库实体布尔标志列约定**：6 个核心开关列（`sys_role.{menu_check_strictly,dept_check_strictly}`、`sys_menu.{keep_alive,is_external,platform_only}`、`sys_tenant_package.menu_check_strictly`）在 ORM Entity 侧统一映射为 `Integer`（`0` / `1`），消除 PostgreSQL `SMALLINT` 与 JDBC `Boolean` 类型严格校验冲突，对外 Request DTO 与 Response VO 仍保持 `Boolean`。
+   - **禁止使用数据库绑定或 H2 不兼容的专属语法**：严禁使用 `FIND_IN_SET`、`ON UPDATE CURRENT_TIMESTAMP`、MySQL 3 参 `CONCAT`、自定义存储过程、触发器、视图函数或反斜杠字符集前缀；时间审计字段统一交由 MyBatis-Plus `DefaultMetaObjectHandler` 填充。
+   - **Flyway 多方言依赖**：`ateng-boot-flyway` 将方言适配器声明为 `<optional>true</optional>`，因此 `ateng-solid-bootstrap/pom.xml` 与 `ateng-solid-cloud-system/pom.xml` 显式声明 `mysql-connector-j` + `org.flywaydb:flyway-mysql` 与 `org.postgresql:postgresql` + `org.flywaydb:flyway-database-postgresql`（`runtime`）；MySQL JDBC URL 模板携带 `allowPublicKeyRetrieval=true` 适配 `caching_sha2_password`，PostgreSQL JDBC URL 模板建议携带 `currentSchema=public&TimeZone=Asia/Shanghai`。
    - **零物理外键**：严禁使用 `FOREIGN KEY` 或级联外键约束，引用一致性由 Service 层与数据库事务保证。
 
 2. **表与索引命名铁律（防 H2 Schema 全局索引重名）**：
@@ -325,8 +326,8 @@
 ## 5. Flyway 迁移配置与 `V1.0.1__system_init_seed.sql` 确定性 ID 分段规范
 
 ### 5.1 脚本目录与安全治理
-- 脚本归属：`ateng-solid-system/src/main/resources/db/migration/system/`（单体 `bootstrap` 与后续 `cloud-system` 100% 共享同一份脚本）；
-- 版本命名：`V1.0.0__system_init_schema.sql`（17 张表与索引）、`V1.0.1__system_init_seed.sql`（确定性非敏感元数据种子）、`V1.0.2__add_role_name_unique_index.sql`（补齐 `sys_role` 租户内角色名称联合唯一索引 `uk_role_tenant_name_deleted`）；已合入 `dev`/`main` 的迁移文件严禁修改，后续变更仅允许追加新版本号脚本；
+- 脚本归属：`ateng-solid-system/src/main/resources/db/migration/system/` 下按 `{mysql,postgresql,common}/` 三目录分流（单体 `bootstrap` 与 `cloud-system` 100% 共享，默认 `locations` 为 `classpath:db/migration/system/{vendor}` 与 `classpath:db/migration/system/common`）；
+- 版本命名：`{vendor}/V1.0.0__system_init_schema.sql`（17 张表与方言索引/注释）、`common/V1.0.1__system_init_seed.sql`（确定性 ANSI SQL 元数据种子）、`common/V1.0.2__add_role_name_unique_index.sql`（补齐 `sys_role` 租户内角色名称联合唯一索引 `uk_role_tenant_name_deleted`）；已合入 `dev`/`main` 的迁移文件严禁修改，后续变更仅允许追加新版本号脚本且须保持方言目录文件名与版本号对称、`common/` 与方言目录版本号零重叠；
 - 安全开关：`validate-on-migrate: true`、`out-of-order: false`、`ateng-boot-flyway` 生产环境 `ProductionSafetyGuard` 自动拦截 `clean` 与未豁免 `DROP/TRUNCATE`；
 - 超管账号初始化仍严格遵循“SQL 脱敏 + `SuperAdminBootstrapper` 动态 PBKDF2 落库”，**严禁在 SQL 中硬编码超管密码哈希**。
 

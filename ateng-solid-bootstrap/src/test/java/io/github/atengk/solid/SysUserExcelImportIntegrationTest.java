@@ -163,7 +163,7 @@ class SysUserExcelImportIntegrationTest {
         SysTenantPackage pkg = new SysTenantPackage();
         pkg.setId(PACKAGE_ID);
         pkg.setPackageName("Excel导入导出测试套餐");
-        pkg.setMenuCheckStrictly(true);
+        pkg.setMenuCheckStrictly(1);
         pkg.setStatus(CommonStatusEnum.NORMAL.getCode());
         sysTenantPackageMapper.insert(pkg);
 
@@ -725,8 +725,8 @@ class SysUserExcelImportIntegrationTest {
         role.setRoleName(name);
         role.setRoleKey(key);
         role.setDataScope(scope.getCode());
-        role.setMenuCheckStrictly(true);
-        role.setDeptCheckStrictly(false);
+        role.setMenuCheckStrictly(1);
+        role.setDeptCheckStrictly(0);
         role.setSort(1);
         role.setStatus(status.getCode());
         sysRoleMapper.insert(role);

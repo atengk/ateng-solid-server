@@ -340,7 +340,7 @@ class OrgAndRbacIntegrationTest {
         SysTenantPackage pkg = new SysTenantPackage();
         pkg.setId(5201L);
         pkg.setPackageName("基础部门岗位套餐");
-        pkg.setMenuCheckStrictly(true);
+        pkg.setMenuCheckStrictly(1);
         pkg.setStatus(CommonStatusEnum.NORMAL.getCode());
         sysTenantPackageMapper.insert(pkg);
 

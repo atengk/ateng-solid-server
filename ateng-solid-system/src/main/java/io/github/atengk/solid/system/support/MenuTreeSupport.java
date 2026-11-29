@@ -148,9 +148,9 @@ public final class MenuTreeSupport {
                 .sort(menu.getSort())
                 .visible(menu.getVisible())
                 .status(menu.getStatus())
-                .keepAlive(menu.getKeepAlive())
-                .isExternal(menu.getIsExternal())
-                .platformOnly(menu.getPlatformOnly())
+                .keepAlive(SystemContextSupport.toBooleanFlag(menu.getKeepAlive()))
+                .isExternal(SystemContextSupport.toBooleanFlag(menu.getIsExternal()))
+                .platformOnly(SystemContextSupport.toBooleanFlag(menu.getPlatformOnly()))
                 .createTime(menu.getCreateTime())
                 .build();
     }
@@ -177,9 +177,9 @@ public final class MenuTreeSupport {
                 .sort(menu.getSort())
                 .visible(menu.getVisible())
                 .status(menu.getStatus())
-                .keepAlive(menu.getKeepAlive())
-                .isExternal(menu.getIsExternal())
-                .platformOnly(menu.getPlatformOnly())
+                .keepAlive(SystemContextSupport.toBooleanFlag(menu.getKeepAlive()))
+                .isExternal(SystemContextSupport.toBooleanFlag(menu.getIsExternal()))
+                .platformOnly(SystemContextSupport.toBooleanFlag(menu.getPlatformOnly()))
                 .createTime(menu.getCreateTime())
                 .children(CollectionUtils.isEmpty(children) ? Collections.emptyList() : children)
                 .build();

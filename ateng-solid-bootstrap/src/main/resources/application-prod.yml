@@ -4,8 +4,8 @@
 
 spring:
   datasource:
-    driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://${SOLID_DB_HOST}:${SOLID_DB_PORT:3306}/${SOLID_DB_NAME:ateng_solid}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=${SOLID_DB_USE_SSL:true}&allowPublicKeyRetrieval=${SOLID_DB_ALLOW_PUBLIC_KEY_RETRIEVAL:false}
+    driver-class-name: ${SOLID_DB_DRIVER:}
+    url: ${SOLID_DB_URL}
     username: ${SOLID_DB_USERNAME}
     password: ${SOLID_DB_PASSWORD}
     hikari:

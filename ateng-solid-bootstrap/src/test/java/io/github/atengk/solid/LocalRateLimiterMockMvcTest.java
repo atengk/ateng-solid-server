@@ -114,8 +114,8 @@ class LocalRateLimiterMockMvcTest extends LocalMiddlewareTestSupport {
             role.setRoleName("本地限流测试角色");
             role.setRoleKey(TEST_ROLE_KEY);
             role.setDataScope(DataScopeType.ALL.getCode());
-            role.setMenuCheckStrictly(true);
-            role.setDeptCheckStrictly(false);
+            role.setMenuCheckStrictly(1);
+            role.setDeptCheckStrictly(0);
             role.setSort(99);
             role.setStatus(CommonStatusEnum.NORMAL.getCode());
             sysRoleMapper.insert(role);

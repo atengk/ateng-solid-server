@@ -435,8 +435,8 @@ class SysDictAndConfigIntegrationTest {
         role.setRoleName(roleKey);
         role.setRoleKey(roleKey);
         role.setDataScope(1);
-        role.setMenuCheckStrictly(true);
-        role.setDeptCheckStrictly(false);
+        role.setMenuCheckStrictly(1);
+        role.setDeptCheckStrictly(0);
         role.setSort(1);
         role.setStatus(CommonStatusEnum.NORMAL.getCode());
         sysRoleMapper.insert(role);

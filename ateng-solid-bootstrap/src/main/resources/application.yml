@@ -58,7 +58,8 @@ spring:
   flyway:
     enabled: false
     locations:
-      - classpath:db/migration/system
+      - classpath:db/migration/system/{vendor}
+      - classpath:db/migration/system/common
     validate-on-migrate: true
     out-of-order: false
 

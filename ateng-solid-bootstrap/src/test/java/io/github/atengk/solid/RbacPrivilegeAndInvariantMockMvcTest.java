@@ -131,7 +131,7 @@ class RbacPrivilegeAndInvariantMockMvcTest {
         SysTenantPackage pkg = new SysTenantPackage();
         pkg.setId(PACKAGE_ID);
         pkg.setPackageName("RBAC防提权测试套餐");
-        pkg.setMenuCheckStrictly(true);
+        pkg.setMenuCheckStrictly(1);
         pkg.setStatus(CommonStatusEnum.NORMAL.getCode());
         sysTenantPackageMapper.insert(pkg);
 
@@ -392,8 +392,8 @@ class RbacPrivilegeAndInvariantMockMvcTest {
             duplicateNameRole.setRoleName("普通只读员工");
             duplicateNameRole.setRoleKey("unique_key_diff");
             duplicateNameRole.setDataScope(DataScopeType.SELF.getCode());
-            duplicateNameRole.setMenuCheckStrictly(true);
-            duplicateNameRole.setDeptCheckStrictly(false);
+            duplicateNameRole.setMenuCheckStrictly(1);
+            duplicateNameRole.setDeptCheckStrictly(0);
             duplicateNameRole.setSort(9);
             duplicateNameRole.setStatus(CommonStatusEnum.NORMAL.getCode());
             assertThatThrownBy(() -> sysRoleMapper.insert(duplicateNameRole))
@@ -643,8 +643,8 @@ class RbacPrivilegeAndInvariantMockMvcTest {
         role.setRoleName(name);
         role.setRoleKey(key);
         role.setDataScope(scope.getCode());
-        role.setMenuCheckStrictly(true);
-        role.setDeptCheckStrictly(false);
+        role.setMenuCheckStrictly(1);
+        role.setDeptCheckStrictly(0);
         role.setSort(1);
         role.setStatus(CommonStatusEnum.NORMAL.getCode());
         sysRoleMapper.insert(role);
