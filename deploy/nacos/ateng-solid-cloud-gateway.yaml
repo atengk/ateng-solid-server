@@ -1,0 +1,127 @@
+# ==============================================================================
+# ateng-solid 边缘零信任网关配置模板 (Data ID: ateng-solid-cloud-gateway.yaml)
+# 所属 Group: DEFAULT_GROUP（或由 SOLID_NACOS_GROUP 指定）
+# 适用范围: 仅限 ateng-solid-cloud-gateway（WebFlux / Netty）
+# 约束说明:
+#   1. 严禁写入 spring.datasource.*、ateng.boot.web.*、ateng.boot.satoken.*；
+#   2. 动态路由列表由同组 gateway-routes.json 独立托管并支持无重启热刷新，本文件配置滚动重启生效；
+#   3. globalcors 采用路由层 DedupeResponseHeader 与 HandlerMapping 双层 Fail-Closed 保护。
+# ==============================================================================
+
+server:
+  port: ${SOLID_GATEWAY_PORT:8080}
+  shutdown: graceful
+
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  cloud:
+    gateway:
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_FIRST
+      globalcors:
+        add-to-simple-url-handler-mapping: ${SOLID_CORS_ENABLED:false}
+        cors-configurations:
+          '[/**]':
+            allowed-origins: ${SOLID_CORS_ALLOWED_ORIGINS:}
+            allowed-methods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+              - PATCH
+              - OPTIONS
+            allowed-headers:
+              - "*"
+            exposed-headers:
+              - X-Trace-Id
+              - Content-Disposition
+            allow-credentials: ${SOLID_CORS_ALLOW_CREDENTIALS:false}
+            max-age: 3600
+
+sa-token:
+  token-name: satoken
+  timeout: 86400
+  active-timeout: 1800
+  is-concurrent: true
+  is-share: false
+  token-style: uuid
+  is-log: false
+
+management:
+  server:
+    port: ${SOLID_GATEWAY_MANAGEMENT_PORT:18080}
+    address: ${SOLID_MANAGEMENT_ADDRESS:127.0.0.1}
+  endpoints:
+    web:
+      exposure:
+        include: ${SOLID_ACTUATOR_EXPOSURE_INCLUDE:health,info,prometheus,atengGateway,nacosService}
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,redis
+
+ateng:
+  cloud:
+    gateway:
+      enabled: true
+      connect-timeout: 3s
+      response-timeout: 10s
+      max-in-memory-size: 2MB
+      dynamic-route:
+        enabled: ${SOLID_GATEWAY_DYNAMIC_ROUTE_ENABLED:true}
+        data-id: gateway-routes.json
+        group: ${SOLID_NACOS_GROUP:DEFAULT_GROUP}
+        timeout: 5s
+      rate-limiter:
+        enabled: ${SOLID_GATEWAY_RATE_LIMITER_ENABLED:true}
+      endpoint:
+        enabled: true
+        # C10: 禁用短横线路径重映射，避免主端口产生无保护 /actuator/ateng-gateway 旁路
+        hyphenated-path: false
+      openapi:
+        enabled: false
+        guard-mode: DISABLED
+      security-headers:
+        enabled: true
+        content-type-options: nosniff
+        frame-options: SAMEORIGIN
+        xss-protection: "1; mode=block"
+        referrer-policy: strict-origin-when-cross-origin
+      security:
+        enabled: true
+        path-validation-enabled: true
+        trace-enabled: true
+        header-sanitize-enabled: true
+        client-ip-enabled: true
+        ip-filter-enabled: true
+        sa-token-enabled: true
+        same-token-enabled: true
+        sa-token-redis-dao-enabled: true
+        sa-token-redis-timeout: 3s
+        default-login-type: admin
+        login-type-mappings:
+          admin:
+            - /admin/**
+        exclude-paths:
+          - /admin/auth/captcha
+          - /admin/auth/login
+          - /storage/local/download
+      tenant:
+        enabled: true
+        header-name: X-Tenant-Id
+        allow-header: false
+        allow-super-admin-switch: true
+        platform-tenant-ids:
+          - "0"
+        # 严格收敛为 super_admin，剔除底座默认 "admin" 角色防越权
+        super-admin-roles:
+          - super_admin
+  boot:
+    observability:
+      health:
+        dynamic-datasource:
+          enabled: false
+        storage:
+          enabled: false

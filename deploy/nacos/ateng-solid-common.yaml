@@ -1,0 +1,113 @@
+# ==============================================================================
+# ateng-solid 微服务公共基础配置模板 (Data ID: ateng-solid-common.yaml)
+# 所属 Group: DEFAULT_GROUP（或由 SOLID_NACOS_GROUP 指定）
+# 适用范围: ateng-solid-cloud-{gateway,auth,system} 三壳共同导入
+# 约束说明:
+#   1. 严禁在本文件放入 spring.datasource.*、ateng.boot.web.* 或 ateng.boot.satoken.*，避免污染 WebFlux 网关；
+#   2. 严禁使用 @RefreshScope；本文件绑定于 @ConfigurationProperties，修改后通过滚动重启生效；
+#   3. 所有凭据均采用 ${SOLID_*} 或 YOUR_* 大写占位符，导入 Nacos 后按环境注入变量或密文。
+# ==============================================================================
+
+spring:
+  data:
+    redis:
+      host: ${SOLID_REDIS_HOST:YOUR_REDIS_HOST}
+      port: ${SOLID_REDIS_PORT:6379}
+      password: ${SOLID_REDIS_PASSWORD:YOUR_REDIS_PASSWORD}
+      database: ${SOLID_REDIS_DATABASE:0}
+      connect-timeout: 5s
+      timeout: 3s
+      shutdown-timeout: 100ms
+      lettuce:
+        pool:
+          enabled: true
+          max-active: ${SOLID_REDIS_POOL_MAX:16}
+          max-idle: ${SOLID_REDIS_POOL_MAX_IDLE:8}
+          min-idle: ${SOLID_REDIS_POOL_MIN_IDLE:4}
+          max-wait: ${SOLID_REDIS_POOL_MAX_WAIT:3s}
+          time-between-eviction-runs: 30s
+
+dubbo:
+  application:
+    qos-enable: false
+  registry:
+    use-as-config-center: false
+    use-as-metadata-center: false
+  consumer:
+    check: false
+    group: ${SOLID_DUBBO_GROUP:ateng-solid}
+    version: ${SOLID_DUBBO_VERSION:1.0.0}
+  provider:
+    group: ${SOLID_DUBBO_GROUP:ateng-solid}
+    version: ${SOLID_DUBBO_VERSION:1.0.0}
+
+management:
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: ${SOLID_ACTUATOR_SHOW_DETAILS:never}
+      group:
+        liveness:
+          include: livenessState,ping
+          show-details: ${SOLID_ACTUATOR_SHOW_DETAILS:never}
+        readiness:
+          show-details: ${SOLID_ACTUATOR_SHOW_DETAILS:never}
+  health:
+    db:
+      enabled: false
+  info:
+    env:
+      enabled: false
+    build:
+      enabled: true
+
+ateng:
+  cloud:
+    nacos:
+      drain-timeout: 5s
+      metadata:
+        startup-time: true
+        warmup-duration: 60s
+      network:
+        fail-on-loopback: ${SOLID_NACOS_FAIL_ON_LOOPBACK:true}
+      config:
+        enforce-bean-immutability: true
+    dubbo:
+      retries: 0
+      timeout: 5000ms
+      application:
+        shut-wait: 10s
+      exception:
+        translate-consumer-rpc-exception: true
+      same-token:
+        enabled: true
+  boot:
+    redis:
+      key-prefix: ${SOLID_REDIS_KEY_PREFIX:solid:}
+      redisson:
+        ping-connection-interval: 30s
+        retry-attempts: 3
+        retry-interval: 1500ms
+        lock-watchdog-timeout: 30s
+        threads: ${SOLID_REDISSON_THREADS:0}
+        netty-threads: ${SOLID_REDISSON_NETTY_THREADS:0}
+        connection-pool-size: ${SOLID_REDISSON_POOL_MAX:32}
+        connection-minimum-idle-size: ${SOLID_REDISSON_POOL_MIN:8}
+    observability:
+      health:
+        cache-ttl: 15s
+      security:
+        stealth-mode: true
+        token: ${SOLID_ACTUATOR_TOKEN:}
+        allowed-ip-ranges: ${SOLID_ACTUATOR_ALLOWED_IPS:127.0.0.1,::1}
+        trusted-proxies: ${SOLID_TRUSTED_PROXIES:}
+        whitelisted-endpoints:
+          - health
+          - info
+          - prometheus
+
+logging:
+  charset:
+    console: UTF-8
+    file: UTF-8

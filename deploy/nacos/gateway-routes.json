@@ -1,0 +1,44 @@
+[
+  {
+    "id": "solid-auth",
+    "uri": "lb://ateng-solid-cloud-auth",
+    "order": 0,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/admin/auth/**"
+        }
+      }
+    ],
+    "filters": []
+  },
+  {
+    "id": "solid-system",
+    "uri": "lb://ateng-solid-cloud-system",
+    "order": 0,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/admin/system/**"
+        }
+      }
+    ],
+    "filters": []
+  },
+  {
+    "id": "solid-storage-local",
+    "uri": "lb://ateng-solid-cloud-system",
+    "order": 0,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/storage/local/download"
+        }
+      }
+    ],
+    "filters": []
+  }
+]
