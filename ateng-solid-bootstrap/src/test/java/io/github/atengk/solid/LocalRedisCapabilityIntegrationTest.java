@@ -80,7 +80,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * 本地真实 MySQL 与 Redis/Redisson 中间件环境下的 {@code ateng-boot-redis} 受管能力、Jackson 序列化与并发治理集成测试。
+ * 本地真实数据库与 Redis/Redisson 中间件环境下的 {@code ateng-boot-redis} 受管能力、Jackson 序列化与并发治理集成测试。
  *
  * @author Ateng
  * @since 2026-11-27
@@ -163,11 +163,14 @@ class LocalRedisCapabilityIntegrationTest extends LocalMiddlewareTestSupport {
     }
 
     @Test
-    @DisplayName("dev+local 环境应当真实装配 MySQL、Caffeine 两级缓存与全套 ateng-boot-redis 受管模板")
+    @DisplayName("dev+local 环境应当真实装配关系型数据库（非 H2）、Caffeine 两级缓存与全套 ateng-boot-redis 受管模板")
     void shouldWireRealMysqlAndAtengBootRedisManagedComponents() throws Exception {
         try (Connection connection = dataSource.getConnection()) {
             String productName = connection.getMetaData().getDatabaseProductName();
-            assertThat(productName).containsIgnoringCase("MySQL");
+            assertThat(productName)
+                    .as("dev+local 环境应连接真实关系型数据库而非内存 H2")
+                    .isNotBlank()
+                    .doesNotContainIgnoringCase("H2");
         }
 
         assertThat(adaptiveRedisSupport.isRedisActive()).isTrue();
@@ -452,7 +455,7 @@ class LocalRedisCapabilityIntegrationTest extends LocalMiddlewareTestSupport {
             assertThat(loadedExpired.isAvailableAt(LocalDateTime.now())).isFalse();
             assertThat(loadedExpired.isAvailableAt(pastExpire.minusSeconds(1))).isTrue();
 
-            // 4. 真实 MySQL + Redis 联动读取平台租户 0
+            // 4. 真实数据库 + Redis 联动读取平台租户 0
             TenantAuthDTO platformTenant = remoteTenantService.getTenantById(SolidConstants.PLATFORM_TENANT_ID);
             assertThat(platformTenant).isNotNull();
             assertThat(remoteTenantService.isTenantAvailable(SolidConstants.PLATFORM_TENANT_ID)).isTrue();
@@ -473,7 +476,7 @@ class LocalRedisCapabilityIntegrationTest extends LocalMiddlewareTestSupport {
     }
 
     @Test
-    @DisplayName("SuperAdminBootstrapper 应当在真实 Redisson 锁与 MySQL 下保持互斥与并发幂等")
+    @DisplayName("SuperAdminBootstrapper 应当在真实 Redisson 锁与数据库下保持互斥与并发幂等")
     void shouldEnforceRealRedissonLockAndIdempotencyForSuperAdminBootstrapper() throws Exception {
         String isolatedUsername = "lt_super_" + TEST_RUN_ID;
         String lockRedisKey = redisProperties.buildKey("lock:", SuperAdminBootstrapper.INIT_LOCK_KEY);
@@ -526,7 +529,7 @@ class LocalRedisCapabilityIntegrationTest extends LocalMiddlewareTestSupport {
         }
         assertThat(stringRedisTemplate.hasKey(lockRedisKey)).isFalse();
 
-        // 3. 真实并发 Redisson 锁 + 真实 MySQL 事务建号幂等（仅拦截 countBoundActiveUsersByRole 统计隔离账号）
+        // 3. 真实并发 Redisson 锁 + 真实数据库事务建号幂等（仅拦截 countBoundActiveUsersByRole 统计隔离账号）
         SysUserRoleMapper isolatedRoleMapperProxy = (SysUserRoleMapper) Proxy.newProxyInstance(
                 SysUserRoleMapper.class.getClassLoader(),
                 new Class<?>[]{SysUserRoleMapper.class},
@@ -610,7 +613,7 @@ class LocalRedisCapabilityIntegrationTest extends LocalMiddlewareTestSupport {
     }
 
     @Test
-    @DisplayName("RemoteAuditLogServiceImpl 应当在真实 RedisIdempotentTemplate 与 MySQL 下实现幂等跳过与失败删除重试")
+    @DisplayName("RemoteAuditLogServiceImpl 应当在真实 RedisIdempotentTemplate 与数据库下实现幂等跳过与失败删除重试")
     void shouldEnforceRealRedisIdempotencyAndRetryOnFailureForLoginAudit() {
         String eventId = "lt-audit-" + TEST_RUN_ID;
         String traceId = "lt-trace-" + TEST_RUN_ID;

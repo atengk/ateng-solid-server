@@ -129,7 +129,7 @@ show_help() {
       --with-tests            构建时执行测试套件（默认 -DskipTests）
       --fg                    前台运行（仅限 start 调试使用）
       --force                 stop/restart 时强制清理未纳管的端口占用进程
-      --skip-env-check        prod 模式跳过必填 SOLID_* 环境变量校验
+      --skip-env-check        跳过本地/prod 必填 SOLID_* 环境变量校验
       --timeout <sec>         启动就绪等待超时秒数（默认: 60）
       --stop-timeout <sec>    优雅停机等待超时秒数（默认: 25）
   -f, --follow                logs 子命令持续追踪日志输出
@@ -771,6 +771,119 @@ check_toolchain() {
   fi
 }
 
+strip_yaml_comments_into() {
+  local line="$1"
+  local __out_var="$2"
+  local len=${#line}
+  local in_single=0 in_double=0
+  local i=0 ch prev=""
+  while [[ "$i" -lt "$len" ]]; do
+    ch="${line:$i:1}"
+    if [[ "$in_single" -eq 1 ]]; then
+      if [[ "$ch" == "'" ]]; then
+        in_single=0
+      fi
+    elif [[ "$in_double" -eq 1 ]]; then
+      if [[ "$ch" == '\' ]]; then
+        i=$((i + 2))
+        prev=""
+        continue
+      elif [[ "$ch" == '"' ]]; then
+        in_double=0
+      fi
+    else
+      if [[ "$ch" == "'" ]]; then
+        in_single=1
+      elif [[ "$ch" == '"' ]]; then
+        in_double=1
+      elif [[ "$ch" == '#' ]] && [[ "$i" -eq 0 || "$prev" == " " || "$prev" == $'\t' ]]; then
+        printf -v "$__out_var" '%s' "${line:0:$i}"
+        return 0
+      fi
+    fi
+    prev="$ch"
+    i=$((i + 1))
+  done
+  printf -v "$__out_var" '%s' "$line"
+}
+
+collect_missing_placeholders_in_text() {
+  local text="$1"
+  local __acc_var="$2"
+  local pos=0 len=${#text}
+  local start body var_name default_val depth j ch has_default
+
+  while [[ "$pos" -lt "$len" ]]; do
+    if [[ "${text:$pos:2}" == '${' ]]; then
+      start=$((pos + 2))
+      depth=1
+      j="$start"
+      while [[ "$j" -lt "$len" && "$depth" -gt 0 ]]; do
+        ch="${text:$j:1}"
+        if [[ "$ch" == '$' && "${text:$((j + 1)):1}" == '{' ]]; then
+          depth=$((depth + 1))
+          j=$((j + 2))
+          continue
+        elif [[ "$ch" == '}' ]]; then
+          depth=$((depth - 1))
+          if [[ "$depth" -eq 0 ]]; then
+            break
+          fi
+        fi
+        j=$((j + 1))
+      done
+
+      if [[ "$depth" -eq 0 ]]; then
+        body="${text:$start:$((j - start))}"
+        if [[ "$body" == *:* ]]; then
+          var_name="${body%%:*}"
+          default_val="${body#*:}"
+          has_default=1
+        else
+          var_name="$body"
+          default_val=""
+          has_default=0
+        fi
+
+        if [[ "$var_name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+          if [[ -z "${!var_name:-}" ]]; then
+            if [[ "$has_default" -eq 1 ]]; then
+              if [[ "$default_val" == *'${'* ]]; then
+                collect_missing_placeholders_in_text "$default_val" "$__acc_var"
+              fi
+            else
+              printf -v "$__acc_var" '%s%s\n' "${!__acc_var}" "$var_name"
+            fi
+          fi
+        fi
+        pos=$((j + 1))
+        continue
+      fi
+    fi
+    pos=$((pos + 1))
+  done
+}
+
+collect_missing_yaml_placeholders() {
+  local yaml_file="$1"
+  local raw_line clean_line=""
+  local _collected_missing=""
+  while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
+    raw_line="${raw_line%$'\r'}"
+    if [[ "$raw_line" != *'${'* ]]; then
+      continue
+    fi
+    strip_yaml_comments_into "$raw_line" clean_line
+    if [[ -z "${clean_line//[[:space:]]/}" ]]; then
+      continue
+    fi
+    collect_missing_placeholders_in_text "$clean_line" _collected_missing
+  done < "$yaml_file"
+  if [[ -n "$_collected_missing" ]]; then
+    printf '%s' "$_collected_missing" | sed '/^$/d' | sort -u
+  fi
+}
+
 check_profile_config() {
   if [[ "$OPT_PROFILE" == "dev" ]] && is_source_repo; then
     local local_yml="$BASE_DIR/ateng-solid-bootstrap/src/main/resources/application-local.yml"
@@ -779,18 +892,12 @@ check_profile_config() {
     else
       log_ok "已检测到本地开发配置文件: application-local.yml"
       if [[ "$OPT_SKIP_ENV_CHECK" == "false" ]]; then
-        local required_local_vars=""
         local missing_local=()
-        local token var_name
-        required_local_vars="$(grep -oE '\$\{[A-Za-z0-9_]+\}' "$local_yml" 2>/dev/null | sort -u || true)"
-        while IFS= read -r token; do
-          [[ -n "$token" ]] || continue
-          var_name="${token#\$\{}"
-          var_name="${var_name%\}}"
-          if [[ -z "${!var_name:-}" ]]; then
-            missing_local+=("$var_name")
-          fi
-        done <<< "$required_local_vars"
+        local var_name
+        while IFS= read -r var_name; do
+          [[ -n "$var_name" ]] || continue
+          missing_local+=("$var_name")
+        done < <(collect_missing_yaml_placeholders "$local_yml")
         if [[ "${#missing_local[@]}" -gt 0 ]]; then
           log_err "application-local.yml 中引用了以下未设置且无默认值的环境变量："
           for var_name in "${missing_local[@]}"; do

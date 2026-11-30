@@ -568,4 +568,16 @@ class RemoteAuditLogServiceImplTest {
         }
         assertThat(service.localOperateDedupSize()).isLessThanOrEqualTo(AdaptiveRedisSupport.DEFAULT_LOCAL_MAX_CAPACITY);
     }
+
+    @Test
+    @DisplayName("sanitizeAuditErrorMsg 应当拦截不含 SQLException 字样的 PostgreSQL 驱动异常信息")
+    void shouldSanitizePostgresDriverErrorWithoutSqlException() {
+        String masked = "系统内部处理异常，详情请检索服务端日志";
+        String rawPgError = "org.postgresql.util.ServerErrorMessage: relation \"sys_user\" does not exist";
+
+        String sanitized = SystemContextSupport.sanitizeAuditErrorMsg(rawPgError);
+        assertThat(sanitized).isEqualTo(masked)
+                .doesNotContain("sys_user")
+                .doesNotContain("org.postgresql.");
+    }
 }

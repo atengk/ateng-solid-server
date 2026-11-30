@@ -30,4 +30,4 @@
    - 全库表严禁创建 `FOREIGN KEY`，关联一致性由 Service 层与事务保证；
    - 使用 `ateng-boot-flyway`（`bootstrap` 显式引入 `org.flywaydb:flyway-mysql` `runtime` 方言包）管理版本化 DDL 与 `< 100,000` 确定性种子数据，生产环境自动开启 `clean` 与高危 DDL 硬熔断。
 
-> **演进注（2026-11-29，[ADR-0009](./0009-multi-database-and-flyway-vendor-architecture.md)）**：随着多数据库架构演进，确立 MySQL 8.x 与 PostgreSQL 双一等公民支持：① Flyway 路径演进为 `db/migration/system/{vendor}` + `db/migration/system/common` 双目录分层，默认内置 MySQL 与 PostgreSQL 双驱动；② 持久层原 6 个 `Boolean` 开关字段统一收敛为 `Integer`（`0`/`1`）以匹配各库小整型列并保持 `common/` 种子单源共享；③ `utf8mb4_0900_ai_ci` / `ENGINE=InnoDB` 约束收敛为 `{vendor}/mysql` 方言基线。
+> **演进注（2026-11-29，[ADR-0009](./0009-multi-database-and-flyway-vendor-architecture.md)）**：随着多数据库架构演进，确立 MySQL 8.x 与 PostgreSQL 双一等公民支持：① Flyway 路径演进为单路径 `db/migration/system/{vendor}`，`mysql/` 与 `postgresql/` 各自完整持有 `V1.0.0 ~ V1.0.2` 全套脚本，默认内置 MySQL 与 PostgreSQL 双驱动；② 持久层原 6 个 `Boolean` 开关字段统一收敛为 `Integer`（`0`/`1`）以匹配各库小整型列并保持各方言种子整型语义一致；③ `utf8mb4_0900_ai_ci` / `ENGINE=InnoDB` 约束收敛为 `{vendor}/mysql` 方言基线。

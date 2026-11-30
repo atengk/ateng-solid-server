@@ -55,7 +55,7 @@ flowchart TD
 
 ### 模块边界与演进铁律
 1. **单向无环流与零污染**：禁止 `auth` 依赖 `system` 或 `security`；禁止 `system` 依赖 `auth` 或 `security`；禁止 `common` 反向依赖任何上层或 `security`；禁止 `system-api` 依赖 Web/ORM/RPC 注解；禁止 `cloud-gateway` 引入 Servlet/ORM/`security`/`system`/`auth`。
-2. **零跨模块 JOIN 与外键**：各服务域数据库表无物理外键，`cloud-system` 默认沿用 `${SOLID_DB_NAME:ateng_solid}` 与参数化 `${SOLID_FLYWAY_TABLE:flyway_schema_history}` 兼容本地同库切换与独立分库/逻辑隔离演进。
+2. **零跨模块 JOIN 与外键**：各服务域数据库表无物理外键，`cloud-system` 默认与单体共用 `${SOLID_DB_URL}` 数据源并通过参数化 `${SOLID_FLYWAY_TABLE:flyway_schema_history}` 兼容本地同库切换与独立分库/逻辑隔离演进。
 3. **零 MQ 异步审计与门面隔离**：`auth` 登录日志与 `@OperateLog` 在单体期走 Spring 本地事件/直调，在 Cloud 壳走受管异步线程池 + `Dubbo` 异步 `RemoteAuditLogService` 幂等落库（失败仅记日志不阻断主业务）；`cloud-system` 仅允许薄 `@DubboService` 门面委托原实现。
 
 ---

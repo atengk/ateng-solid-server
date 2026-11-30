@@ -122,20 +122,20 @@ class PostgresCompatibilityIntegrationTest {
     }
 
     @Test
-    @DisplayName("应当在 H2 MODE=PostgreSQL 下正确路由 postgresql+common 迁移并完成超管初始化")
+    @DisplayName("应当在 H2 MODE=PostgreSQL 下正确路由 postgresql 单目录迁移并完成超管初始化")
     void shouldMigratePostgresScriptsAndBootstrapSuperAdmin() {
         MigrationInfo[] applied = flyway.info().applied();
         assertThat(applied)
                 .extracting(info -> info.getVersion().getVersion())
                 .containsExactly("1.0.0", "1.0.1", "1.0.2");
         assertThat(Arrays.stream(flyway.getConfiguration().getLocations()).map(Location::getDescriptor).toList())
-                .containsExactlyInAnyOrder("classpath:db/migration/system/postgresql", "classpath:db/migration/system/common");
+                .containsExactly("classpath:db/migration/system/postgresql");
         assertThat(applied[0].getPhysicalLocation().replace('\\', '/'))
                 .endsWith("postgresql/V1.0.0__system_init_schema.sql");
         assertThat(applied[1].getPhysicalLocation().replace('\\', '/'))
-                .endsWith("common/V1.0.1__system_init_seed.sql");
+                .endsWith("postgresql/V1.0.1__system_init_seed.sql");
         assertThat(applied[2].getPhysicalLocation().replace('\\', '/'))
-                .endsWith("common/V1.0.2__add_role_name_unique_index.sql");
+                .endsWith("postgresql/V1.0.2__add_role_name_unique_index.sql");
         assertThat(flyway.info().pending()).isEmpty();
 
         Map<String, Object> adminRow = jdbcTemplate.queryForMap(

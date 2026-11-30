@@ -36,7 +36,6 @@ spring:
     enabled: ${SOLID_FLYWAY_ENABLED:false}
     locations:
       - classpath:db/migration/system/{vendor}
-      - classpath:db/migration/system/common
     table: ${SOLID_FLYWAY_TABLE:flyway_schema_history}
     validate-on-migrate: true
     out-of-order: false

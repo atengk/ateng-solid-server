@@ -255,7 +255,7 @@ class ConfigurationBaselineIntegrationTest {
         assertThat(base.getProperty("spring.flyway.locations[0]"))
                 .isEqualTo("classpath:db/migration/system/{vendor}");
         assertThat(base.getProperty("spring.flyway.locations[1]"))
-                .isEqualTo("classpath:db/migration/system/common");
+                .isNull();
         assertThat(base.getProperty("ateng.boot.web.ratelimit.enabled")).isEqualTo(true);
         assertThat(base.getProperty("ateng.boot.web.ratelimit.key-prefix"))
                 .isEqualTo("${SOLID_REDIS_KEY_PREFIX:solid:}rate_limit:");

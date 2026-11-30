@@ -11,7 +11,7 @@
     - `ateng-solid-common`（`100xxx` 公共常量、跨壳共享 `101005`、错误码、枚举、事件端口）；
     - `ateng-solid-system-api`（`102xxx` 纯 Java `Remote*Service` 契约 17 方法与 10 个 DTO/Command，仅依赖 `common`；严禁 Web/ORM/Redis/Feign/Dubbo 注解与 Entity；方法直接返回裸 DTO/VO，异常直接抛 `BusinessException`，禁返回 `Result<T>`）；
     - `ateng-solid-security`（零持久层 MVC 运行时安全护栏：`SolidUserRolePermissionLoader`、`TenantHeaderSwitchValidatorImpl`、`TenantAvailabilityInterceptor`、`SolidOperateLogStorageProvider`，仅依赖 `common` + `system-api` + `ateng-boot-{web,satoken}`，禁依赖 `system`/`auth`/JDBC/Redis）；
-    - `ateng-solid-system`（实现 `*-api` 全部 17 方法，`/admin/system/**`，Flyway 多方言迁移置 `ateng-solid-system/src/main/resources/db/migration/system/{mysql,postgresql,common}/`，禁依赖 `auth` 与 `security`）；
+    - `ateng-solid-system`（实现 `*-api` 全部 17 方法，`/admin/system/**`，Flyway 多方言各自完整迁移置 `ateng-solid-system/src/main/resources/db/migration/system/{mysql,postgresql}/`，禁依赖 `auth` 与 `security`）；
     - `ateng-solid-auth`（`/admin/auth/**`，`101xxx`，仅依赖 `common` + `system-api`，严禁依赖 `system` 实现包与 `security`，零自建持久化表）。
   - **双态启动壳群**（仅装配胶水与配置，禁自建业务 `*Controller`/`*Mapper`）：
     - `ateng-solid-bootstrap`（单体启动宿主、五档配置、可观测管理面与 17 条全局 ArchUnit 守卫）；
@@ -28,7 +28,7 @@
 - **实体阶梯与 H2 双库兼容**：
   - 常规表继 `BaseLogicEntity`（`deleted BIGINT DEFAULT 0` 软删回填主键 `id`，无 `@Version`，`createBy`/`updateBy` 为 `VARCHAR(64)`）；高并发防覆盖表按需继 `BaseFullEntity`；流水日志与关联表继 `BaseIdEntity`；
   - 联合唯一索引采用 `(tenant_id, biz_key, deleted)`（平台共享表 `(biz_key, deleted)`）；
-  - 业务 SQL 须 100% 兼容测试期 H2（`MODE=MySQL` / `MODE=PostgreSQL`）与生产 MySQL 8.x / PostgreSQL 15+，严禁使用 `FIND_IN_SET`、`ON UPDATE CURRENT_TIMESTAMP`、MySQL 3 参 `CONCAT`、非标列别名引号差异或 `${}` 拼接；公共开关标志列（映射 DDL `TINYINT`/`SMALLINT` 0/1）在 Entity 侧统一使用 `Integer`，对外 DTO/VO 保持 `Boolean`。
+  - 内核常规业务 SQL 遵循标准 ANSI SQL 兼容测试期 H2（`MODE=MySQL` / `MODE=PostgreSQL`）与生产 MySQL 8.x / PostgreSQL 15+，禁 `${}` 拼接；若业务确需编写特定数据库方言 SQL，须标注 `// @db-dialect(<vendor>)` 并登记至 [`docs/specs/database-and-flyway-spec.md §6`](./docs/specs/database-and-flyway-spec.md#6-多关系型数据库切换与专属方言登记清单-database-dialect-inventory)；公共开关标志列（映射 DDL `TINYINT`/`SMALLINT` 0/1）在 Entity 侧统一使用 `Integer`，对外 DTO/VO 保持 `Boolean`。
 - **多租户、认证与脱敏**：
   - 租户隔离表及 4 张关联表携带 `tenant_id BIGINT NOT NULL DEFAULT 0` 并实现 `TenantAware<Long>`（默认租户 `0` / `'000000'`，默认关闭开关 `ateng.solid.tenant.enabled=false`）；免过滤表为 `sys_tenant`/`sys_tenant_package`/`sys_tenant_package_menu`/`sys_menu`/`sys_dict_type`/`sys_dict_data`/`flyway_schema_history`。
   - 管理端 `/admin/**` 绑定 `loginType="admin"`（请求头 `satoken-admin`）；超管角色收敛为 `super_admin`（严禁放行 `"admin"`）；仅租户 `0` 且 `super_admin` 可受控切换 `X-Tenant-Id`。
@@ -39,7 +39,7 @@
 
 ## 3. 测试验证、配置与交付底线
 
-- **离线验证门禁**：交付前本地执行 `mvn clean test -B -T 1C -nsu`（H2 + 内存降级 + ArchUnit 全绿；`dev` 联调 `-SNAPSHOT` 期间允许远端 `dev` CI 暂红，以本地全绿为准，合入 `main` 前须锁版并恢复远端 CI 全绿）；单测修改线程上下文后须在 `@AfterEach` 清理 `UserContextHolder`/`TenantContextHolder`/`DataPermissionContextHolder`/MDC。
+- **离线验证门禁（推送前执行）**：**严禁每次修改完都执行耗时的全量编译测试**；仅在**最终准备推送至远端前**本地执行一次 `mvn clean test -B -T 1C -nsu`（日常修改除非用户显式要求，否则不跑全量测试并如实说明未执行验证；H2 + 内存降级 + ArchUnit 全绿；`dev` 联调 `-SNAPSHOT` 期间允许远端 `dev` CI 暂红，以本地全绿为准，合入 `main` 前须锁版并恢复远端 CI 全绿）；单测修改线程上下文后须在 `@AfterEach` 清理 `UserContextHolder`/`TenantContextHolder`/`DataPermissionContextHolder`/MDC。
 - **双模配置与 Git**：真实凭据仅存 `.gitignore` 忽略的 `application-local.yml`（仓库仅留大写占位模板 `application-local.example.yml`）；`dev` 分支开发，未获明确指令不提交/推送，暂存显式指定文件路径（禁 `git add .`/`-A`），Conventional Commits。
 
 ---

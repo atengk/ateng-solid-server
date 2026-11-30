@@ -450,7 +450,7 @@ class CloudSystemFacadeAndGuardTest {
         assertThat(base.getProperty("spring.flyway.locations[0]"))
                 .isEqualTo("classpath:db/migration/system/{vendor}");
         assertThat(base.getProperty("spring.flyway.locations[1]"))
-                .isEqualTo("classpath:db/migration/system/common");
+                .isNull();
         assertThat(base.getProperty("spring.flyway.table")).isEqualTo("${SOLID_FLYWAY_TABLE:flyway_schema_history}");
         assertThat(base.getProperty("spring.lifecycle.timeout-per-shutdown-phase")).isEqualTo("25s");
         assertThat(base.getProperty("ateng.cloud.nacos.drain-timeout")).isEqualTo("5s");

@@ -410,7 +410,7 @@ class CloudConfigTemplatesContractTest {
         assertThat(String.valueOf(system.getProperty("spring.datasource.url")))
                 .startsWith("${SOLID_DB_URL:jdbc:mysql://YOUR_DB_HOST:3306/ateng_solid?");
         assertListEquals(system, "spring.flyway.locations",
-                "classpath:db/migration/system/{vendor}", "classpath:db/migration/system/common");
+                "classpath:db/migration/system/{vendor}");
         assertListEquals(system, "ateng.boot.satoken.super-admin-roles", "super_admin");
         assertListEquals(system, "ateng.boot.mybatis-plus.tenant.ignore-tables",
                 "sys_tenant", "sys_tenant_package", "sys_tenant_package_menu",

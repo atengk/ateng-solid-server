@@ -75,7 +75,7 @@ public class SystemContextSupport {
     private static final String SAFE_ERROR_PLACEHOLDER = "系统内部处理异常，详情请检索服务端日志";
     private static final int MAX_AUDIT_ERROR_MSG_LEN = 2000;
     private static final Pattern STACK_OR_TECH_EXCEPTION_PATTERN = Pattern.compile(
-            "(?is)(\\r?\\n\\s*at\\s+|Caused\\s+by:|org\\.springframework\\.|com\\.baomidou\\.|org\\.apache\\.ibatis\\.|org\\.mybatis\\.|java\\.lang\\.|java\\.sql\\.|org\\.h2\\.|com\\.mysql\\.|###\\s*(Error|SQL:)|SQLSyntaxError|BadSqlGrammar|SQLException)"
+            "(?is)(\\r?\\n\\s*at\\s+|Caused\\s+by:|org\\.springframework\\.|com\\.baomidou\\.|org\\.apache\\.ibatis\\.|org\\.mybatis\\.|java\\.lang\\.|java\\.sql\\.|org\\.h2\\.|com\\.mysql\\.|org\\.postgresql\\.|###\\s*(Error|SQL:)|SQLSyntaxError|BadSqlGrammar|SQLException)"
     );
     private static final Pattern RAW_SQL_STATEMENT_PATTERN = Pattern.compile(
             "(?is)\\b(SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE)\\b[\\s\\S]{0,120}\\b(FROM|INTO|SET|TABLE|WHERE|VALUES)\\b"
