@@ -30,7 +30,7 @@
   - 联合唯一索引采用 `(tenant_id, biz_key, deleted)`（平台共享表 `(biz_key, deleted)`）；
   - 内核常规业务 SQL 遵循标准 ANSI SQL 兼容测试期 H2（`MODE=MySQL` / `MODE=PostgreSQL`）与生产 MySQL 8.x / PostgreSQL 15+，禁 `${}` 拼接；若业务确需编写特定数据库方言 SQL，须标注 `// @db-dialect(<vendor>)` 并登记至 [`docs/specs/database-and-flyway-spec.md §6`](./docs/specs/database-and-flyway-spec.md#6-多关系型数据库切换与专属方言登记清单-database-dialect-inventory)；公共开关标志列（映射 DDL `TINYINT`/`SMALLINT` 0/1）在 Entity 侧统一使用 `Integer`，对外 DTO/VO 保持 `Boolean`。
 - **多租户、认证与脱敏**：
-  - 租户隔离表及 4 张关联表携带 `tenant_id BIGINT NOT NULL DEFAULT 0` 并实现 `TenantAware<Long>`（默认租户 `0` / `'000000'`，默认关闭开关 `ateng.solid.tenant.enabled=false`）；免过滤表为 `sys_tenant`/`sys_tenant_package`/`sys_tenant_package_menu`/`sys_menu`/`sys_dict_type`/`sys_dict_data`/`flyway_schema_history`。
+  - 租户隔离表及 4 张关联表携带 `tenant_id BIGINT NOT NULL DEFAULT 0` 并实现 `TenantAware<Long>`（默认租户 `0` / `'000000'`，默认关闭开关 `ateng.solid.tenant.enabled=false`）；免过滤表为 `sys_tenant`/`sys_tenant_package`/`sys_tenant_package_menu`/`sys_menu`/`sys_dict_type`/`sys_dict_data`/`flyway_schema_history`。因单租户默认关闭态不装配租户拦截器，Service/Mapper 保留显式 `tenant_id` 条件属刻意纵深防御（详见 `ADR-0002`），严禁当冗余盲删。
   - 管理端 `/admin/**` 绑定 `loginType="admin"`（请求头 `satoken-admin`）；超管角色收敛为 `super_admin`（严禁放行 `"admin"`）；仅租户 `0` 且 `super_admin` 可受控切换 `X-Tenant-Id`。
   - 口令用 `PasswordUtil`，防爆破 `LoginFailureLockService` 键隔离 `tenantId:loginType:username`；持久化 `@FieldEncrypt`，列表/导出 `@FieldSensitive`/`@ExcelSensitive`，编辑详情保持真明文；关闭底座内置枚举端点（`ateng.boot.web.enum.endpoint-enabled=false`），自建 `/admin/system/enums`。
   - 扩展配置收口于 `@ConfigurationProperties(prefix = "ateng.solid.*")`，禁 `@RefreshScope` 与零散 `@Value`。

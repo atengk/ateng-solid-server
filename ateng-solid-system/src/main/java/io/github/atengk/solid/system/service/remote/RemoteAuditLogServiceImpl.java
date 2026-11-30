@@ -4,12 +4,12 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import io.github.atengk.boot.core.audit.OperateTypeEnum;
 import io.github.atengk.boot.core.concurrent.ConcurrentLruCache;
 import io.github.atengk.boot.core.context.TenantContextHolder;
-import io.github.atengk.boot.core.model.UserAgentInfo;
-import io.github.atengk.boot.core.util.UserAgentUtil;
 import io.github.atengk.boot.mybatisplus.context.DataPermissionContextHolder;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.enums.LogStatusEnum;
 import io.github.atengk.solid.common.event.LoginAuditEvent;
+import io.github.atengk.solid.common.util.ClientAgentFormatUtil;
+import io.github.atengk.solid.common.util.ClientAgentFormatUtil.ClientAgentSnapshot;
 import io.github.atengk.solid.system.api.command.LoginAuditCommand;
 import io.github.atengk.solid.system.api.command.OperateAuditCommand;
 import io.github.atengk.solid.system.api.service.RemoteAuditLogService;
@@ -227,9 +227,7 @@ public class RemoteAuditLogServiceImpl implements RemoteAuditLogService {
     private void persistLoginAudit(LoginAuditCommand cmd) {
         Long effectiveTenantId = cmd.getTenantId() != null ? cmd.getTenantId() : SolidConstants.PLATFORM_TENANT_ID;
         LocalDateTime loginTime = cmd.getOccurredAt() != null ? cmd.getOccurredAt() : LocalDateTime.now();
-        UserAgentInfo uaInfo = UserAgentUtil.parse(cmd.getUserAgent());
-        String browser = formatClientMetric(uaInfo.browser(), uaInfo.browserVersion());
-        String os = formatClientMetric(uaInfo.os(), uaInfo.osVersion());
+        ClientAgentSnapshot agent = ClientAgentFormatUtil.parse(cmd.getUserAgent());
         String clientIp = truncate(cmd.getClientIp(), MAX_SHORT_COL_LEN);
         Integer status = cmd.getStatus() != null ? cmd.getStatus() : LogStatusEnum.FAIL.getCode();
 
@@ -241,8 +239,8 @@ public class RemoteAuditLogServiceImpl implements RemoteAuditLogService {
             loginLog.setLoginType(truncateOrDefault(
                     cmd.getLoginType(), MAX_LOGIN_TYPE_LEN, SolidConstants.ADMIN_LOGIN_TYPE));
             loginLog.setClientIp(clientIp);
-            loginLog.setBrowser(truncate(browser, MAX_SHORT_COL_LEN));
-            loginLog.setOs(truncate(os, MAX_SHORT_COL_LEN));
+            loginLog.setBrowser(agent.browser());
+            loginLog.setOs(agent.os());
             loginLog.setStatus(status);
             loginLog.setMsg(truncate(cmd.getMessage(), MAX_MSG_LEN));
             loginLog.setLoginTime(loginTime);
@@ -267,17 +265,6 @@ public class RemoteAuditLogServiceImpl implements RemoteAuditLogService {
         }
         String normalizedAction = StringUtils.hasText(cmd.getAction()) ? cmd.getAction().trim() : null;
         return normalizedAction == null || LoginAuditEvent.ACTION_LOGIN.equalsIgnoreCase(normalizedAction);
-    }
-
-    private static String formatClientMetric(String name, String version) {
-        if (!StringUtils.hasText(name)) {
-            return UserAgentInfo.UNKNOWN;
-        }
-        String cleanName = name.trim();
-        if (!StringUtils.hasText(version) || UserAgentInfo.UNKNOWN.equalsIgnoreCase(version.trim())) {
-            return cleanName;
-        }
-        return cleanName + " " + version.trim();
     }
 
     private static String truncate(String value, int maxLength) {

@@ -32,7 +32,7 @@
      - > **底座填充边界硬约束**：`DefaultMetaObjectHandler#insertFill` 仅自动填充审计四字段与 `tenantId`，**不会填充 `deleted` 与 `version`**；同时 `AtengSqlInjector` 的 `InsertBatchSomeColumn` 主动排除了 `@TableLogic` 字段。因此所有软删表 **必须** 在 DDL 显式声明 `deleted BIGINT NOT NULL DEFAULT 0`。
    - **`BaseFullEntity`（带 `@Version Integer version`）**：第一阶段 10 张内核主表均不启用乐观锁（避免僵尸列、避免前端无 409 重试协议及 `sys_user` 异步更新登录信息误触发 CAS 冲突）；留待二期或行业二开的高并发状态流转表按需继承。
    - **`BaseIdEntity`**：全部 5 张多对多关联表与 2 张只追加审计日志表继承，仅含 64 位雪花主键 `id`（无软删与多余审计列）。
-   - **多租户隔离边界（`TenantAware<Long>`）**：11 张租户隔离表统一追加 `tenant_id BIGINT NOT NULL DEFAULT 0 COMMENT '租户ID（0为平台默认租户）'`，实体声明 `private Long tenantId;` 并实现 `TenantAware<Long>`；6 张平台共享表 + `flyway_schema_history` 列入 `ateng.boot.mybatis-plus.tenant.ignore-tables`。
+   - **多租户隔离边界（`TenantAware<Long>` 与显式 `tenant_id` 纵深防御）**：11 张租户隔离表统一追加 `tenant_id BIGINT NOT NULL DEFAULT 0 COMMENT '租户ID（0为平台默认租户）'`，实体声明 `private Long tenantId;` 并实现 `TenantAware<Long>`；6 张平台共享表 + `flyway_schema_history` 列入 `ateng.boot.mybatis-plus.tenant.ignore-tables`。因默认单租户关闭态（`ateng.solid.tenant.enabled=false`）下不装配 `AtengTenantLineInnerInterceptor`，Service Wrapper 与 Mapper（含连表 `JOIN`）保留显式 `tenant_id` 条件作为纵深防御基线，多租户开启时 SQL 日志出现双重 `tenant_id` 等值属预期（详见 [`ADR-0002`](../adr/0002-error-code-and-persistence-baseline.md)）。
    - **枚举与字典列类型规范**：
      - 动态业务字典列（如 `sys_user.gender` 对应 `sys_user_gender`）统一使用 `VARCHAR(16) NOT NULL DEFAULT '...'`，与 `sys_dict_data.dict_value` 字符串值 1:1 对齐；
      - 静态整数枚举与布尔开关列统一 `TINYINT NOT NULL DEFAULT ...`（`sys_oper_log.operate_type` 为 `INT NOT NULL DEFAULT 0`，对齐 `OperateTypeEnum.code`）；
@@ -392,7 +392,7 @@
    | :--- | :--- | :--- | :--- |
    | **L1 主从读写分离**<br>（Master + Slave） | 自动拆包 `DynamicRoutingDataSource` / `ItemDataSource` 拿到底层**物理主库**执行迁移；永久跳过 `slave`、`*_slave`、`slave_*` 与只读 `GroupDataSource`（`skip-slave: true`、`skip-read-only-group: true`） | 主库沿用 `spring.flyway.locations`（`classpath:db/migration/system/{vendor}`） | 不会把 DDL 错发至只读从库；避免手动把从库名称加入 `ateng.boot.flyway.datasources.*`（底座亦会二次拦截跳过） |
    | **L2 静态多业务库**<br>（同构 / 异构 MySQL + PG 共存） | **默认白名单隔离**：未在 `ateng.boot.flyway.datasources.*` 声明的外部/只读辅库全部跳过；显式声明的辅库按目标独立迁移 | **每个目标库分别提取自身物理连接 JDBC URL 解析 `{vendor}`**（例如 `master` 命中 `system/mysql`，`biz_pg` 命中 `biz/postgresql`） | 辅库省略 `locations` 时会回退 `classpath:db/migration/<dsKey>`（不含 `{vendor}`），须显式配带 `{vendor}` 路径 |
-   | **L3 SaaS 物理多租户**<br>（每租户一库） | `ateng.boot.flyway.tenant.*` 支持启动期有界并发（`concurrency`、`batch-timeout`、`FAIL_SAFE`）与运行期动态挂载自动建表（`FlywayTenantLifecycleListener`） | 默认 `tenant.locations` 为 `classpath:db/migration/tenant`；跨方言需显式改为 `classpath:db/migration/tenant/{vendor}` | **已知底座缺陷 [`atengk/ateng-boot#1191`](https://github.com/atengk/ateng-boot/issues/1191)**（Checklist `B30`）：`mergeMigrationConfig` 遗漏拷贝 `vendor` 字段——靠 JDBC URL 自动探测（如 MySQL/PG）不受影响，显式配置 `tenant.vendor` 或单租户 `datasources.<tenantDsKey>.vendor` 在修复前会失效 |
+   | **L3 SaaS 物理多租户**<br>（每租户一库） | `ateng.boot.flyway.tenant.*` 支持启动期有界并发（`concurrency`、`batch-timeout`、`FAIL_SAFE`）与运行期动态挂载自动建表（`FlywayTenantLifecycleListener`） | 默认 `tenant.locations` 为 `classpath:db/migration/tenant`；跨方言需显式改为 `classpath:db/migration/tenant/{vendor}` | **底座追踪 [`atengk/ateng-boot#1191`](https://github.com/atengk/ateng-boot/issues/1191)**（Checklist `B30`）：已于上游 `dev` 提交 `8867941c` 修复 `mergeMigrationConfig` 遗漏 `vendor` 字段并刷新本地 `1.2.1-SNAPSHOT`，合并 `main` 前待底座发布 `1.2.1` 正式版锁版 |
 
 3. **多数据源落地 6 条核心避坑清单**：
    1. **辅库 `locations` 须显式声明 `{vendor}`**：非主库未配置 `ateng.boot.flyway.datasources.<dsKey>.locations` 时，底座回退为 `classpath:db/migration/<dsKey>`；多方言隔离场景务必显式配置（如 `classpath:db/migration/biz/{vendor}`）。

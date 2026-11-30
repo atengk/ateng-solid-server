@@ -145,4 +145,45 @@ class SolidOperateLogStorageProviderTest {
                 .build();
         assertThatCode(() -> provider.store(unserializableModel)).doesNotThrowAnyException();
     }
+
+    @Test
+    @DisplayName("存在原始 User-Agent 时应当统一输出带版本号的浏览器与操作系统并回退空 UA 场景")
+    void shouldNormalizeUserAgentWithVersionAndFallbackSafely() {
+        String chromeWinUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                + "(KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
+        OperateLogModel withRawUa = OperateLogModel.builder()
+                .tenantId("0")
+                .userId("1")
+                .module("系统日志")
+                .operateType(OperateTypeEnum.OTHER)
+                .userAgent(chromeWinUa)
+                .browser("Chrome")
+                .os("Windows")
+                .build();
+
+        String overLimitMetric = "CustomClientWithVeryLongIdentifierExceedingSixtyFourCharactersLimit12345";
+        OperateLogModel blankUaFallback = OperateLogModel.builder()
+                .tenantId("0")
+                .userId("1")
+                .module("系统日志")
+                .operateType(OperateTypeEnum.OTHER)
+                .userAgent("   ")
+                .browser(overLimitMetric)
+                .os("Windows 11")
+                .build();
+
+        provider.store(withRawUa);
+        provider.store(blankUaFallback);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(OperateAuditCommand.class);
+        verify(remoteAuditLogService, org.mockito.Mockito.times(2)).recordOperateLog(captor.capture());
+
+        OperateAuditCommand first = captor.getAllValues().get(0);
+        org.assertj.core.api.Assertions.assertThat(first.getBrowser()).isEqualTo("Chrome 158.0.0.0");
+        org.assertj.core.api.Assertions.assertThat(first.getOs()).isEqualTo("Windows 10/11");
+
+        OperateAuditCommand second = captor.getAllValues().get(1);
+        org.assertj.core.api.Assertions.assertThat(second.getBrowser()).hasSize(64);
+        org.assertj.core.api.Assertions.assertThat(second.getOs()).isEqualTo("Windows 11");
+    }
 }

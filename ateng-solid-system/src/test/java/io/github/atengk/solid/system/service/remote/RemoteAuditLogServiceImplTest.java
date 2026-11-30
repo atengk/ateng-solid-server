@@ -580,4 +580,42 @@ class RemoteAuditLogServiceImplTest {
                 .doesNotContain("sys_user")
                 .doesNotContain("org.postgresql.");
     }
+
+    @Test
+    @DisplayName("登录审计应当与操作审计使用同一 User-Agent 解析器输出带版本号的浏览器与操作系统")
+    void shouldFormatLoginAuditClientMetricsConsistentlyWithOperateAudit() {
+        SysLoginLogMapper loginLogMapper = mock(SysLoginLogMapper.class);
+        SysUserMapper userMapper = mock(SysUserMapper.class);
+        RemoteAuditLogServiceImpl service = new RemoteAuditLogServiceImpl(
+                loginLogMapper,
+                mock(SysOperLogMapper.class),
+                userMapper,
+                immediateTxTemplate(),
+                adaptiveWithIdempotent(null, emptyEnvProvider())
+        );
+
+        String chromeWinUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                + "(KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
+        LoginAuditCommand chromeCmd = sampleCommand("evt-ua-unify-1");
+        chromeCmd.setAction(LoginAuditEvent.ACTION_LOGOUT);
+        chromeCmd.setUserAgent(chromeWinUa);
+
+        LoginAuditCommand blankCmd = sampleCommand("evt-ua-unify-2");
+        blankCmd.setAction(LoginAuditEvent.ACTION_LOGOUT);
+        blankCmd.setUserAgent(null);
+
+        service.recordLoginAudit(chromeCmd);
+        service.recordLoginAudit(blankCmd);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(SysLoginLog.class);
+        verify(loginLogMapper, times(2)).insert(captor.capture());
+
+        SysLoginLog parsedLog = captor.getAllValues().get(0);
+        assertThat(parsedLog.getBrowser()).isEqualTo("Chrome 158.0.0.0");
+        assertThat(parsedLog.getOs()).isEqualTo("Windows 10/11");
+
+        SysLoginLog blankLog = captor.getAllValues().get(1);
+        assertThat(blankLog.getBrowser()).isEqualTo("Unknown");
+        assertThat(blankLog.getOs()).isEqualTo("Unknown");
+    }
 }

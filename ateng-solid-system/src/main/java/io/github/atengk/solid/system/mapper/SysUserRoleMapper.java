@@ -11,6 +11,10 @@ import java.util.List;
 
 /**
  * 用户与角色关联表持久层 Mapper。
+ * <p>
+ * 因单租户默认关闭态（{@code ateng.solid.tenant.enabled=false}）下不装配 {@code AtengTenantLineInnerInterceptor}，
+ * 各连表查询均刻意保留显式 {@code tenant_id} 条件作为纵深防御基线（详见 {@code ADR-0002}），严禁当作冗余盲删。
+ * </p>
  *
  * @author Ateng
  * @since 2026-11-25

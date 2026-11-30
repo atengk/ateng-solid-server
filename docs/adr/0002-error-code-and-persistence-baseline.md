@@ -31,3 +31,5 @@
    - 使用 `ateng-boot-flyway`（`bootstrap` 显式引入 `org.flywaydb:flyway-mysql` `runtime` 方言包）管理版本化 DDL 与 `< 100,000` 确定性种子数据，生产环境自动开启 `clean` 与高危 DDL 硬熔断。
 
 > **演进注（2026-11-29，[ADR-0009](./0009-multi-database-and-flyway-vendor-architecture.md)）**：随着多数据库架构演进，确立 MySQL 8.x 与 PostgreSQL 双一等公民支持：① Flyway 路径演进为单路径 `db/migration/system/{vendor}`，`mysql/` 与 `postgresql/` 各自完整持有 `V1.0.0 ~ V1.0.2` 全套脚本，默认内置 MySQL 与 PostgreSQL 双驱动；② 持久层原 6 个 `Boolean` 开关字段统一收敛为 `Integer`（`0`/`1`）以匹配各库小整型列并保持各方言种子整型语义一致；③ `utf8mb4_0900_ai_ci` / `ENGINE=InnoDB` 约束收敛为 `{vendor}/mysql` 方言基线。
+
+> **演进注（2026-11-30，显式 `tenant_id` 纵深防御契约）**：由 `TenantConfigConsistencyValidator` 约束 `ateng.boot.mybatis-plus.tenant.enabled` 始终与 `ateng.solid.tenant.enabled` 保持一致——默认单租户关闭态下 **`AtengTenantLineInnerInterceptor` 不会装配**。因此 Service Wrapper 与 Mapper SQL（含连表 `JOIN`）保留显式 `tenant_id` 条件属于刻意的**纵深防御（Defense-in-Depth）**，用以兜底单租户切回、无拦截器单测及脱离拦截器上下文的查询安全；开启多租户时 SQL 日志中出现双重等值 `tenant_id` 判定属预期行为（索引等值无性能退化），严禁视为冗余盲目删除。

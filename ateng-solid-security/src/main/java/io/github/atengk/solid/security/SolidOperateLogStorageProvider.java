@@ -4,6 +4,8 @@ import io.github.atengk.boot.core.audit.OperateLogModel;
 import io.github.atengk.boot.core.util.JsonUtil;
 import io.github.atengk.boot.web.audit.OperateLogStorageProvider;
 import io.github.atengk.solid.common.constant.SolidConstants;
+import io.github.atengk.solid.common.util.ClientAgentFormatUtil;
+import io.github.atengk.solid.common.util.ClientAgentFormatUtil.ClientAgentSnapshot;
 import io.github.atengk.solid.system.api.command.OperateAuditCommand;
 import io.github.atengk.solid.system.api.service.RemoteAuditLogService;
 import lombok.RequiredArgsConstructor;
@@ -36,6 +38,12 @@ public class SolidOperateLogStorageProvider implements OperateLogStorageProvider
             String extraJson = logModel.getExtra() != null && !logModel.getExtra().isEmpty()
                     ? JsonUtil.toJsonString(logModel.getExtra())
                     : null;
+            // 优先从已采集的原始 User-Agent 补全版本号，统一操作审计与登录审计展示粒度
+            ClientAgentSnapshot agent = ClientAgentFormatUtil.resolveOrFallback(
+                    logModel.getUserAgent(),
+                    logModel.getBrowser(),
+                    logModel.getOs()
+            );
 
             OperateAuditCommand cmd = OperateAuditCommand.builder()
                     .eventId(UUID.randomUUID().toString())
@@ -50,8 +58,8 @@ public class SolidOperateLogStorageProvider implements OperateLogStorageProvider
                     .requestUrl(logModel.getRequestUrl())
                     .clientIp(logModel.getClientIp())
                     .operateLocation(logModel.getOperateLocation())
-                    .browser(logModel.getBrowser())
-                    .os(logModel.getOs())
+                    .browser(agent.browser())
+                    .os(agent.os())
                     .requestParams(logModel.getRequestParams())
                     .responseResult(logModel.getResponseResult())
                     .status(logModel.getStatus())

@@ -54,6 +54,7 @@ public class SysLogQueryService {
         );
         String traceId = SystemContextSupport.trimToNull(safeQuery.getTraceId());
 
+        // 单租户默认关闭态下不装配 TenantLineInnerInterceptor，保留显式 tenant_id 作为纵深防御基线（ADR-0002）
         LambdaQueryWrapper<SysOperLog> wrapper = Wrappers.<SysOperLog>lambdaQuery()
                 .eq(SysOperLog::getTenantId, tenantId)
                 .eq(safeQuery.getOperateType() != null, SysOperLog::getOperateType, safeQuery.getOperateType())
@@ -86,6 +87,7 @@ public class SysLogQueryService {
         if (id == null || id <= 0L) {
             throw new BusinessException(SystemResultCode.RECORD_NOT_FOUND, "操作日志不存在");
         }
+        // 单租户默认关闭态下不装配 TenantLineInnerInterceptor，保留显式 tenant_id 作为纵深防御基线（ADR-0002）
         SysOperLog entity = TenantContextHolder.runWithTenant(tenantId, () -> sysOperLogMapper.selectOne(
                 Wrappers.<SysOperLog>lambdaQuery()
                         .eq(SysOperLog::getTenantId, tenantId)
@@ -113,6 +115,7 @@ public class SysLogQueryService {
         );
         String traceId = SystemContextSupport.trimToNull(safeQuery.getTraceId());
 
+        // 单租户默认关闭态下不装配 TenantLineInnerInterceptor，保留显式 tenant_id 作为纵深防御基线（ADR-0002）
         LambdaQueryWrapper<SysLoginLog> wrapper = Wrappers.<SysLoginLog>lambdaQuery()
                 .eq(SysLoginLog::getTenantId, tenantId)
                 .eq(safeQuery.getStatus() != null, SysLoginLog::getStatus, safeQuery.getStatus())

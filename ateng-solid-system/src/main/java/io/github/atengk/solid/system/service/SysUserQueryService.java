@@ -209,6 +209,7 @@ public class SysUserQueryService {
         if (rootDeptId == null) {
             return Collections.emptyList();
         }
+        // 单租户默认关闭态下不装配 TenantLineInnerInterceptor，保留显式 tenant_id 作为纵深防御基线（ADR-0002）
         List<SysDept> allDepts = DataPermissionContextHolder.runWithoutPermission(() ->
                 TenantContextHolder.runWithTenant(tenantId, () -> sysDeptMapper.selectList(
                         Wrappers.<SysDept>lambdaQuery()
@@ -271,6 +272,7 @@ public class SysUserQueryService {
         if (deptIds.isEmpty()) {
             return Collections.emptyMap();
         }
+        // 单租户默认关闭态下不装配 TenantLineInnerInterceptor，保留显式 tenant_id 作为纵深防御基线（ADR-0002）
         List<SysDept> depts = DataPermissionContextHolder.runWithoutPermission(() ->
                 TenantContextHolder.runWithTenant(tenantId, () -> sysDeptMapper.selectList(
                         Wrappers.<SysDept>lambdaQuery()
@@ -293,6 +295,7 @@ public class SysUserQueryService {
         if (deptId == null || deptId <= 0) {
             return null;
         }
+        // 单租户默认关闭态下不装配 TenantLineInnerInterceptor，保留显式 tenant_id 作为纵深防御基线（ADR-0002）
         SysDept dept = DataPermissionContextHolder.runWithoutPermission(() ->
                 TenantContextHolder.runWithTenant(tenantId, () -> sysDeptMapper.selectOne(
                         Wrappers.<SysDept>lambdaQuery()
