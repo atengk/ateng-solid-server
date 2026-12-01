@@ -267,10 +267,10 @@ ateng:
           - prometheus
   solid:
     tenant:
-      enabled: false
+      enabled: ${SOLID_TENANT_ENABLED:false}
       status-cache-ttl: 60s
     auth:
-      captcha-enabled: true
+      captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}
     cloud:
       dubbo:
         consumer-enabled: true

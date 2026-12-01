@@ -11,6 +11,7 @@ import org.springframework.cloud.gateway.route.RouteDefinition;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.FileSystemResource;
+import org.springframework.mock.env.MockEnvironment;
 
 import java.io.IOException;
 import java.net.URI;
@@ -178,6 +179,62 @@ class CloudConfigTemplatesContractTest {
             assertThat(appName).isEqualTo(shell);
             assertThat(Files.isRegularFile(nacosDir.resolve(appName + ".yaml"))).isTrue();
         }
+    }
+
+    @Test
+    @DisplayName("Slice 3.1b: Cloud 业务与认证基础 application.yml 应当暴露多租户与验证码环境变量占位符")
+    void shouldExposeTenantAndCaptchaEnvPlaceholdersInCloudBaseConfigs() throws IOException {
+        Path serverRoot = locateServerRoot();
+        PropertySource<?> authBase = loadYaml(
+                serverRoot.resolve("ateng-solid-cloud/ateng-solid-cloud-auth/src/main/resources/application.yml"),
+                "cloud-auth-base"
+        );
+        assertThat(authBase.getProperty("ateng.solid.tenant.enabled")).isEqualTo("${SOLID_TENANT_ENABLED:false}");
+        assertThat(authBase.getProperty("ateng.solid.auth.captcha-enabled"))
+                .isEqualTo("${SOLID_AUTH_CAPTCHA_ENABLED:true}");
+        assertThat(resolveBooleanPlaceholder(authBase, "ateng.solid.tenant.enabled", "SOLID_TENANT_ENABLED", null))
+                .isFalse();
+        assertThat(resolveBooleanPlaceholder(authBase, "ateng.solid.tenant.enabled", "SOLID_TENANT_ENABLED", "true"))
+                .isTrue();
+        assertThat(resolveBooleanPlaceholder(
+                authBase, "ateng.solid.auth.captcha-enabled", "SOLID_AUTH_CAPTCHA_ENABLED", null))
+                .isTrue();
+        assertThat(resolveBooleanPlaceholder(
+                authBase, "ateng.solid.auth.captcha-enabled", "SOLID_AUTH_CAPTCHA_ENABLED", "false"))
+                .isFalse();
+
+        PropertySource<?> systemBase = loadYaml(
+                serverRoot.resolve("ateng-solid-cloud/ateng-solid-cloud-system/src/main/resources/application.yml"),
+                "cloud-system-base"
+        );
+        assertThat(systemBase.getProperty("ateng.boot.mybatis-plus.tenant.enabled"))
+                .isEqualTo("${SOLID_TENANT_ENABLED:false}");
+        assertThat(systemBase.getProperty("ateng.solid.tenant.enabled"))
+                .isEqualTo("${SOLID_TENANT_ENABLED:false}");
+        assertThat(resolveBooleanPlaceholder(
+                systemBase, "ateng.boot.mybatis-plus.tenant.enabled", "SOLID_TENANT_ENABLED", null))
+                .isFalse();
+        assertThat(resolveBooleanPlaceholder(
+                systemBase, "ateng.boot.mybatis-plus.tenant.enabled", "SOLID_TENANT_ENABLED", "true"))
+                .isTrue();
+        assertThat(resolveBooleanPlaceholder(systemBase, "ateng.solid.tenant.enabled", "SOLID_TENANT_ENABLED", null))
+                .isFalse();
+        assertThat(resolveBooleanPlaceholder(systemBase, "ateng.solid.tenant.enabled", "SOLID_TENANT_ENABLED", "true"))
+                .isTrue();
+    }
+
+    private static boolean resolveBooleanPlaceholder(
+            PropertySource<?> baseSource,
+            String propertyKey,
+            String envKey,
+            String envOverride
+    ) {
+        MockEnvironment mockEnv = new MockEnvironment();
+        if (envOverride != null) {
+            mockEnv.setProperty(envKey, envOverride);
+        }
+        mockEnv.getPropertySources().addLast(baseSource);
+        return Boolean.TRUE.equals(mockEnv.getProperty(propertyKey, Boolean.class));
     }
 
     @Test

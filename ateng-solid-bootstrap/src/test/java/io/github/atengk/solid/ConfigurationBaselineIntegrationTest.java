@@ -284,8 +284,22 @@ class ConfigurationBaselineIntegrationTest {
                 .isEqualTo("prometheus");
         assertThat(base.getProperty("ateng.solid.auth.captcha-enabled"))
                 .isEqualTo("${SOLID_AUTH_CAPTCHA_ENABLED:true}");
-        assertThat(resolveCaptchaEnabled(base, null)).isTrue();
-        assertThat(resolveCaptchaEnabled(base, "false")).isFalse();
+        assertThat(resolveBooleanPlaceholder(base, "ateng.solid.auth.captcha-enabled", "SOLID_AUTH_CAPTCHA_ENABLED", null))
+                .isTrue();
+        assertThat(resolveBooleanPlaceholder(base, "ateng.solid.auth.captcha-enabled", "SOLID_AUTH_CAPTCHA_ENABLED", "false"))
+                .isFalse();
+        assertThat(base.getProperty("ateng.boot.mybatis-plus.tenant.enabled"))
+                .isEqualTo("${SOLID_TENANT_ENABLED:false}");
+        assertThat(base.getProperty("ateng.solid.tenant.enabled"))
+                .isEqualTo("${SOLID_TENANT_ENABLED:false}");
+        assertThat(resolveBooleanPlaceholder(base, "ateng.boot.mybatis-plus.tenant.enabled", "SOLID_TENANT_ENABLED", null))
+                .isFalse();
+        assertThat(resolveBooleanPlaceholder(base, "ateng.boot.mybatis-plus.tenant.enabled", "SOLID_TENANT_ENABLED", "true"))
+                .isTrue();
+        assertThat(resolveBooleanPlaceholder(base, "ateng.solid.tenant.enabled", "SOLID_TENANT_ENABLED", null))
+                .isFalse();
+        assertThat(resolveBooleanPlaceholder(base, "ateng.solid.tenant.enabled", "SOLID_TENANT_ENABLED", "true"))
+                .isTrue();
 
         List<PropertySource<?>> testSources = loader.load("test", new ClassPathResource("application-test.yml"));
         assertThat(testSources).hasSize(1);
@@ -370,12 +384,17 @@ class ConfigurationBaselineIntegrationTest {
         assertThat(enumDictionaryRegistry.getAllOptions()).hasSizeGreaterThanOrEqualTo(6);
     }
 
-    private boolean resolveCaptchaEnabled(PropertySource<?> baseSource, String envOverride) {
+    private boolean resolveBooleanPlaceholder(
+            PropertySource<?> baseSource,
+            String propertyKey,
+            String envKey,
+            String envOverride
+    ) {
         MockEnvironment mockEnv = new MockEnvironment();
         if (envOverride != null) {
-            mockEnv.setProperty("SOLID_AUTH_CAPTCHA_ENABLED", envOverride);
+            mockEnv.setProperty(envKey, envOverride);
         }
         mockEnv.getPropertySources().addLast(baseSource);
-        return Boolean.TRUE.equals(mockEnv.getProperty("ateng.solid.auth.captcha-enabled", Boolean.class));
+        return Boolean.TRUE.equals(mockEnv.getProperty(propertyKey, Boolean.class));
     }
 }

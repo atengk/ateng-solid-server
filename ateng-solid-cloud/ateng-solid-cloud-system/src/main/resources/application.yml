@@ -299,7 +299,7 @@ ateng:
         enabled: true
         failure-strategy: DENY_ALL
       tenant:
-        enabled: false
+        enabled: ${SOLID_TENANT_ENABLED:false}
         column: tenant_id
         ignore-tables:
           - sys_tenant
@@ -338,7 +338,7 @@ ateng:
           - prometheus
   solid:
     tenant:
-      enabled: false
+      enabled: ${SOLID_TENANT_ENABLED:false}
       status-cache-ttl: 60s
     init:
       enabled: true

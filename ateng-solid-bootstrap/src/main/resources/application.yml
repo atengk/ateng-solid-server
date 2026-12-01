@@ -241,7 +241,7 @@ ateng:
         failure-strategy: DENY_ALL
       tenant:
         # 多租户默认关闭（首期极简单租户开箱运行）；开启时同步置 ateng.solid.tenant.enabled=true
-        enabled: false
+        enabled: ${SOLID_TENANT_ENABLED:false}
         column: tenant_id
         ignore-tables:
           - sys_tenant
@@ -281,7 +281,7 @@ ateng:
           - prometheus
   solid:
     tenant:
-      enabled: false
+      enabled: ${SOLID_TENANT_ENABLED:false}
       status-cache-ttl: 60s
     auth:
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}
