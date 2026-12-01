@@ -55,10 +55,12 @@ public class OnlineSessionService {
             return PageResult.empty(current, size);
         }
 
+        String currentToken = LoginHelper.getTokenValue(SolidConstants.ADMIN_LOGIN_TYPE);
         OnlineUserQuery baseQuery = OnlineUserQuery.builder()
                 .tenantId(effectiveTenantId)
                 .userAccount(query != null ? trimToNull(query.getUsername()) : null)
                 .loginIp(query != null ? trimToNull(query.getClientIp()) : null)
+                .prioritizeTokenValue(currentToken)
                 .build();
 
         PageResult<OnlineUser> rawPage = LoginHelper.searchOnlineUserPage(
@@ -80,7 +82,6 @@ public class OnlineSessionService {
             );
         }
 
-        String currentToken = LoginHelper.getTokenValue(SolidConstants.ADMIN_LOGIN_TYPE);
         List<OnlineSessionVO> records = rawPage.getRecords().stream()
                 .map(onlineUser -> toOnlineSessionVO(onlineUser, effectiveTenantId, currentToken))
                 .toList();

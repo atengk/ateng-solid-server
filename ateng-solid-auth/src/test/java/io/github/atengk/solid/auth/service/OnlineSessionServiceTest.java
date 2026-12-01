@@ -12,6 +12,7 @@ import io.github.atengk.solid.common.constant.SolidConstants;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
@@ -78,6 +79,17 @@ class OnlineSessionServiceTest {
                 helper.when(() -> LoginHelper.getTokenValue(SolidConstants.ADMIN_LOGIN_TYPE)).thenReturn("tok-1");
 
                 PageResult<OnlineSessionVO> page = service.page(new OnlineSessionQuery());
+
+                ArgumentCaptor<OnlineUserQuery> queryCaptor = ArgumentCaptor.forClass(OnlineUserQuery.class);
+                helper.verify(() -> LoginHelper.searchOnlineUserPage(
+                        eq(SolidConstants.ADMIN_LOGIN_TYPE),
+                        queryCaptor.capture(),
+                        eq(1),
+                        eq(10)
+                ));
+                OnlineUserQuery capturedQuery = queryCaptor.getValue();
+                assertThat(capturedQuery.getTenantId()).isEqualTo("0");
+                assertThat(capturedQuery.getPrioritizeTokenValue()).isEqualTo("tok-1");
 
                 assertThat(page.getRecords()).hasSize(1);
                 assertThat(page.getRecords().getFirst().getLoginTime())
