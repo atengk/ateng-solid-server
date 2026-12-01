@@ -32,6 +32,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.util.unit.DataSize;
 
@@ -281,6 +282,10 @@ class ConfigurationBaselineIntegrationTest {
         assertThat(base.getProperty("ateng.boot.observability.security.whitelisted-endpoints[1]")).isEqualTo("info");
         assertThat(base.getProperty("ateng.boot.observability.security.whitelisted-endpoints[2]"))
                 .isEqualTo("prometheus");
+        assertThat(base.getProperty("ateng.solid.auth.captcha-enabled"))
+                .isEqualTo("${SOLID_AUTH_CAPTCHA_ENABLED:true}");
+        assertThat(resolveCaptchaEnabled(base, null)).isTrue();
+        assertThat(resolveCaptchaEnabled(base, "false")).isFalse();
 
         List<PropertySource<?>> testSources = loader.load("test", new ClassPathResource("application-test.yml"));
         assertThat(testSources).hasSize(1);
@@ -363,5 +368,14 @@ class ConfigurationBaselineIntegrationTest {
     void shouldWireCoreInfrastructureBeans() {
         assertThat(domainEventPublisher).isInstanceOf(SpringDomainEventPublisher.class);
         assertThat(enumDictionaryRegistry.getAllOptions()).hasSizeGreaterThanOrEqualTo(6);
+    }
+
+    private boolean resolveCaptchaEnabled(PropertySource<?> baseSource, String envOverride) {
+        MockEnvironment mockEnv = new MockEnvironment();
+        if (envOverride != null) {
+            mockEnv.setProperty("SOLID_AUTH_CAPTCHA_ENABLED", envOverride);
+        }
+        mockEnv.getPropertySources().addLast(baseSource);
+        return Boolean.TRUE.equals(mockEnv.getProperty("ateng.solid.auth.captcha-enabled", Boolean.class));
     }
 }

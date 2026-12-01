@@ -284,7 +284,7 @@ ateng:
       enabled: false
       status-cache-ttl: 60s
     auth:
-      captcha-enabled: true
+      captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}
     init:
       enabled: true
       super-admin-username: superadmin
