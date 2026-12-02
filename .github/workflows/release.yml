@@ -184,7 +184,7 @@ jobs:
           LC_ALL=C sha256sum "${jar_files[@]}" > checksums.txt
 
       - name: 归档制品附件
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-dist
           path: dist/*
@@ -353,7 +353,7 @@ jobs:
           PYEOF
 
       - name: 上传镜像元数据制品
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: docker-meta-${{ matrix.image_name }}
           path: ${{ runner.temp }}/docker-meta/${{ matrix.image_name }}.json
