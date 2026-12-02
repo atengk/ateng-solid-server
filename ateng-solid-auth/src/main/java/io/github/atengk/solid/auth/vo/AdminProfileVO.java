@@ -69,6 +69,12 @@ public class AdminProfileVO implements Serializable {
     private List<String> permissions = Collections.emptyList();
 
     /**
+     * 当前账号在运行态与归属租户套餐边界下已启用的可插拔扩展标识集合
+     */
+    @Builder.Default
+    private List<String> enabledExtensions = Collections.emptyList();
+
+    /**
      * 当前服务端是否开启多租户模式
      */
     private boolean tenantEnabled;

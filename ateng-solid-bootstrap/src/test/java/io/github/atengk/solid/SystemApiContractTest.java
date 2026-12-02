@@ -18,6 +18,7 @@ import io.github.atengk.solid.system.api.command.UploadAvatarCommand;
 import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
 import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
 import io.github.atengk.solid.system.api.dto.AvatarUploadDTO;
+import io.github.atengk.solid.system.api.dto.ExtensionDescriptorDTO;
 import io.github.atengk.solid.system.api.dto.PersonalProfileDTO;
 import io.github.atengk.solid.system.api.dto.RouteMenuDTO;
 import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
@@ -26,6 +27,7 @@ import io.github.atengk.solid.system.api.enums.DataScopeType;
 import io.github.atengk.solid.system.api.enums.MenuTypeEnum;
 import io.github.atengk.solid.system.api.enums.VisibleStatusEnum;
 import io.github.atengk.solid.system.api.service.RemoteAuditLogService;
+import io.github.atengk.solid.system.api.service.RemoteExtensionService;
 import io.github.atengk.solid.system.api.service.RemotePermissionService;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
@@ -49,7 +51,9 @@ import java.lang.reflect.WildcardType;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -100,6 +104,14 @@ class SystemApiContractTest {
                 "recordOperateLog"
         );
 
+        assertThat(declaredMethodNames(RemoteExtensionService.class)).containsExactlyInAnyOrder(
+                "listSystemExtensions",
+                "resolveTenantGrantedExtensions"
+        );
+        assertThat(RemoteExtensionService.class.getDeclaredMethod(
+                "resolveTenantGrantedExtensions", Long.class, List.class
+        ).getParameterTypes()[0]).isEqualTo(Long.class);
+
         for (Method method : RemoteUserService.class.getDeclaredMethods()) {
             if (!method.isSynthetic()) {
                 assertThat(method.getParameterCount()).isGreaterThanOrEqualTo(1);
@@ -117,7 +129,8 @@ class SystemApiContractTest {
                 RemoteUserService.class,
                 RemoteTenantService.class,
                 RemotePermissionService.class,
-                RemoteAuditLogService.class
+                RemoteAuditLogService.class,
+                RemoteExtensionService.class
         )) {
             for (Method method : serviceInterface.getDeclaredMethods()) {
                 if (method.isSynthetic()) {
@@ -132,7 +145,7 @@ class SystemApiContractTest {
     }
 
     @Test
-    @DisplayName("system-api 全部 10 个 DTO 与 Command 应当具备 serialVersionUID 并通过真实二进制序列化往返")
+    @DisplayName("system-api 全部 11 个 DTO 与 Command 应当具备 serialVersionUID 并通过真实二进制序列化往返")
     void shouldRoundTripSerializeEverySystemApiDtoAndCommand() throws Exception {
         JavaClasses apiClasses = new ClassFileImporter()
                 .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
@@ -153,6 +166,7 @@ class SystemApiContractTest {
                 AdminAuthUserDTO.class.getName(),
                 AdminProfileDTO.class.getName(),
                 AvatarUploadDTO.class.getName(),
+                ExtensionDescriptorDTO.class.getName(),
                 PersonalProfileDTO.class.getName(),
                 RouteMenuDTO.class.getName(),
                 TenantAuthDTO.class.getName(),
@@ -206,6 +220,18 @@ class SystemApiContractTest {
                 .objectPath("avatar/0/1001/abc.png")
                 .build();
         assertThat(roundTrip(avatarUpload)).isEqualTo(avatarUpload);
+
+        Map<String, Object> beforeLoginMeta = new LinkedHashMap<>();
+        beforeLoginMeta.put("providers", List.of("wechat", "github"));
+        beforeLoginMeta.put("smsEnabled", true);
+        ExtensionDescriptorDTO extensionDescriptor = ExtensionDescriptorDTO.builder()
+                .extensionId("auth-demo")
+                .exposeBeforeLogin(true)
+                .beforeLoginMetadata(beforeLoginMeta)
+                .monolithOnlyForFrontend(false)
+                .tenantPackageGated(true)
+                .build();
+        assertThat(roundTrip(extensionDescriptor)).isEqualTo(extensionDescriptor);
 
         PersonalProfileDTO personalProfile = PersonalProfileDTO.builder()
                 .userId(1001L)

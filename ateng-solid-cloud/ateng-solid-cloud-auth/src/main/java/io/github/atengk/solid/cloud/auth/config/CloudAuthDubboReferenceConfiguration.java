@@ -1,6 +1,7 @@
 package io.github.atengk.solid.cloud.auth.config;
 
 import io.github.atengk.solid.system.api.service.RemoteAuditLogService;
+import io.github.atengk.solid.system.api.service.RemoteExtensionService;
 import io.github.atengk.solid.system.api.service.RemotePermissionService;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
@@ -12,7 +13,7 @@ import org.springframework.context.annotation.Configuration;
 
 /**
  * 微服务认证壳 Dubbo 3 消费端非入侵式装配配置：
- * 以无状态 {@code @Bean + @DubboReference} 工厂方法将 4 个系统域远端契约注册为标准 Spring Bean，
+ * 以无状态 {@code @Bean + @DubboReference} 工厂方法将 5 个系统域远端契约注册为标准 Spring Bean，
  * 遵守零字段注入红线，并可通过 {@code ateng.solid.cloud.dubbo.consumer-enabled=false} 关闭以支持离线切片测试。
  *
  * @author Ateng
@@ -68,6 +69,17 @@ public class CloudAuthDubboReferenceConfiguration {
     @Bean
     @DubboReference(check = false, timeout = 3000, retries = 0)
     public ReferenceBean<RemoteAuditLogService> remoteAuditLogServiceReferenceBean() {
+        return new ReferenceBean<>();
+    }
+
+    /**
+     * 注册系统扩展能力探测远程服务消费端 Bean（显式声明 3 秒短超时与零重试，配合 Fail-Open 降级保护登录链路）。
+     *
+     * @return {@link RemoteExtensionService} Dubbo 引用 Bean
+     */
+    @Bean
+    @DubboReference(check = false, timeout = 3000, retries = 0)
+    public ReferenceBean<RemoteExtensionService> remoteExtensionServiceReferenceBean() {
         return new ReferenceBean<>();
     }
 }

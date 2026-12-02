@@ -1,6 +1,7 @@
 package io.github.atengk.solid.cloud.system;
 
 import io.github.atengk.solid.cloud.system.facade.RemoteAuditLogDubboFacade;
+import io.github.atengk.solid.cloud.system.facade.RemoteExtensionDubboFacade;
 import io.github.atengk.solid.cloud.system.facade.RemotePermissionDubboFacade;
 import io.github.atengk.solid.cloud.system.facade.RemoteTenantDubboFacade;
 import io.github.atengk.solid.cloud.system.facade.RemoteUserDubboFacade;
@@ -11,10 +12,12 @@ import io.github.atengk.solid.system.api.command.UploadAvatarCommand;
 import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
 import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
 import io.github.atengk.solid.system.api.dto.AvatarUploadDTO;
+import io.github.atengk.solid.system.api.dto.ExtensionDescriptorDTO;
 import io.github.atengk.solid.system.api.dto.PersonalProfileDTO;
 import io.github.atengk.solid.system.api.dto.RouteMenuDTO;
 import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
 import io.github.atengk.solid.system.api.service.RemoteAuditLogService;
+import io.github.atengk.solid.system.api.service.RemoteExtensionService;
 import io.github.atengk.solid.system.api.service.RemotePermissionService;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
@@ -32,7 +35,7 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * 4 个薄 {@link DubboService} 门面 1:1 参数与返回值透传单元测试（覆盖全部 17 个远程契约方法）。
+ * 全部薄 {@link DubboService} 门面 1:1 参数与返回值透传单元测试（覆盖全部远程契约方法）。
  *
  * @author Ateng
  * @since 2026-11-29
@@ -152,6 +155,28 @@ class RemoteDubboFacadesUnitTest {
         OperateAuditCommand operCmd = OperateAuditCommand.builder().eventId("evt-o-1").module("系统参数").build();
         facade.recordOperateLog(operCmd);
         verify(delegate).recordOperateLog(operCmd);
+
+        verifyNoMoreInteractions(delegate);
+    }
+
+    @Test
+    @DisplayName("RemoteExtensionDubboFacade 应当标注 @DubboService 并 1:1 透传全部 2 个方法")
+    void shouldDelegateAll2MethodsOnRemoteExtensionDubboFacade() {
+        assertThat(RemoteExtensionDubboFacade.class.isAnnotationPresent(DubboService.class)).isTrue();
+        RemoteExtensionService delegate = mock(RemoteExtensionService.class);
+        RemoteExtensionDubboFacade facade = new RemoteExtensionDubboFacade(delegate);
+
+        List<ExtensionDescriptorDTO> descriptors = List.of(
+                ExtensionDescriptorDTO.builder().extensionId("file").build()
+        );
+        when(delegate.listSystemExtensions()).thenReturn(descriptors);
+        assertThat(facade.listSystemExtensions()).isSameAs(descriptors);
+        verify(delegate).listSystemExtensions();
+
+        List<String> granted = List.of("notice");
+        when(delegate.resolveTenantGrantedExtensions(2001L, List.of("notice"))).thenReturn(granted);
+        assertThat(facade.resolveTenantGrantedExtensions(2001L, List.of("notice"))).isSameAs(granted);
+        verify(delegate).resolveTenantGrantedExtensions(2001L, List.of("notice"));
 
         verifyNoMoreInteractions(delegate);
     }

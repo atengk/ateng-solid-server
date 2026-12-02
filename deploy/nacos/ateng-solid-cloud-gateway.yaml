@@ -106,6 +106,7 @@ ateng:
           admin:
             - /admin/**
         exclude-paths:
+          - /admin/auth/login-config
           - /admin/auth/captcha
           - /admin/auth/login
           - /storage/local/download

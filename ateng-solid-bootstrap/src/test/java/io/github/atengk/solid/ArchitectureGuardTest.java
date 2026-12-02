@@ -20,6 +20,10 @@ import io.github.atengk.solid.cloud.ArchGuardCloudShellStub;
 import io.github.atengk.solid.common.ArchGuardForbiddenCommonToBootstrapSample;
 import io.github.atengk.solid.common.ArchGuardForbiddenCommonToCloudSample;
 import io.github.atengk.solid.common.ArchGuardValidCommonSample;
+import io.github.atengk.solid.ext.sample.ArchGuardExtForbiddenToBootstrapSample;
+import io.github.atengk.solid.ext.sample.ArchGuardExtForbiddenToCloudSample;
+import io.github.atengk.solid.ext.sample.ArchGuardExtForbiddenUnannotatedController;
+import io.github.atengk.solid.ext.sample.ArchGuardValidExtSample;
 import io.github.atengk.solid.security.ArchGuardSecurityViolationSamples;
 import io.github.atengk.solid.security.ArchGuardValidSecuritySample;
 import io.github.atengk.solid.security.TenantAvailabilityInterceptor;
@@ -184,7 +188,8 @@ class ArchitectureGuardTest {
                     "io.github.atengk.solid.system.api..",
                     "io.github.atengk.solid.security..",
                     "io.github.atengk.solid.system..",
-                    "io.github.atengk.solid.auth.."
+                    "io.github.atengk.solid.auth..",
+                    "io.github.atengk.solid.ext.."
             )
             .should().dependOnClassesThat(
                     resideInAnyPackage(
@@ -493,6 +498,26 @@ class ArchitectureGuardTest {
                 .importClasses(ArchGuardSecurityViolationSamples.ToRedis.class,
                         org.springframework.data.redis.core.StringRedisTemplate.class);
         assertThatThrownBy(() -> SECURITY_MODULE_ISOLATION_RULE.check(forbiddenSecurityToRedisSample))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses validExtSample = new ClassFileImporter()
+                .importClasses(ArchGuardValidExtSample.class, io.github.atengk.solid.common.constant.SolidConstants.class);
+        SHARED_CORE_ISOLATION_RULE.check(validExtSample);
+        CONTROLLER_HTTP_MAPPINGS_AUTH_RULE.check(validExtSample);
+
+        JavaClasses extUnannotatedSample = new ClassFileImporter()
+                .importClasses(ArchGuardExtForbiddenUnannotatedController.class);
+        assertThatThrownBy(() -> CONTROLLER_HTTP_MAPPINGS_AUTH_RULE.check(extUnannotatedSample))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses forbiddenExtToCloudSample = new ClassFileImporter()
+                .importClasses(ArchGuardExtForbiddenToCloudSample.class, ArchGuardCloudShellStub.class);
+        assertThatThrownBy(() -> SHARED_CORE_ISOLATION_RULE.check(forbiddenExtToCloudSample))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses forbiddenExtToBootstrapSample = new ClassFileImporter()
+                .importClasses(ArchGuardExtForbiddenToBootstrapSample.class, SolidApplication.class);
+        assertThatThrownBy(() -> SHARED_CORE_ISOLATION_RULE.check(forbiddenExtToBootstrapSample))
                 .isInstanceOf(AssertionError.class);
     }
 

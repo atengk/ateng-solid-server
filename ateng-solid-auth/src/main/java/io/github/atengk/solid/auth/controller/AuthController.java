@@ -12,6 +12,7 @@ import io.github.atengk.solid.auth.service.AuthService;
 import io.github.atengk.solid.auth.vo.AdminLoginVO;
 import io.github.atengk.solid.auth.vo.AdminProfileVO;
 import io.github.atengk.solid.auth.vo.CaptchaVO;
+import io.github.atengk.solid.auth.vo.LoginConfigVO;
 import io.github.atengk.solid.auth.vo.RouteMenuVO;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import jakarta.servlet.http.HttpServletRequest;
@@ -38,6 +39,18 @@ import java.util.List;
 public class AuthController {
 
     private final AuthService authService;
+
+    /**
+     * 拉取管理端登录前置最小能力配置与登录前公开扩展元数据（匿名开放）。
+     *
+     * @return 登录前置配置视图对象
+     */
+    @Anonymous
+    @RateLimiter(limitType = LimitType.IP, key = "'auth:login-config'", count = 60, time = 60)
+    @GetMapping("/login-config")
+    public Result<LoginConfigVO> loginConfig() {
+        return Result.success(authService.getLoginConfig());
+    }
 
     /**
      * 拉取登录前置图形验证码与多租户开启状态（匿名开放）。

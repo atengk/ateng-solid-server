@@ -1,5 +1,6 @@
 package io.github.atengk.solid.cloud.system;
 
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -18,6 +19,11 @@ import org.springframework.stereotype.Controller;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.fields;
@@ -29,7 +35,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * {@code ateng-solid-cloud-system} 微服务系统启动壳专属架构隔离守卫测试，
  * 校验零认证/响应式/网关依赖、零业务控制器或 Mapper、零字段注入与 {@code @Value}/{@code @RefreshScope}，
- * 并锁定 {@link DubboService} 仅限 {@code facade} 包中薄委托门面使用。
+ * 并锁定 {@link DubboService} 仅限 {@code facade} 包中薄委托门面使用且与 {@code system-api} 远程接口 1:1 全覆盖。
  *
  * @author Ateng
  * @since 2026-11-29
@@ -38,7 +44,7 @@ class CloudSystemArchitectureGuardTest {
 
     private static final String SHELL_PACKAGE = "io.github.atengk.solid.cloud.system..";
     private static final String FACADE_PACKAGE = "io.github.atengk.solid.cloud.system.facade..";
-    private static final long EXPECTED_DUBBO_FACADE_COUNT = 4L;
+    private static final String REMOTE_API_SERVICE_PACKAGE = "io.github.atengk.solid.system.api.service";
     private static final String REFRESH_SCOPE_ANNOTATION =
             "org.springframework.cloud.context.config.annotation.RefreshScope";
 
@@ -130,12 +136,39 @@ class CloudSystemArchitectureGuardTest {
     }
 
     @Test
-    @DisplayName("4. @DubboService 仅允许标注于 facade 包下以 DubboFacade 结尾的薄门面且禁事务/Mapper")
+    @DisplayName("4. @DubboService 仅允许标注于 facade 包下以 DubboFacade 结尾的薄门面且 1:1 覆盖 system-api 全部远程契约")
     void dubboServiceMustStayThinAndInsideFacadePackage() {
-        long dubboFacadeCount = shellClasses.stream()
+        JavaClasses apiServiceClasses = new ClassFileImporter()
+                .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+                .importPackages(REMOTE_API_SERVICE_PACKAGE);
+        Set<String> expectedContracts = apiServiceClasses.stream()
+                .filter(JavaClass::isInterface)
+                .filter(jc -> REMOTE_API_SERVICE_PACKAGE.equals(jc.getPackageName()))
+                .filter(jc -> jc.getSimpleName().startsWith("Remote") && jc.getSimpleName().endsWith("Service"))
+                .map(JavaClass::getName)
+                .collect(Collectors.toSet());
+        assertThat(expectedContracts).isNotEmpty();
+
+        List<JavaClass> dubboFacades = shellClasses.stream()
                 .filter(jc -> jc.isAnnotatedWith(DubboService.class))
-                .count();
-        assertThat(dubboFacadeCount).isEqualTo(EXPECTED_DUBBO_FACADE_COUNT);
+                .toList();
+        assertThat(dubboFacades).hasSameSizeAs(expectedContracts);
+
+        Set<String> coveredContracts = new HashSet<>();
+        for (JavaClass facade : dubboFacades) {
+            List<String> implementedRemoteApis = facade.getAllRawInterfaces().stream()
+                    .map(JavaClass::getName)
+                    .filter(expectedContracts::contains)
+                    .toList();
+            assertThat(implementedRemoteApis)
+                    .as("门面 %s 应当且仅实现 1 个 system-api 远程服务接口", facade.getName())
+                    .hasSize(1);
+            assertThat(coveredContracts.add(implementedRemoteApis.getFirst()))
+                    .as("远程服务接口 %s 存在重复的 Dubbo 门面", implementedRemoteApis.getFirst())
+                    .isTrue();
+        }
+        assertThat(coveredContracts).containsExactlyInAnyOrderElementsOf(expectedContracts);
+
         DUBBO_SERVICE_FACADE_ONLY_RULE.check(shellClasses);
         FACADES_THIN_DELEGATION_RULE.check(shellClasses);
     }

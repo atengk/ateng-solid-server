@@ -169,7 +169,7 @@ class SolidSecuritySpiTest {
             loginHelper.verify(() -> LoginHelper.logout(SolidConstants.ADMIN_LOGIN_TYPE), Mockito.times(2));
         }
 
-        // SolidSecurityWebMvcConfigurer 注册断言（/admin/**, order=10, 排除 login/captcha/logout）
+        // SolidSecurityWebMvcConfigurer 注册断言（/admin/**, order=10, 排除 login-config/captcha/login/logout）
         InterceptorRegistry registry = mock(InterceptorRegistry.class);
         InterceptorRegistration registration = mock(InterceptorRegistration.class);
         when(registry.addInterceptor(interceptor)).thenReturn(registration);
@@ -181,7 +181,9 @@ class SolidSecuritySpiTest {
         configurer.addInterceptors(registry);
         verify(registry).addInterceptor(interceptor);
         verify(registration).addPathPatterns("/admin/**");
-        verify(registration).excludePathPatterns("/admin/auth/captcha", "/admin/auth/login", "/admin/auth/logout");
+        verify(registration).excludePathPatterns(
+                "/admin/auth/login-config", "/admin/auth/captcha", "/admin/auth/login", "/admin/auth/logout"
+        );
         verify(registration).order(10);
     }
 

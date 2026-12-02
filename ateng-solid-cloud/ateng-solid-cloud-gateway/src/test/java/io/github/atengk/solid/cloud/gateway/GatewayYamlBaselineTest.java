@@ -71,9 +71,11 @@ class GatewayYamlBaselineTest {
                 .isEqualTo("${SOLID_GATEWAY_TRUSTED_PROXY_COUNT:1}");
         assertThat(base.getProperty("ateng.cloud.gateway.security.default-login-type")).isEqualTo("admin");
         assertThat(base.getProperty("ateng.cloud.gateway.security.login-type-mappings.admin[0]")).isEqualTo("/admin/**");
-        assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[0]")).isEqualTo("/admin/auth/captcha");
-        assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[1]")).isEqualTo("/admin/auth/login");
-        assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[2]"))
+        assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[0]"))
+                .isEqualTo("/admin/auth/login-config");
+        assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[1]")).isEqualTo("/admin/auth/captcha");
+        assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[2]")).isEqualTo("/admin/auth/login");
+        assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[3]"))
                 .isEqualTo("/storage/local/download");
         assertThat(base.getProperty("ateng.cloud.gateway.security.same-token-enabled")).isEqualTo(true);
         assertThat(base.getProperty("ateng.cloud.gateway.security.sa-token-redis-dao-enabled")).isEqualTo(true);

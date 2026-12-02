@@ -12,6 +12,7 @@ import io.github.atengk.solid.auth.request.AdminLoginRequest;
 import io.github.atengk.solid.auth.vo.AdminLoginVO;
 import io.github.atengk.solid.auth.vo.AdminProfileVO;
 import io.github.atengk.solid.auth.vo.CaptchaVO;
+import io.github.atengk.solid.auth.vo.LoginConfigVO;
 import io.github.atengk.solid.auth.vo.RouteMenuVO;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.result.CommonBizResultCode;
@@ -42,24 +43,27 @@ import java.util.Map;
 @Service
 public class AuthService {
 
-    private final Map<String, AuthGrantHandler> grantHandlerMap;
+    private final Map<GrantRouteKey, AuthGrantHandler> grantHandlerMap;
+    private final List<String> adminGrantTypes;
     private final SolidAuthProperties authProperties;
     private final ObjectProvider<CaptchaTemplate> captchaTemplateProvider;
     private final RemoteUserService remoteUserService;
     private final RemotePermissionService remotePermissionService;
     private final TenantResolutionSupport tenantResolutionSupport;
     private final AuthAuditSupport authAuditSupport;
+    private final ExtensionCapabilityService extensionCapabilityService;
 
     /**
      * 构造认证服务并建立不可变授权策略路由表。
      *
-     * @param grantHandlers           容器中全部授权策略处理器
-     * @param authProperties          管理端认证配置属性
-     * @param captchaTemplateProvider 图形验证码模板提供者
-     * @param remoteUserService       远程用户服务契约
-     * @param remotePermissionService 远程权限与路由契约
-     * @param tenantResolutionSupport 认证域租户解析协作者
-     * @param authAuditSupport        登录审计发布协作者
+     * @param grantHandlers              容器中全部授权策略处理器
+     * @param authProperties             管理端认证配置属性
+     * @param captchaTemplateProvider    图形验证码模板提供者
+     * @param remoteUserService          远程用户服务契约
+     * @param remotePermissionService    远程权限与路由契约
+     * @param tenantResolutionSupport    认证域租户解析协作者
+     * @param authAuditSupport           登录审计发布协作者
+     * @param extensionCapabilityService 扩展能力探测与裁决协作者
      */
     public AuthService(
             List<AuthGrantHandler> grantHandlers,
@@ -68,23 +72,37 @@ public class AuthService {
             RemoteUserService remoteUserService,
             RemotePermissionService remotePermissionService,
             TenantResolutionSupport tenantResolutionSupport,
-            AuthAuditSupport authAuditSupport
+            AuthAuditSupport authAuditSupport,
+            ExtensionCapabilityService extensionCapabilityService
     ) {
         if (grantHandlers == null || grantHandlers.isEmpty()) {
             this.grantHandlerMap = Collections.emptyMap();
+            this.adminGrantTypes = Collections.emptyList();
         } else {
-            Map<String, AuthGrantHandler> handlerMap = new LinkedHashMap<>(grantHandlers.size());
+            Map<GrantRouteKey, AuthGrantHandler> handlerMap = new LinkedHashMap<>(grantHandlers.size());
+            LinkedHashSet<String> adminTypes = new LinkedHashSet<>();
             for (AuthGrantHandler handler : grantHandlers) {
                 if (handler == null || !StringUtils.hasText(handler.getGrantType())) {
                     throw new IllegalStateException("AuthGrantHandler 的 grantType 不能为空");
                 }
+                if (!StringUtils.hasText(handler.getLoginType())) {
+                    throw new IllegalStateException("AuthGrantHandler 的 loginType 不能为空");
+                }
+                String loginType = handler.getLoginType().trim();
                 String grantType = handler.getGrantType().trim();
-                AuthGrantHandler previous = handlerMap.putIfAbsent(grantType, handler);
+                GrantRouteKey routeKey = new GrantRouteKey(loginType, grantType);
+                AuthGrantHandler previous = handlerMap.putIfAbsent(routeKey, handler);
                 if (previous != null) {
-                    throw new IllegalStateException("检测到重复注册的 AuthGrantHandler grantType: " + grantType);
+                    throw new IllegalStateException(
+                            "检测到重复注册的 AuthGrantHandler (loginType=" + loginType + ", grantType=" + grantType + ")"
+                    );
+                }
+                if (SolidConstants.ADMIN_LOGIN_TYPE.equals(loginType)) {
+                    adminTypes.add(grantType);
                 }
             }
             this.grantHandlerMap = Collections.unmodifiableMap(handlerMap);
+            this.adminGrantTypes = adminTypes.isEmpty() ? Collections.emptyList() : List.copyOf(adminTypes);
         }
         this.authProperties = authProperties;
         this.captchaTemplateProvider = captchaTemplateProvider;
@@ -92,6 +110,23 @@ public class AuthService {
         this.remotePermissionService = remotePermissionService;
         this.tenantResolutionSupport = tenantResolutionSupport;
         this.authAuditSupport = authAuditSupport;
+        this.extensionCapabilityService = extensionCapabilityService;
+    }
+
+    /**
+     * 获取管理端登录前置最小能力配置与允许登录前暴露的扩展元数据（不暴露后台非登录扩展）。
+     *
+     * @return 登录前置能力配置视图对象
+     */
+    public LoginConfigVO getLoginConfig() {
+        boolean tenantEnabled = tenantResolutionSupport.isMultiTenantEnabled();
+        boolean captchaEnabled = authProperties != null && authProperties.isCaptchaEnabled();
+        return LoginConfigVO.builder()
+                .tenantEnabled(tenantEnabled)
+                .captchaEnabled(captchaEnabled)
+                .enabledGrantTypes(adminGrantTypes)
+                .loginExtensions(extensionCapabilityService.listBeforeLoginExtensions())
+                .build();
     }
 
     /**
@@ -147,7 +182,7 @@ public class AuthService {
         String grantType = StringUtils.hasText(request.getGrantType())
                 ? request.getGrantType().trim()
                 : SolidConstants.DEFAULT_GRANT_TYPE;
-        AuthGrantHandler handler = grantHandlerMap.get(grantType);
+        AuthGrantHandler handler = grantHandlerMap.get(new GrantRouteKey(SolidConstants.ADMIN_LOGIN_TYPE, grantType));
         if (handler == null) {
             throw new BusinessException(CommonBizResultCode.PARAM_INVALID, "不支持的认证授权模式: " + grantType);
         }
@@ -204,6 +239,8 @@ public class AuthService {
         StpLogic stpLogic = LoginHelper.getStpLogic(SolidConstants.ADMIN_LOGIN_TYPE);
         List<String> roles = AuthContextSupport.safeDistinctList(stpLogic.getRoleList());
         List<String> permissions = AuthContextSupport.safeDistinctList(stpLogic.getPermissionList());
+        boolean tenantEnabled = tenantResolutionSupport.isMultiTenantEnabled();
+        List<String> enabledExtensions = extensionCapabilityService.resolveEnabledExtensions(ownerTenantId, tenantEnabled);
 
         return AdminProfileVO.builder()
                 .userId(profile.getUserId())
@@ -214,7 +251,8 @@ public class AuthService {
                 .avatar(profile.getAvatarUrl())
                 .roles(roles)
                 .permissions(permissions)
-                .tenantEnabled(tenantResolutionSupport.isMultiTenantEnabled())
+                .enabledExtensions(enabledExtensions)
+                .tenantEnabled(tenantEnabled)
                 .passwordNeedsChange(profile.getPwdUpdateTime() == null)
                 .loginIp(profile.getLoginIp())
                 .loginDate(profile.getLoginDate())
@@ -316,5 +354,8 @@ public class AuthService {
                         .children(toRouteMenuVOList(node.getChildren()))
                         .build())
                 .toList();
+    }
+
+    private record GrantRouteKey(String loginType, String grantType) {
     }
 }

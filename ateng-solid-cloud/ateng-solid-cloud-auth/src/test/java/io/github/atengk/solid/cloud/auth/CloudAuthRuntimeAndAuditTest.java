@@ -11,12 +11,15 @@ import io.github.atengk.boot.satoken.spi.TenantHeaderSwitchValidator;
 import io.github.atengk.boot.satoken.util.LoginHelper;
 import io.github.atengk.boot.web.audit.OperateLogStorageProvider;
 import io.github.atengk.cloud.dubbo.properties.AtengDubboProperties;
+import io.github.atengk.solid.auth.service.ExtensionCatalogProvider;
 import io.github.atengk.solid.cloud.auth.event.CloudDomainEventPublisher;
+import io.github.atengk.solid.cloud.auth.extension.CloudExtensionCatalogProvider;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.common.enums.LogStatusEnum;
 import io.github.atengk.solid.common.event.DomainEventPublisher;
 import io.github.atengk.solid.common.event.LoginAuditEvent;
+import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
 import io.github.atengk.solid.security.SolidOperateLogStorageProvider;
 import io.github.atengk.solid.security.SolidUserRolePermissionLoader;
 import io.github.atengk.solid.security.TenantHeaderSwitchValidatorImpl;
@@ -24,8 +27,10 @@ import io.github.atengk.solid.system.api.command.LoginAuditCommand;
 import io.github.atengk.solid.system.api.command.OperateAuditCommand;
 import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
 import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
+import io.github.atengk.solid.system.api.dto.ExtensionDescriptorDTO;
 import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
 import io.github.atengk.solid.system.api.service.RemoteAuditLogService;
+import io.github.atengk.solid.system.api.service.RemoteExtensionService;
 import io.github.atengk.solid.system.api.service.RemotePermissionService;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
@@ -66,7 +71,9 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -123,6 +130,8 @@ class CloudAuthRuntimeAndAuditTest {
     private OperateLogStorageProvider operateLogStorageProvider;
     @Autowired
     private AtengDubboProperties atengDubboProperties;
+    @Autowired
+    private ExtensionCatalogProvider extensionCatalogProvider;
 
     @TestConfiguration
     static class MockRemoteServicesConfiguration {
@@ -146,6 +155,31 @@ class CloudAuthRuntimeAndAuditTest {
         RemoteAuditLogService remoteAuditLogService() {
             return mock(RemoteAuditLogService.class);
         }
+
+        @Bean
+        RemoteExtensionService remoteExtensionService() {
+            return mock(RemoteExtensionService.class);
+        }
+
+        @Bean
+        SolidExtensionDescriptor authLocalBeforeLoginDescriptor() {
+            return new SolidExtensionDescriptor() {
+                @Override
+                public String getExtensionId() {
+                    return "auth-demo";
+                }
+
+                @Override
+                public boolean exposeBeforeLogin() {
+                    return true;
+                }
+
+                @Override
+                public Map<String, Object> getBeforeLoginMetadata() {
+                    return Map.of("channels", List.of("sms"));
+                }
+            };
+        }
     }
 
     @Autowired
@@ -156,6 +190,8 @@ class CloudAuthRuntimeAndAuditTest {
     private RemotePermissionService remotePermissionService;
     @Autowired
     private RemoteAuditLogService remoteAuditLogService;
+    @Autowired
+    private RemoteExtensionService remoteExtensionService;
 
     private final List<String> mintedTokens = new ArrayList<>();
 
@@ -200,6 +236,8 @@ class CloudAuthRuntimeAndAuditTest {
         when(remotePermissionService.getDirectPermissionsByUserId(
                 SolidConstants.PLATFORM_TENANT_ID, PLATFORM_USER_ID))
                 .thenReturn(Collections.emptyList());
+        when(remoteExtensionService.listSystemExtensions()).thenReturn(Collections.emptyList());
+        when(remoteExtensionService.resolveTenantGrantedExtensions(any(), any())).thenReturn(Collections.emptyList());
     }
 
     @AfterEach
@@ -218,7 +256,11 @@ class CloudAuthRuntimeAndAuditTest {
             UserContextHolder.clear();
             MDC.clear();
             RequestContextHolder.resetRequestAttributes();
-            reset(remoteUserService, remoteTenantService, remotePermissionService, remoteAuditLogService);
+            if (extensionCatalogProvider instanceof CloudExtensionCatalogProvider cloudProvider) {
+                cloudProvider.evictRemoteCache();
+            }
+            reset(remoteUserService, remoteTenantService, remotePermissionService,
+                    remoteAuditLogService, remoteExtensionService);
         }
     }
 
@@ -226,6 +268,7 @@ class CloudAuthRuntimeAndAuditTest {
     @DisplayName("应当装配无数据库/无持久层上下文、共享安全护栏 SPI 与 @Primary 跨服事件发布器")
     void shouldWireSharedSecurityGuardrailsWithoutDataSourceBeans() throws ClassNotFoundException {
         assertThat(domainEventPublisher).isInstanceOf(CloudDomainEventPublisher.class);
+        assertThat(extensionCatalogProvider).isInstanceOf(CloudExtensionCatalogProvider.class);
         assertThat(userRolePermissionLoader).isInstanceOf(SolidUserRolePermissionLoader.class);
         assertThat(tenantHeaderSwitchValidator).isInstanceOf(TenantHeaderSwitchValidatorImpl.class);
         assertThat(operateLogStorageProvider).isInstanceOf(SolidOperateLogStorageProvider.class);
@@ -354,6 +397,57 @@ class CloudAuthRuntimeAndAuditTest {
                 .recordLoginAudit(any());
         verify(remoteUserService, atLeastOnce())
                 .updatePersonalProfile(eq(SolidConstants.PLATFORM_TENANT_ID), eq(PLATFORM_USER_ID), any());
+    }
+
+    @Test
+    @DisplayName("Cloud 态 login-config 应当零跨服调用，/info 聚合系统扩展并支持 TTL 缓存与 Fail-Open 降级恢复")
+    void shouldAvoidCrossShellRpcOnLoginConfigAndSupportFailOpenUnionOnAdminInfo() throws Exception {
+        String sameToken = SaSameUtil.getToken();
+
+        // 1. login-config 仅返回本壳登录扩展，绝不触发 RemoteExtensionService 跨服 RPC
+        mockMvc.perform(get("/admin/auth/login-config")
+                        .header(SAME_TOKEN_HEADER, sameToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.tenantEnabled").value(true))
+                .andExpect(jsonPath("$.data.enabledGrantTypes[0]").value("password"))
+                .andExpect(jsonPath("$.data.loginExtensions[0].id").value("auth-demo"))
+                .andExpect(jsonPath("$.data.loginExtensions[0].metadata.channels[0]").value("sms"));
+        verifyNoInteractions(remoteExtensionService);
+
+        String token = loginViaMockMvc(sameToken);
+
+        // 2. 系统壳不可达时 Fail-Open 返回本壳集合且不缓存失败状态；恢复后立即可见远端聚合结果并剔除 monolithOnly 扩展
+        when(remoteExtensionService.listSystemExtensions())
+                .thenThrow(new RuntimeException("simulated system shell offline"));
+        mockMvc.perform(get("/admin/auth/info")
+                        .header(SAME_TOKEN_HEADER, sameToken)
+                        .header(ADMIN_TOKEN_HEADER, token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.enabledExtensions[0]").value("auth-demo"))
+                .andExpect(jsonPath("$.data.enabledExtensions[1]").doesNotExist());
+
+        reset(remoteExtensionService);
+        when(remoteExtensionService.listSystemExtensions()).thenReturn(List.of(
+                ExtensionDescriptorDTO.builder().extensionId("file").build(),
+                ExtensionDescriptorDTO.builder().extensionId("notice").tenantPackageGated(true).build(),
+                ExtensionDescriptorDTO.builder().extensionId("openapi").monolithOnlyForFrontend(true).build()
+        ));
+
+        // 连续两次请求 /info：成功结果命中短 TTL 缓存，仅发起 1 次远端 listSystemExtensions 调用
+        for (int i = 0; i < 2; i++) {
+            mockMvc.perform(get("/admin/auth/info")
+                            .header(SAME_TOKEN_HEADER, sameToken)
+                            .header(ADMIN_TOKEN_HEADER, token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.enabledExtensions[0]").value("auth-demo"))
+                    .andExpect(jsonPath("$.data.enabledExtensions[1]").value("file"))
+                    .andExpect(jsonPath("$.data.enabledExtensions[2]").value("notice"))
+                    .andExpect(jsonPath("$.data.enabledExtensions[3]").doesNotExist());
+        }
+        verify(remoteExtensionService, times(1)).listSystemExtensions();
     }
 
     @Test

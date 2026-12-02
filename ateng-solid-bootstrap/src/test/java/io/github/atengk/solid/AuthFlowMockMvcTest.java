@@ -197,6 +197,16 @@ class AuthFlowMockMvcTest {
                 .andExpect(jsonPath("$.data.imageBase64").value(""))
                 .andExpect(jsonPath("$.data.expireSeconds").value(0));
 
+        mockMvc.perform(get("/admin/auth/login-config"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.tenantEnabled").value(false))
+                .andExpect(jsonPath("$.data.captchaEnabled").value(false))
+                .andExpect(jsonPath("$.data.enabledGrantTypes.length()").value(1))
+                .andExpect(jsonPath("$.data.enabledGrantTypes[0]").value("password"))
+                .andExpect(jsonPath("$.data.loginExtensions").isArray())
+                .andExpect(jsonPath("$.data.loginExtensions.length()").value(0));
+
         for (String path : List.of("/admin/auth/info", "/admin/auth/routes", "/admin/auth/online/page")) {
             mockMvc.perform(get(path))
                     .andExpect(status().isOk())
@@ -238,7 +248,9 @@ class AuthFlowMockMvcTest {
                 .andExpect(jsonPath("$.data.username").value("superadmin"))
                 .andExpect(jsonPath("$.data.passwordNeedsChange").value(true))
                 .andExpect(jsonPath("$.data.roles[0]").value("super_admin"))
-                .andExpect(jsonPath("$.data.permissions[0]").value("*:*:*"));
+                .andExpect(jsonPath("$.data.permissions[0]").value("*:*:*"))
+                .andExpect(jsonPath("$.data.enabledExtensions").isArray())
+                .andExpect(jsonPath("$.data.enabledExtensions.length()").value(0));
 
         MvcResult routesResult = mockMvc.perform(get("/admin/auth/routes")
                         .header("satoken-admin", superAdminToken))

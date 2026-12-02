@@ -14,6 +14,7 @@ import io.github.atengk.solid.security.SolidSecurityAutoConfiguration;
 import io.github.atengk.solid.security.SolidUserRolePermissionLoader;
 import io.github.atengk.solid.security.TenantHeaderSwitchValidatorImpl;
 import io.github.atengk.solid.system.api.service.RemoteAuditLogService;
+import io.github.atengk.solid.system.api.service.RemoteExtensionService;
 import io.github.atengk.solid.system.api.service.RemotePermissionService;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
@@ -52,12 +53,13 @@ class CloudAuthDubboReferenceConfigurationTest {
             "remoteUserServiceReferenceBean", RemoteUserService.class,
             "remoteTenantServiceReferenceBean", RemoteTenantService.class,
             "remotePermissionServiceReferenceBean", RemotePermissionService.class,
-            "remoteAuditLogServiceReferenceBean", RemoteAuditLogService.class
+            "remoteAuditLogServiceReferenceBean", RemoteAuditLogService.class,
+            "remoteExtensionServiceReferenceBean", RemoteExtensionService.class
     );
 
     @Test
-    @DisplayName("应当通过 4 个无字段注入 @Bean+@DubboReference 工厂方法暴露 ReferenceBean，且审计方法声明短超时 zero-retry")
-    void shouldDeclareFourReferenceBeanFactoriesWithoutHardcodedGroupOrVersion() throws NoSuchMethodException {
+    @DisplayName("应当通过 5 个无字段注入 @Bean+@DubboReference 工厂方法暴露 ReferenceBean，且审计与扩展方法声明短超时 zero-retry")
+    void shouldDeclareFiveReferenceBeanFactoriesWithoutHardcodedGroupOrVersion() throws NoSuchMethodException {
         Class<CloudAuthDubboReferenceConfiguration> configClass = CloudAuthDubboReferenceConfiguration.class;
         assertThat(configClass.getDeclaredFields()).isEmpty();
 
@@ -75,7 +77,8 @@ class CloudAuthDubboReferenceConfigurationTest {
             assertThat(reference.group()).isEmpty();
             assertThat(reference.version()).isEmpty();
 
-            if ("remoteAuditLogServiceReferenceBean".equals(entry.getKey())) {
+            if ("remoteAuditLogServiceReferenceBean".equals(entry.getKey())
+                    || "remoteExtensionServiceReferenceBean".equals(entry.getKey())) {
                 assertThat(reference.timeout()).isEqualTo(3000);
                 assertThat(reference.retries()).isZero();
             }
@@ -83,7 +86,7 @@ class CloudAuthDubboReferenceConfigurationTest {
     }
 
     @Test
-    @DisplayName("默认应借助 DubboAutoConfiguration 自动绑定 4 个 ReferenceBean；consumer-enabled=false 时完全跳过")
+    @DisplayName("默认应借助 DubboAutoConfiguration 自动绑定 5 个 ReferenceBean；consumer-enabled=false 时完全跳过")
     void shouldRegisterByDefaultAndBackOffWhenConsumerDisabled() {
         ApplicationContextRunner baseRunner = new ApplicationContextRunner()
                 .withConfiguration(AutoConfigurations.of(
@@ -104,11 +107,12 @@ class CloudAuthDubboReferenceConfigurationTest {
 
         baseRunner.run(context -> {
             assertThat(context).hasSingleBean(CloudAuthDubboReferenceConfiguration.class);
-            assertThat(context.getBeanNamesForType(ReferenceBean.class)).hasSize(4);
+            assertThat(context.getBeanNamesForType(ReferenceBean.class)).hasSize(5);
             assertThat(context).hasSingleBean(RemoteUserService.class);
             assertThat(context).hasSingleBean(RemoteTenantService.class);
             assertThat(context).hasSingleBean(RemotePermissionService.class);
             assertThat(context).hasSingleBean(RemoteAuditLogService.class);
+            assertThat(context).hasSingleBean(RemoteExtensionService.class);
             assertThat(context.getBean(UserRolePermissionLoader.class))
                     .isInstanceOf(SolidUserRolePermissionLoader.class);
             assertThat(context.getBean(TenantHeaderSwitchValidator.class))

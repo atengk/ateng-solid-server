@@ -215,6 +215,13 @@ class CloudGatewaySecurityAndObservabilityTest {
         assertThat(loginEcho.path("path").asText()).isEqualTo("/admin/auth/login");
         assertThat(SaSameUtil.isValid(loginEcho.path("sameToken").asText())).isTrue();
 
+        JsonNode loginConfigEcho = exchangeAndParseEcho(
+                webTestClient.get().uri("/admin/auth/login-config").header(TENANT_HEADER, "9999"));
+        assertThat(loginConfigEcho.path("service").asText()).isEqualTo(AUTH_SERVICE_ID);
+        assertThat(loginConfigEcho.path("path").asText()).isEqualTo("/admin/auth/login-config");
+        assertThat(SaSameUtil.isValid(loginConfigEcho.path("sameToken").asText())).isTrue();
+        assertThat(loginConfigEcho.path("tenantId").asText()).isEmpty();
+
         JsonNode captchaEcho = exchangeAndParseEcho(
                 webTestClient.get().uri("/admin/auth/captcha").header(TENANT_HEADER, "9999"));
         assertThat(captchaEcho.path("service").asText()).isEqualTo(AUTH_SERVICE_ID);

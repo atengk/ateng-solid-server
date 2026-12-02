@@ -22,6 +22,7 @@ public class SolidSecurityWebMvcConfigurer implements WebMvcConfigurer {
         registry.addInterceptor(tenantAvailabilityInterceptor)
                 .addPathPatterns("/admin/**")
                 .excludePathPatterns(
+                        "/admin/auth/login-config",
                         "/admin/auth/captcha",
                         "/admin/auth/login",
                         "/admin/auth/logout"
