@@ -205,7 +205,7 @@ jobs:
           fetch-depth: 0
 
       - name: 下载构建制品
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-dist
           path: dist
@@ -388,7 +388,7 @@ jobs:
 
       - name: 下载 GHCR 镜像元数据
         if: steps.acr_gate.outputs.enabled == 'true'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: docker-meta-*
           path: ${{ runner.temp }}/acr-meta
