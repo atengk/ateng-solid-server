@@ -346,6 +346,14 @@ class ConfigurationBaselineIntegrationTest {
         assertThat(prod.getProperty("spring.data.redis.password")).isEqualTo("${SOLID_REDIS_PASSWORD}");
         assertThat(prod.getProperty("ateng.boot.mybatis-plus.crypto.secret-key"))
                 .isEqualTo("${SOLID_CRYPTO_SECRET_KEY}");
+        assertThat(prod.getProperty("ateng.boot.satoken.token.active-timeout"))
+                .isEqualTo("${SOLID_SATOKEN_ACTIVE_TIMEOUT:30m}");
+        assertThat(prod.getProperty("ateng.boot.web.cors.allow-credentials"))
+                .isEqualTo("${SOLID_CORS_ALLOW_CREDENTIALS:false}");
+        assertThat(prod.getProperty("ateng.boot.storage.s3.region")).isEqualTo("${SOLID_S3_REGION:us-east-1}");
+        assertThat(prod.getProperty("ateng.boot.storage.s3.domain")).isEqualTo("${SOLID_S3_DOMAIN:}");
+        assertThat(prod.getProperty("ateng.boot.storage.local.base-path"))
+                .isEqualTo("${SOLID_STORAGE_LOCAL_PATH:/opt/app/data/storage}");
         assertThat(prod.getProperty("ateng.solid.auth.session-handle-secret"))
                 .isEqualTo("${SOLID_AUTH_SESSION_HANDLE_SECRET}");
         assertThat(prod.getProperty("spring.flyway.enabled")).isEqualTo("${SOLID_FLYWAY_ENABLED:false}");

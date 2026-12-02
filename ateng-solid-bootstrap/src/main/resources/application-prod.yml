@@ -91,7 +91,7 @@ ateng:
         connection-minimum-idle-size: ${SOLID_REDISSON_POOL_MIN:8}
     satoken:
       token:
-        active-timeout: 30m
+        active-timeout: ${SOLID_SATOKEN_ACTIVE_TIMEOUT:30m}
       login-defense:
         enabled: true
     web:
@@ -106,7 +106,7 @@ ateng:
       cors:
         enabled: ${SOLID_CORS_ENABLED:false}
         allow-localhost: false
-        allow-credentials: false
+        allow-credentials: ${SOLID_CORS_ALLOW_CREDENTIALS:false}
         allowed-origins: ${SOLID_CORS_ALLOWED_ORIGINS:}
       sanity-check:
         enabled: true
@@ -132,8 +132,14 @@ ateng:
         bucket: ${SOLID_S3_BUCKET}
         access-key: ${SOLID_S3_ACCESS_KEY}
         secret-key: ${SOLID_S3_SECRET_KEY}
+        region: ${SOLID_S3_REGION:us-east-1}
+        domain: ${SOLID_S3_DOMAIN:}
         path-style: ${SOLID_S3_PATH_STYLE:true}
         auto-create-bucket: ${SOLID_S3_AUTO_CREATE_BUCKET:false}
+      local:
+        base-path: ${SOLID_STORAGE_LOCAL_PATH:/opt/app/data/storage}
+        domain: ${SOLID_STORAGE_LOCAL_DOMAIN:}
+        secret-key: ${SOLID_STORAGE_LOCAL_SECRET:}
     observability:
       metrics:
         common-tags:

@@ -37,9 +37,9 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
-        <!-- 上游底座与框架基线版本（当前为本地联调 SNAPSHOT 态，正式提交前须待底座发版并锁回正式版本号） -->
-        <ateng-boot.version>1.2.1-SNAPSHOT</ateng-boot.version>
-        <ateng-cloud.version>1.1.1-SNAPSHOT</ateng-cloud.version>
+        <!-- 上游底座与框架正式锁版基线（Maven Central 已发布） -->
+        <ateng-boot.version>1.2.1</ateng-boot.version>
+        <ateng-cloud.version>1.1.1</ateng-cloud.version>
         <spring-boot.version>3.3.13</spring-boot.version>
         <archunit.version>1.3.0</archunit.version>
 

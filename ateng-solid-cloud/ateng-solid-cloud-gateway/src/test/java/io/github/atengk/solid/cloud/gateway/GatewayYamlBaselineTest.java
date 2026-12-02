@@ -65,6 +65,10 @@ class GatewayYamlBaselineTest {
 
     private static void assertBaseSecurityAndObservability(PropertySource<?> base) {
         assertThat(base.getProperty("sa-token.token-name")).isEqualTo("satoken");
+        assertThat(base.getProperty("sa-token.active-timeout"))
+                .isEqualTo("${SOLID_GATEWAY_SATOKEN_ACTIVE_TIMEOUT_SECONDS:1800}");
+        assertThat(base.getProperty("ateng.cloud.gateway.security.trusted-proxy-count"))
+                .isEqualTo("${SOLID_GATEWAY_TRUSTED_PROXY_COUNT:1}");
         assertThat(base.getProperty("ateng.cloud.gateway.security.default-login-type")).isEqualTo("admin");
         assertThat(base.getProperty("ateng.cloud.gateway.security.login-type-mappings.admin[0]")).isEqualTo("/admin/**");
         assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[0]")).isEqualTo("/admin/auth/captcha");

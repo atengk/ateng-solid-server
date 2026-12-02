@@ -3,7 +3,7 @@
 # 所属 Group: DEFAULT_GROUP（或由 SOLID_NACOS_GROUP 指定）
 # 适用范围: 仅限 ateng-solid-cloud-system（有库 MVC + Dubbo Triple Provider 启动壳）
 # 约束说明:
-#   1. 严禁写入 ateng.solid.auth.*；加密密钥与存储凭据统一使用 ${SOLID_*} / YOUR_* 占位符；
+#   1. 严禁写入 ateng.solid.auth.*；加密密钥、库连接与存储凭据采用零默认值 ${SOLID_*} Fail-Fast，避免遮蔽 prod 校验；
 #   2. 多租户开关需同步保持 ateng.boot.mybatis-plus.tenant.enabled 与 ateng.solid.tenant.enabled 一致；
 #   3. 严禁使用 @RefreshScope；本文件绑定于 @ConfigurationProperties，变更后滚动重启生效。
 # ==============================================================================
@@ -17,11 +17,11 @@ spring:
     timeout-per-shutdown-phase: 25s
   datasource:
     driver-class-name: ${SOLID_DB_DRIVER:}
-    url: ${SOLID_DB_URL:jdbc:mysql://YOUR_DB_HOST:3306/ateng_solid?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=true&allowPublicKeyRetrieval=false}
-    # PostgreSQL 示例:
-    # url: ${SOLID_DB_URL:jdbc:postgresql://YOUR_DB_HOST:5432/ateng_solid?currentSchema=public&TimeZone=Asia/Shanghai}
-    username: ${SOLID_DB_USERNAME:YOUR_DB_USERNAME}
-    password: ${SOLID_DB_PASSWORD:YOUR_DB_PASSWORD}
+    # MySQL 示例: jdbc:mysql://YOUR_DB_HOST:3306/ateng_solid?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=true&allowPublicKeyRetrieval=false
+    # PostgreSQL 示例: jdbc:postgresql://YOUR_DB_HOST:5432/ateng_solid?currentSchema=public&TimeZone=Asia/Shanghai
+    url: ${SOLID_DB_URL}
+    username: ${SOLID_DB_USERNAME}
+    password: ${SOLID_DB_PASSWORD}
     hikari:
       pool-name: ateng-solid-hikari
       minimum-idle: ${SOLID_DB_POOL_MIN:5}
@@ -157,17 +157,22 @@ ateng:
           - sys_dict_data
           - flyway_schema_history
       crypto:
-        secret-key: ${SOLID_CRYPTO_SECRET_KEY:YOUR_CRYPTO_SECRET_KEY}
+        secret-key: ${SOLID_CRYPTO_SECRET_KEY}
     storage:
       type: ${SOLID_STORAGE_TYPE:s3}
       s3:
-        endpoint: ${SOLID_S3_ENDPOINT:http://YOUR_S3_HOST:9000}
-        bucket: ${SOLID_S3_BUCKET:YOUR_S3_BUCKET}
-        access-key: ${SOLID_S3_ACCESS_KEY:YOUR_S3_ACCESS_KEY}
-        secret-key: ${SOLID_S3_SECRET_KEY:YOUR_S3_SECRET_KEY}
+        endpoint: ${SOLID_S3_ENDPOINT}
+        bucket: ${SOLID_S3_BUCKET}
+        access-key: ${SOLID_S3_ACCESS_KEY}
+        secret-key: ${SOLID_S3_SECRET_KEY}
+        region: ${SOLID_S3_REGION:us-east-1}
+        domain: ${SOLID_S3_DOMAIN:}
         path-style: ${SOLID_S3_PATH_STYLE:true}
         auto-create-bucket: ${SOLID_S3_AUTO_CREATE_BUCKET:false}
       local:
+        base-path: ${SOLID_STORAGE_LOCAL_PATH:/opt/app/data/storage}
+        domain: ${SOLID_STORAGE_LOCAL_DOMAIN:}
+        secret-key: ${SOLID_STORAGE_LOCAL_SECRET:}
         download-endpoint-enabled: true
         upload-endpoint-enabled: false
         whitelist-presigned-download: true

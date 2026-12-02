@@ -5,15 +5,15 @@
 # 约束说明:
 #   1. 严禁在本文件放入 spring.datasource.*、ateng.boot.web.* 或 ateng.boot.satoken.*，避免污染 WebFlux 网关；
 #   2. 严禁使用 @RefreshScope；本文件绑定于 @ConfigurationProperties，修改后通过滚动重启生效；
-#   3. 所有凭据均采用 ${SOLID_*} 或 YOUR_* 大写占位符，导入 Nacos 后按环境注入变量或密文。
+#   3. 敏感凭据与内部地址采用零默认值 ${SOLID_*} Fail-Fast，避免掩盖 application-prod.yml 校验；导入 Nacos 后按环境注入环境变量或配置密文。
 # ==============================================================================
 
 spring:
   data:
     redis:
-      host: ${SOLID_REDIS_HOST:YOUR_REDIS_HOST}
+      host: ${SOLID_REDIS_HOST}
       port: ${SOLID_REDIS_PORT:6379}
-      password: ${SOLID_REDIS_PASSWORD:YOUR_REDIS_PASSWORD}
+      password: ${SOLID_REDIS_PASSWORD}
       database: ${SOLID_REDIS_DATABASE:0}
       connect-timeout: 5s
       timeout: 3s
@@ -32,6 +32,7 @@ dubbo:
     qos-enable: false
     register-mode: interface
   registry:
+    group: ${SOLID_NACOS_GROUP:DEFAULT_GROUP}
     register-mode: interface
     use-as-config-center: false
     use-as-metadata-center: false

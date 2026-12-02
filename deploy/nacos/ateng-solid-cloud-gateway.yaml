@@ -42,7 +42,7 @@ spring:
 sa-token:
   token-name: satoken
   timeout: 86400
-  active-timeout: 1800
+  active-timeout: ${SOLID_GATEWAY_SATOKEN_ACTIVE_TIMEOUT_SECONDS:1800}
   is-concurrent: true
   is-share: false
   token-style: uuid
@@ -95,6 +95,7 @@ ateng:
         trace-enabled: true
         header-sanitize-enabled: true
         client-ip-enabled: true
+        trusted-proxy-count: ${SOLID_GATEWAY_TRUSTED_PROXY_COUNT:1}
         ip-filter-enabled: true
         sa-token-enabled: true
         same-token-enabled: true

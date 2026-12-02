@@ -95,7 +95,7 @@ ateng:
       status-cache-ttl: 60s
     auth:
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}
-      session-handle-secret: ${SOLID_AUTH_SESSION_HANDLE_SECRET:YOUR_SESSION_HANDLE_SECRET}
+      session-handle-secret: ${SOLID_AUTH_SESSION_HANDLE_SECRET}
     cloud:
       dubbo:
         consumer-enabled: true

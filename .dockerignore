@@ -8,6 +8,7 @@
 .agents
 scripts
 docs
+deploy
 .cliff.toml
 .gitignore
 .dockerignore
@@ -27,6 +28,8 @@ scratch
 logs
 **/application-local*.yml
 **/application-local*.yaml
+**/application-cloud-local*.yml
+**/application-cloud-local*.yaml
 .env
 .env.*
 !.env.example

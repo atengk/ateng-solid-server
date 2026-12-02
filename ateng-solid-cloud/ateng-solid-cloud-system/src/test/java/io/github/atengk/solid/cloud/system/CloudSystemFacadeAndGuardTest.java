@@ -461,6 +461,7 @@ class CloudSystemFacadeAndGuardTest {
         assertThat(base.getProperty("dubbo.application.qos-enable")).isEqualTo(false);
         assertThat(base.getProperty("dubbo.application.register-mode")).isEqualTo("interface");
         assertThat(base.getProperty("dubbo.application.protocol")).isEqualTo("tri");
+        assertThat(base.getProperty("dubbo.registry.group")).isEqualTo("${SOLID_NACOS_GROUP:DEFAULT_GROUP}");
         assertThat(base.getProperty("dubbo.registry.register-mode")).isEqualTo("interface");
         assertThat(base.getProperty("dubbo.registry.username")).isEqualTo("${SOLID_NACOS_USERNAME:}");
         assertThat(base.getProperty("dubbo.registry.password")).isEqualTo("${SOLID_NACOS_PASSWORD:}");
@@ -512,6 +513,8 @@ class CloudSystemFacadeAndGuardTest {
         assertThat(prod.getProperty("spring.data.redis.password")).isEqualTo("${SOLID_REDIS_PASSWORD}");
         assertThat(prod.getProperty("ateng.boot.mybatis-plus.crypto.secret-key"))
                 .isEqualTo("${SOLID_CRYPTO_SECRET_KEY}");
+        assertThat(prod.getProperty("ateng.boot.satoken.token.active-timeout"))
+                .isEqualTo("${SOLID_SATOKEN_ACTIVE_TIMEOUT:30m}");
         assertThat(prod.getProperty("ateng.boot.mybatis-plus.tenant.enabled"))
                 .isEqualTo("${SOLID_TENANT_ENABLED:false}");
         assertThat(prod.getProperty("ateng.solid.tenant.enabled")).isEqualTo("${SOLID_TENANT_ENABLED:false}");
@@ -519,6 +522,10 @@ class CloudSystemFacadeAndGuardTest {
         assertThat(prod.getProperty("ateng.boot.storage.s3.bucket")).isEqualTo("${SOLID_S3_BUCKET}");
         assertThat(prod.getProperty("ateng.boot.storage.s3.access-key")).isEqualTo("${SOLID_S3_ACCESS_KEY}");
         assertThat(prod.getProperty("ateng.boot.storage.s3.secret-key")).isEqualTo("${SOLID_S3_SECRET_KEY}");
+        assertThat(prod.getProperty("ateng.boot.storage.s3.region")).isEqualTo("${SOLID_S3_REGION:us-east-1}");
+        assertThat(prod.getProperty("ateng.boot.storage.s3.domain")).isEqualTo("${SOLID_S3_DOMAIN:}");
+        assertThat(prod.getProperty("ateng.boot.storage.local.base-path"))
+                .isEqualTo("${SOLID_STORAGE_LOCAL_PATH:/opt/app/data/storage}");
         assertThat(prod.getProperty("ateng.cloud.nacos.network.fail-on-loopback"))
                 .isEqualTo("${SOLID_NACOS_FAIL_ON_LOOPBACK:true}");
         assertThat(prod.getProperty("management.server.port")).isEqualTo("${SOLID_SYSTEM_MANAGEMENT_PORT:29102}");

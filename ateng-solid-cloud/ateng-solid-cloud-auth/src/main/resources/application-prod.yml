@@ -82,7 +82,7 @@ ateng:
         connection-minimum-idle-size: ${SOLID_REDISSON_POOL_MIN:8}
     satoken:
       token:
-        active-timeout: 30m
+        active-timeout: ${SOLID_SATOKEN_ACTIVE_TIMEOUT:30m}
       login-defense:
         enabled: true
     web:

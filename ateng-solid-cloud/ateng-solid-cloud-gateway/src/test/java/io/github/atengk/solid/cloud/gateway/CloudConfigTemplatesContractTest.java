@@ -312,14 +312,15 @@ class CloudConfigTemplatesContractTest {
 
     private static void assertCommonNacosTemplate(PropertySource<?> common) {
         assertPropertiesMatch(common, Map.ofEntries(
-                Map.entry("spring.data.redis.host", "${SOLID_REDIS_HOST:YOUR_REDIS_HOST}"),
+                Map.entry("spring.data.redis.host", "${SOLID_REDIS_HOST}"),
                 Map.entry("spring.data.redis.port", "${SOLID_REDIS_PORT:6379}"),
-                Map.entry("spring.data.redis.password", "${SOLID_REDIS_PASSWORD:YOUR_REDIS_PASSWORD}"),
+                Map.entry("spring.data.redis.password", "${SOLID_REDIS_PASSWORD}"),
                 Map.entry("spring.data.redis.database", "${SOLID_REDIS_DATABASE:0}"),
                 Map.entry("spring.data.redis.lettuce.pool.enabled", true),
                 Map.entry("ateng.boot.redis.key-prefix", "${SOLID_REDIS_KEY_PREFIX:solid:}"),
                 Map.entry("dubbo.application.qos-enable", false),
                 Map.entry("dubbo.application.register-mode", "interface"),
+                Map.entry("dubbo.registry.group", "${SOLID_NACOS_GROUP:DEFAULT_GROUP}"),
                 Map.entry("dubbo.registry.register-mode", "interface"),
                 Map.entry("dubbo.registry.use-as-config-center", false),
                 Map.entry("dubbo.registry.use-as-metadata-center", false),
@@ -362,6 +363,7 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("spring.cloud.gateway.globalcors.cors-configurations[/**].allow-credentials",
                         "${SOLID_CORS_ALLOW_CREDENTIALS:false}"),
                 Map.entry("sa-token.token-name", "satoken"),
+                Map.entry("sa-token.active-timeout", "${SOLID_GATEWAY_SATOKEN_ACTIVE_TIMEOUT_SECONDS:1800}"),
                 Map.entry("ateng.cloud.gateway.dynamic-route.enabled", "${SOLID_GATEWAY_DYNAMIC_ROUTE_ENABLED:true}"),
                 Map.entry("ateng.cloud.gateway.dynamic-route.data-id", "gateway-routes.json"),
                 Map.entry("ateng.cloud.gateway.dynamic-route.group", "${SOLID_NACOS_GROUP:DEFAULT_GROUP}"),
@@ -371,6 +373,7 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.cloud.gateway.endpoint.hyphenated-path", false),
                 Map.entry("ateng.cloud.gateway.openapi.enabled", false),
                 Map.entry("ateng.cloud.gateway.openapi.guard-mode", "DISABLED"),
+                Map.entry("ateng.cloud.gateway.security.trusted-proxy-count", "${SOLID_GATEWAY_TRUSTED_PROXY_COUNT:1}"),
                 Map.entry("ateng.cloud.gateway.security.default-login-type", "admin"),
                 Map.entry("ateng.cloud.gateway.security.same-token-enabled", true),
                 Map.entry("ateng.cloud.gateway.security.sa-token-redis-dao-enabled", true),
@@ -408,8 +411,7 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.boot.satoken.login-defense.enabled", true),
                 Map.entry("ateng.solid.tenant.enabled", "${SOLID_TENANT_ENABLED:false}"),
                 Map.entry("ateng.solid.auth.captcha-enabled", "${SOLID_AUTH_CAPTCHA_ENABLED:true}"),
-                Map.entry("ateng.solid.auth.session-handle-secret",
-                        "${SOLID_AUTH_SESSION_HANDLE_SECRET:YOUR_SESSION_HANDLE_SECRET}"),
+                Map.entry("ateng.solid.auth.session-handle-secret", "${SOLID_AUTH_SESSION_HANDLE_SECRET}"),
                 Map.entry("ateng.solid.cloud.dubbo.consumer-enabled", true),
                 Map.entry("management.server.port", "${SOLID_AUTH_MANAGEMENT_PORT:29101}"),
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,redis")
@@ -422,8 +424,9 @@ class CloudConfigTemplatesContractTest {
         assertPropertiesMatch(system, Map.ofEntries(
                 Map.entry("server.port", "${SOLID_SYSTEM_PORT:28102}"),
                 Map.entry("spring.lifecycle.timeout-per-shutdown-phase", "25s"),
-                Map.entry("spring.datasource.username", "${SOLID_DB_USERNAME:YOUR_DB_USERNAME}"),
-                Map.entry("spring.datasource.password", "${SOLID_DB_PASSWORD:YOUR_DB_PASSWORD}"),
+                Map.entry("spring.datasource.url", "${SOLID_DB_URL}"),
+                Map.entry("spring.datasource.username", "${SOLID_DB_USERNAME}"),
+                Map.entry("spring.datasource.password", "${SOLID_DB_PASSWORD}"),
                 Map.entry("spring.flyway.enabled", "${SOLID_FLYWAY_ENABLED:false}"),
                 Map.entry("spring.flyway.table", "${SOLID_FLYWAY_TABLE:flyway_schema_history}"),
                 Map.entry("dubbo.application.qos-enable", false),
@@ -441,13 +444,17 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.boot.satoken.same-token.global-check", "${SOLID_SAME_TOKEN_GLOBAL_CHECK:true}"),
                 Map.entry("ateng.boot.mybatis-plus.data-permission.failure-strategy", "DENY_ALL"),
                 Map.entry("ateng.boot.mybatis-plus.tenant.enabled", "${SOLID_TENANT_ENABLED:false}"),
-                Map.entry("ateng.boot.mybatis-plus.crypto.secret-key",
-                        "${SOLID_CRYPTO_SECRET_KEY:YOUR_CRYPTO_SECRET_KEY}"),
+                Map.entry("ateng.boot.mybatis-plus.crypto.secret-key", "${SOLID_CRYPTO_SECRET_KEY}"),
                 Map.entry("ateng.boot.storage.type", "${SOLID_STORAGE_TYPE:s3}"),
-                Map.entry("ateng.boot.storage.s3.endpoint", "${SOLID_S3_ENDPOINT:http://YOUR_S3_HOST:9000}"),
-                Map.entry("ateng.boot.storage.s3.bucket", "${SOLID_S3_BUCKET:YOUR_S3_BUCKET}"),
-                Map.entry("ateng.boot.storage.s3.access-key", "${SOLID_S3_ACCESS_KEY:YOUR_S3_ACCESS_KEY}"),
-                Map.entry("ateng.boot.storage.s3.secret-key", "${SOLID_S3_SECRET_KEY:YOUR_S3_SECRET_KEY}"),
+                Map.entry("ateng.boot.storage.s3.endpoint", "${SOLID_S3_ENDPOINT}"),
+                Map.entry("ateng.boot.storage.s3.bucket", "${SOLID_S3_BUCKET}"),
+                Map.entry("ateng.boot.storage.s3.access-key", "${SOLID_S3_ACCESS_KEY}"),
+                Map.entry("ateng.boot.storage.s3.secret-key", "${SOLID_S3_SECRET_KEY}"),
+                Map.entry("ateng.boot.storage.s3.region", "${SOLID_S3_REGION:us-east-1}"),
+                Map.entry("ateng.boot.storage.s3.domain", "${SOLID_S3_DOMAIN:}"),
+                Map.entry("ateng.boot.storage.local.base-path", "${SOLID_STORAGE_LOCAL_PATH:/opt/app/data/storage}"),
+                Map.entry("ateng.boot.storage.local.domain", "${SOLID_STORAGE_LOCAL_DOMAIN:}"),
+                Map.entry("ateng.boot.storage.local.secret-key", "${SOLID_STORAGE_LOCAL_SECRET:}"),
                 Map.entry("ateng.boot.storage.local.download-endpoint-enabled", true),
                 Map.entry("ateng.boot.storage.local.upload-endpoint-enabled", false),
                 Map.entry("ateng.boot.storage.guard.enabled", true),
@@ -464,8 +471,6 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,dynamicDatasource,redis")
         ));
         assertThat(system.getProperty("spring.datasource.driver-class-name")).isEqualTo("${SOLID_DB_DRIVER:}");
-        assertThat(String.valueOf(system.getProperty("spring.datasource.url")))
-                .startsWith("${SOLID_DB_URL:jdbc:mysql://YOUR_DB_HOST:3306/ateng_solid?");
         assertListEquals(system, "spring.flyway.locations",
                 "classpath:db/migration/system/{vendor}");
         assertListEquals(system, "ateng.boot.satoken.super-admin-roles", "super_admin");

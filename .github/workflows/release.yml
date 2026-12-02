@@ -79,7 +79,7 @@ jobs:
       - name: 探测 Dockerfile 存在性
         id: probe
         run: |
-          if [ -f Dockerfile ] || [ -f docker/Dockerfile ]; then
+          if [ -f deploy/docker/Dockerfile ]; then
             echo "has_dockerfile=true" >> "$GITHUB_OUTPUT"
           else
             echo "has_dockerfile=false" >> "$GITHUB_OUTPUT"
@@ -235,18 +235,35 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   publish-docker:
-    name: 构建并推送多架构容器镜像 (GHCR)
+    name: 构建并推送多架构容器镜像 (GHCR · ${{ matrix.image_name }})
     runs-on: ubuntu-latest
     needs: [build-artifacts]
     if: needs.build-artifacts.outputs.has_dockerfile == 'true'
-    timeout-minutes: 25
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - image_name: ateng-solid-server
+            module_path: ateng-solid-bootstrap
+            app_port: "28100"
+            management_port: "29100"
+          - image_name: ateng-solid-cloud-gateway
+            module_path: ateng-solid-cloud/ateng-solid-cloud-gateway
+            app_port: "28100"
+            management_port: "29100"
+          - image_name: ateng-solid-cloud-auth
+            module_path: ateng-solid-cloud/ateng-solid-cloud-auth
+            app_port: "28101"
+            management_port: "29101"
+          - image_name: ateng-solid-cloud-system
+            module_path: ateng-solid-cloud/ateng-solid-cloud-system
+            app_port: "28102"
+            management_port: "29102"
     steps:
-      - name: 转换仓库名为小写
-        run: echo "REPO_LC=${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
-
       - name: 检出源码
         uses: actions/checkout@v4
 
@@ -261,28 +278,285 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: 提取镜像标签
+      - name: 计算两级 GHCR 镜像坐标与标签
         id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: |
-            ghcr.io/${{ env.REPO_LC }}
-          flavor: |
-            latest=${{ needs.build-artifacts.outputs.is_prerelease != 'true' }}
-          tags: |
-            type=semver,pattern={{version}},value=${{ needs.build-artifacts.outputs.tag_name }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ needs.build-artifacts.outputs.tag_name }}
-            type=sha,format=short
+        run: |
+          OWNER_LC="${GITHUB_REPOSITORY_OWNER,,}"
+          IMAGE_REPO="ghcr.io/${OWNER_LC}/${{ matrix.image_name }}"
+          RAW_VERSION="${{ needs.build-artifacts.outputs.raw_version }}"
+          SAFE_VERSION="${RAW_VERSION//+/_}"
+          IS_PRERELEASE="${{ needs.build-artifacts.outputs.is_prerelease }}"
+          TAGS="${IMAGE_REPO}:${SAFE_VERSION}"
+          if [ "${IS_PRERELEASE}" != "true" ]; then
+            MAJOR_MINOR="$(printf '%s' "${RAW_VERSION}" | sed -E 's/^([0-9]+\.[0-9]+)\..*$/\1/')"
+            TAGS="${TAGS},${IMAGE_REPO}:${MAJOR_MINOR},${IMAGE_REPO}:latest"
+          fi
+          {
+            echo "image_repo=${IMAGE_REPO}"
+            echo "tags=${TAGS}"
+          } >> "${GITHUB_OUTPUT}"
 
       - name: 构建并推送多架构镜像
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: .
+          file: deploy/docker/Dockerfile
           push: true
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            MODULE_PATH=${{ matrix.module_path }}
+            APP_PORT=${{ matrix.app_port }}
+            MANAGEMENT_PORT=${{ matrix.management_port }}
+            APP_VERSION=${{ needs.build-artifacts.outputs.raw_version }}
+          labels: |
+            org.opencontainers.image.title=${{ matrix.image_name }}
+            org.opencontainers.image.version=${{ needs.build-artifacts.outputs.tag_name }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.licenses=Apache-2.0
           provenance: false
           sbom: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.image_name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image_name }}
+
+      - name: 校验多架构清单 Digest 并输出元数据
+        env:
+          IMAGE_NAME: ${{ matrix.image_name }}
+          IMAGE_REPO: ${{ steps.meta.outputs.image_repo }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          if [[ ! "${DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::多架构清单 Digest 格式非法：${DIGEST}"
+            exit 1
+          fi
+          MANIFEST_RAW="$(docker buildx imagetools inspect --raw "${IMAGE_REPO}@${DIGEST}")"
+          grep -Fq '"amd64"' <<< "${MANIFEST_RAW}"
+          grep -Fq '"arm64"' <<< "${MANIFEST_RAW}"
+          python3 - <<'PYEOF'
+          import json
+          import os
+
+          tags = [item.split(":")[-1] for item in os.environ["TAGS"].split(",") if item]
+          out_dir = os.path.join(os.environ["RUNNER_TEMP"], "docker-meta")
+          os.makedirs(out_dir, exist_ok=True)
+          record = {
+              "name": os.environ["IMAGE_NAME"],
+              "image_repo": os.environ["IMAGE_REPO"],
+              "tags": tags,
+              "digest": os.environ["DIGEST"],
+          }
+          with open(os.path.join(out_dir, f"{os.environ['IMAGE_NAME']}.json"), "w", encoding="utf-8") as fh:
+              json.dump(record, fh, ensure_ascii=False, indent=2)
+          PYEOF
+
+      - name: 上传镜像元数据制品
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-meta-${{ matrix.image_name }}
+          path: ${{ runner.temp }}/docker-meta/${{ matrix.image_name }}.json
+          if-no-files-found: error
+          retention-days: 1
+
+  mirror-acr-images:
+    name: 非阻断同步双架构镜像至阿里云 ACR
+    needs: [build-artifacts, publish-docker]
+    if: ${{ needs.build-artifacts.outputs.has_dockerfile == 'true' && vars.ACR_REGISTRY != '' && vars.ACR_NAMESPACE != '' }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      synced: ${{ steps.sync.outputs.synced }}
+    steps:
+      - name: 检查 ACR 登录凭据配置
+        id: acr_gate
+        env:
+          ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
+          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
+        run: |
+          if [ -z "${ACR_USERNAME}" ] || [ -z "${ACR_PASSWORD}" ]; then
+            echo "enabled=false" >> "${GITHUB_OUTPUT}"
+            echo "::notice::未配置 ACR_USERNAME 或 ACR_PASSWORD，跳过阿里云 ACR 同步。"
+          else
+            echo "enabled=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: 下载 GHCR 镜像元数据
+        if: steps.acr_gate.outputs.enabled == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: docker-meta-*
+          path: ${{ runner.temp }}/acr-meta
+
+      - name: 登录 GHCR（源仓库）
+        if: steps.acr_gate.outputs.enabled == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 登录阿里云 ACR（目标仓库）
+        if: steps.acr_gate.outputs.enabled == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ vars.ACR_REGISTRY }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+
+      - name: 安装并校验 crane CLI（v0.22.1）
+        if: steps.acr_gate.outputs.enabled == 'true'
+        run: |
+          CRANE_VERSION="v0.22.1"
+          CRANE_SHA256="0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0"
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "${TMP_DIR}"' EXIT
+          curl -fsSL "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz" -o "${TMP_DIR}/crane.tar.gz"
+          echo "${CRANE_SHA256}  ${TMP_DIR}/crane.tar.gz" | sha256sum -c -
+          tar -xzf "${TMP_DIR}/crane.tar.gz" -C "${TMP_DIR}"
+          CRANE_BIN="$(find "${TMP_DIR}" -maxdepth 2 -type f -name crane | head -n 1)"
+          test -n "${CRANE_BIN}" && test -s "${CRANE_BIN}"
+          sudo install -m 0755 "${CRANE_BIN}" /usr/local/bin/crane
+
+      - name: 零重编同步双架构镜像至阿里云 ACR
+        id: sync
+        if: steps.acr_gate.outputs.enabled == 'true'
+        env:
+          ACR_REGISTRY: ${{ vars.ACR_REGISTRY }}
+          ACR_NAMESPACE: ${{ vars.ACR_NAMESPACE }}
+          META_ROOT: ${{ runner.temp }}/acr-meta
+        run: |
+          python3 - <<'PYEOF'
+          import glob
+          import json
+          import os
+          import subprocess
+          import sys
+          import time
+
+          acr_registry = os.environ["ACR_REGISTRY"].strip().rstrip("/")
+          acr_namespace = os.environ["ACR_NAMESPACE"].strip().strip("/")
+          meta_root = os.environ["META_ROOT"]
+          acr_prefix = f"{acr_registry}/{acr_namespace}"
+
+          def run_cmd(cmd, retries=3):
+              delays = (5, 15, 0)
+              last_err = ""
+              for attempt in range(retries):
+                  proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                  if proc.returncode == 0:
+                      return proc.stdout
+                  last_err = proc.stdout.strip()
+                  if attempt < retries - 1:
+                      time.sleep(delays[attempt])
+              raise RuntimeError(f"命令失败：{' '.join(cmd)}\n{last_err}")
+
+          records = []
+          for path in sorted(glob.glob(os.path.join(meta_root, "docker-meta-*", "*.json"))):
+              with open(path, encoding="utf-8") as fh:
+                  records.append(json.load(fh))
+          assert records, "未发现镜像元数据制品"
+
+          summary_rows = []
+          failures = []
+          for item in records:
+              src_ref = f"{item['image_repo']}@{item['digest']}"
+              dst_repo = f"{acr_prefix}/{item['name']}"
+              tags = item["tags"]
+              primary_dst = f"{dst_repo}:{tags[0]}"
+              try:
+                  run_cmd(["crane", "copy", src_ref, primary_dst], retries=3)
+                  manifest_raw = run_cmd(["crane", "manifest", primary_dst], retries=2)
+                  if '"amd64"' not in manifest_raw or '"arm64"' not in manifest_raw:
+                      raise RuntimeError(f"ACR 清单缺少双架构记录：{primary_dst}")
+                  for extra_tag in tags[1:]:
+                      try:
+                          run_cmd(["crane", "tag", primary_dst, extra_tag], retries=2)
+                      except RuntimeError:
+                          run_cmd(["crane", "copy", src_ref, f"{dst_repo}:{extra_tag}"], retries=3)
+                  summary_rows.append((dst_repo, ", ".join(tags), "同步成功", item["digest"]))
+              except Exception as exc:
+                  err_msg = str(exc).splitlines()[0]
+                  failures.append(f"{item['name']}: {err_msg}")
+                  summary_rows.append((dst_repo, ", ".join(tags), f"同步失败（已非阻断降级）：{err_msg}", item["digest"]))
+                  print(f"::warning::阿里云 ACR 镜像同步失败（{item['name']}）：{exc}", flush=True)
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as sf:
+                  sf.write("### 阿里云 ACR 国内镜像源同步结果\n\n")
+                  sf.write("| 目标仓库 | 同步标签 | 状态 | Digest |\n")
+                  sf.write("| :--- | :--- | :--- | :--- |\n")
+                  for repo, tag_str, status, digest in summary_rows:
+                      sf.write(f"| `{repo}` | `{tag_str}` | {status} | `{digest}` |\n")
+                  sf.write("\n")
+
+          gh_out = os.environ.get("GITHUB_OUTPUT")
+          if gh_out:
+              with open(gh_out, "a", encoding="utf-8") as out_fh:
+                  out_fh.write(f"synced={'false' if failures or not records else 'true'}\n")
+
+          if failures:
+              sys.exit(1)
+          PYEOF
+
+  deploy-server:
+    name: 非阻断更新部署服务器容器 (backend)
+    needs: [build-artifacts, mirror-acr-images]
+    if: ${{ needs.build-artifacts.outputs.has_dockerfile == 'true' && needs.build-artifacts.outputs.is_prerelease != 'true' && needs.mirror-acr-images.outputs.synced == 'true' }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: 检查服务器 SSH 凭据配置
+        id: ssh_gate
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          if [ -z "${SSH_HOST}" ] || [ -z "${SSH_USER}" ] || [ -z "${SSH_PRIVATE_KEY}" ]; then
+            echo "enabled=false" >> "${GITHUB_OUTPUT}"
+            echo "::notice::未配置完整 SSH_HOST / SSH_USER / SSH_PRIVATE_KEY，跳过自动更新服务器。"
+          else
+            echo "enabled=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: 远程执行服务器更新脚本
+        if: steps.ssh_gate.outputs.enabled == 'true'
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/data/ateng-solid' }}
+          DEPLOY_TARGET: backend
+        run: |
+          KEY_FILE="$(mktemp)"
+          trap 'rm -f "${KEY_FILE}"' EXIT
+          printf '%s\n' "${SSH_PRIVATE_KEY}" | tr -d '\r' > "${KEY_FILE}"
+          chmod 600 "${KEY_FILE}"
+          ssh -i "${KEY_FILE}" \
+            -p "${SSH_PORT:-22}" \
+            -o StrictHostKeyChecking=accept-new \
+            -o ConnectTimeout=15 \
+            -o ServerAliveInterval=15 \
+            -o BatchMode=yes \
+            "${SSH_USER}@${SSH_HOST}" \
+            bash -s -- "${DEPLOY_DIR}" "${DEPLOY_TARGET}" <<'REMOTE_EOF'
+          set -euo pipefail
+          DEPLOY_DIR="$1"
+          DEPLOY_TARGET="$2"
+          if [ ! -x "${DEPLOY_DIR}/update.sh" ]; then
+            echo "::warning::未在服务器检测到可执行脚本 ${DEPLOY_DIR}/update.sh，跳过本次自动更新。"
+            exit 1
+          fi
+          "${DEPLOY_DIR}/update.sh" "${DEPLOY_TARGET}"
+          REMOTE_EOF

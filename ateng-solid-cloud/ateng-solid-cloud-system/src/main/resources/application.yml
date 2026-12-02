@@ -83,6 +83,7 @@ dubbo:
     protocol: tri
   registry:
     address: nacos://${spring.cloud.nacos.server-addr}
+    group: ${SOLID_NACOS_GROUP:DEFAULT_GROUP}
     register-mode: interface
     username: ${SOLID_NACOS_USERNAME:}
     password: ${SOLID_NACOS_PASSWORD:}

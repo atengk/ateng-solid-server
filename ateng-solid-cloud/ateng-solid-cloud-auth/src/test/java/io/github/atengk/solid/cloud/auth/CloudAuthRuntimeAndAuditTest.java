@@ -430,6 +430,7 @@ class CloudAuthRuntimeAndAuditTest {
         assertThat(base.getProperty("ateng.boot.async.pools.password-hash.await-termination")).isEqualTo("15s");
         assertThat(base.getProperty("dubbo.application.qos-enable")).isEqualTo(false);
         assertThat(base.getProperty("dubbo.application.register-mode")).isEqualTo("interface");
+        assertThat(base.getProperty("dubbo.registry.group")).isEqualTo("${SOLID_NACOS_GROUP:DEFAULT_GROUP}");
         assertThat(base.getProperty("dubbo.registry.register-mode")).isEqualTo("interface");
         assertThat(base.getProperty("dubbo.registry.username")).isEqualTo("${SOLID_NACOS_USERNAME:}");
         assertThat(base.getProperty("dubbo.registry.password")).isEqualTo("${SOLID_NACOS_PASSWORD:}");
@@ -485,6 +486,8 @@ class CloudAuthRuntimeAndAuditTest {
         assertThat(prod.getProperty("spring.data.redis.password")).isEqualTo("${SOLID_REDIS_PASSWORD}");
         assertThat(prod.getProperty("ateng.solid.auth.session-handle-secret"))
                 .isEqualTo("${SOLID_AUTH_SESSION_HANDLE_SECRET}");
+        assertThat(prod.getProperty("ateng.boot.satoken.token.active-timeout"))
+                .isEqualTo("${SOLID_SATOKEN_ACTIVE_TIMEOUT:30m}");
         assertThat(prod.getProperty("ateng.cloud.nacos.network.fail-on-loopback"))
                 .isEqualTo("${SOLID_NACOS_FAIL_ON_LOOPBACK:true}");
         assertThat(prod.getProperty("management.server.port")).isEqualTo("${SOLID_AUTH_MANAGEMENT_PORT:29101}");
