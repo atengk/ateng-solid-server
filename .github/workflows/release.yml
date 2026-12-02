@@ -554,9 +554,13 @@ jobs:
           set -euo pipefail
           DEPLOY_DIR="$1"
           DEPLOY_TARGET="$2"
-          if [ ! -x "${DEPLOY_DIR}/update.sh" ]; then
-            echo "::warning::未在服务器检测到可执行脚本 ${DEPLOY_DIR}/update.sh，跳过本次自动更新。"
+          if [ -x "${DEPLOY_DIR}/deploy.sh" ]; then
+            "${DEPLOY_DIR}/deploy.sh" update "${DEPLOY_TARGET}"
+          elif [ -x "${DEPLOY_DIR}/update.sh" ]; then
+            echo "::warning::服务器仍在使用已废弃的 ${DEPLOY_DIR}/update.sh，建议尽快迁移至 deploy.sh。"
+            "${DEPLOY_DIR}/update.sh" "${DEPLOY_TARGET}"
+          else
+            echo "::warning::未在服务器检测到可执行脚本 ${DEPLOY_DIR}/deploy.sh（或兼容旧版 update.sh），跳过本次自动更新。"
             exit 1
           fi
-          "${DEPLOY_DIR}/update.sh" "${DEPLOY_TARGET}"
           REMOTE_EOF
