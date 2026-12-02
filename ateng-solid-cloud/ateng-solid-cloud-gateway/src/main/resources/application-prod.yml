@@ -1,0 +1,101 @@
+# ==============================================================================
+# 生产环境配置基线（网关无库无存储壳仅要求 Nacos 与 Redis 零默认值 Fail-Fast）
+# ==============================================================================
+
+spring:
+  config:
+    import:
+      - "optional:nacos:ateng-solid-common.yaml?group=${SOLID_NACOS_GROUP:DEFAULT_GROUP}"
+      - "optional:nacos:${spring.application.name}.yaml?group=${SOLID_NACOS_GROUP:DEFAULT_GROUP}"
+  cloud:
+    nacos:
+      server-addr: ${SOLID_NACOS_SERVER}
+    gateway:
+      globalcors:
+        # 生产默认关闭跨域托管且允许来源留空（路由层与 HandlerMapping 双重 Fail-Closed）
+        add-to-simple-url-handler-mapping: ${SOLID_CORS_ENABLED:false}
+        cors-configurations:
+          '[/**]':
+            allowed-origins: ${SOLID_CORS_ALLOWED_ORIGINS:}
+            allowed-methods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+              - PATCH
+              - OPTIONS
+            allowed-headers:
+              - "*"
+            exposed-headers:
+              - X-Trace-Id
+              - Content-Disposition
+            allow-credentials: ${SOLID_CORS_ALLOW_CREDENTIALS:false}
+            max-age: 3600
+  data:
+    redis:
+      host: ${SOLID_REDIS_HOST}
+      port: ${SOLID_REDIS_PORT:6379}
+      password: ${SOLID_REDIS_PASSWORD}
+      database: ${SOLID_REDIS_DATABASE:0}
+      lettuce:
+        pool:
+          enabled: true
+          max-active: ${SOLID_REDIS_POOL_MAX:16}
+          max-idle: ${SOLID_REDIS_POOL_MAX_IDLE:8}
+          min-idle: ${SOLID_REDIS_POOL_MIN_IDLE:4}
+          max-wait: ${SOLID_REDIS_POOL_MAX_WAIT:3s}
+          time-between-eviction-runs: 30s
+
+management:
+  server:
+    port: ${SOLID_GATEWAY_MANAGEMENT_PORT:29100}
+    address: ${SOLID_MANAGEMENT_ADDRESS:127.0.0.1}
+  endpoints:
+    web:
+      exposure:
+        include: ${SOLID_ACTUATOR_EXPOSURE_INCLUDE:health,info,prometheus,atengGateway,nacosService}
+  endpoint:
+    health:
+      show-details: ${SOLID_ACTUATOR_SHOW_DETAILS:never}
+      group:
+        liveness:
+          show-details: ${SOLID_ACTUATOR_SHOW_DETAILS:never}
+        readiness:
+          show-details: ${SOLID_ACTUATOR_SHOW_DETAILS:never}
+
+ateng:
+  cloud:
+    nacos:
+      network:
+        fail-on-loopback: ${SOLID_NACOS_FAIL_ON_LOOPBACK:true}
+    gateway:
+      openapi:
+        enabled: false
+        guard-mode: DISABLED
+  boot:
+    core:
+      logging:
+        console:
+          enabled: true
+        file:
+          enabled: ${SOLID_LOG_FILE_ENABLED:true}
+          path: ${SOLID_LOG_PATH:logs}
+          max-file-size: ${SOLID_LOG_MAX_FILE_SIZE:100MB}
+          max-history: ${SOLID_LOG_MAX_HISTORY:30}
+          total-size-cap: ${SOLID_LOG_TOTAL_SIZE_CAP:10GB}
+          split-error: true
+          clean-history-on-start: false
+    observability:
+      metrics:
+        common-tags:
+          env: prod
+      security:
+        stealth-mode: true
+        token: ${SOLID_ACTUATOR_TOKEN:}
+        allowed-ip-ranges: ${SOLID_ACTUATOR_ALLOWED_IPS:127.0.0.1,::1}
+        trusted-proxies: ${SOLID_TRUSTED_PROXIES:}
+
+logging:
+  level:
+    root: INFO
+    io.github.atengk.solid: INFO

@@ -1,0 +1,43 @@
+# ==============================================================================
+# ateng-solid-server 单体形态（bootstrap）极简 Docker Compose 编排
+# 遵循单应用交付边界：不捆绑数据库、Redis 或对象存储，外部依赖请通过 .env 注入
+# 启动命令：docker compose -f deploy/compose/compose.yaml up -d --build
+# ==============================================================================
+services:
+  server:
+    image: ${APP_IMAGE:-ghcr.io/atengk/ateng-solid-server:latest}
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      args:
+        BASE_IMAGE_REGISTRY: ${BASE_IMAGE_REGISTRY:-docker.io}
+        BASE_JRE_IMAGE: ${BASE_JRE_IMAGE:-ghcr.io/atengk/openjdk21-jre:21-bookworm}
+        MAVEN_MIRROR_URL: ${MAVEN_MIRROR_URL:-}
+        APP_VERSION: ${APP_VERSION:-}
+        MODULE_PATH: ateng-solid-bootstrap
+        APP_PORT: "28100"
+        MANAGEMENT_PORT: "29100"
+    env_file:
+      - path: .env
+        required: false
+    ports:
+      - "${BIND_HOST:-0.0.0.0}:${SOLID_SERVER_PORT:-28100}:28100"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - server_logs:/opt/app/logs
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      JAVA_TOOL_OPTIONS: ${SERVER_JAVA_OPTS:--Xms256m -Xmx512m -XX:+ExitOnOutOfMemoryError}
+      SOLID_SERVER_PORT: "28100"
+      SOLID_MANAGEMENT_PORT: "29100"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "3"
+    restart: unless-stopped
+
+volumes:
+  server_logs: {}

@@ -1,0 +1,158 @@
+package io.github.atengk.solid.cloud.system;
+
+import io.github.atengk.solid.cloud.system.facade.RemoteAuditLogDubboFacade;
+import io.github.atengk.solid.cloud.system.facade.RemotePermissionDubboFacade;
+import io.github.atengk.solid.cloud.system.facade.RemoteTenantDubboFacade;
+import io.github.atengk.solid.cloud.system.facade.RemoteUserDubboFacade;
+import io.github.atengk.solid.system.api.command.LoginAuditCommand;
+import io.github.atengk.solid.system.api.command.OperateAuditCommand;
+import io.github.atengk.solid.system.api.command.UpdatePersonalProfileCommand;
+import io.github.atengk.solid.system.api.command.UploadAvatarCommand;
+import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
+import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
+import io.github.atengk.solid.system.api.dto.AvatarUploadDTO;
+import io.github.atengk.solid.system.api.dto.PersonalProfileDTO;
+import io.github.atengk.solid.system.api.dto.RouteMenuDTO;
+import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
+import io.github.atengk.solid.system.api.service.RemoteAuditLogService;
+import io.github.atengk.solid.system.api.service.RemotePermissionService;
+import io.github.atengk.solid.system.api.service.RemoteTenantService;
+import io.github.atengk.solid.system.api.service.RemoteUserService;
+import org.apache.dubbo.config.annotation.DubboService;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
+
+/**
+ * 4 个薄 {@link DubboService} 门面 1:1 参数与返回值透传单元测试（覆盖全部 17 个远程契约方法）。
+ *
+ * @author Ateng
+ * @since 2026-11-29
+ */
+class RemoteDubboFacadesUnitTest {
+
+    @Test
+    @DisplayName("RemoteUserDubboFacade 应当标注 @DubboService 并 1:1 透传全部 8 个方法")
+    void shouldDelegateAll8MethodsOnRemoteUserDubboFacade() {
+        assertThat(RemoteUserDubboFacade.class.isAnnotationPresent(DubboService.class)).isTrue();
+        RemoteUserService delegate = mock(RemoteUserService.class);
+        RemoteUserDubboFacade facade = new RemoteUserDubboFacade(delegate);
+
+        AdminAuthUserDTO authUser = AdminAuthUserDTO.builder().userId(1L).username("superadmin").build();
+        when(delegate.getAuthUserByUsername(0L, "superadmin")).thenReturn(authUser);
+        assertThat(facade.getAuthUserByUsername(0L, "superadmin")).isSameAs(authUser);
+        verify(delegate).getAuthUserByUsername(0L, "superadmin");
+
+        when(delegate.getAuthUserById(0L, 1L)).thenReturn(authUser);
+        assertThat(facade.getAuthUserById(0L, 1L)).isSameAs(authUser);
+        verify(delegate).getAuthUserById(0L, 1L);
+
+        AdminProfileDTO adminProfile = AdminProfileDTO.builder().userId(1L).tenantId(2001L).build();
+        when(delegate.getAdminProfile(2001L, 1L)).thenReturn(adminProfile);
+        assertThat(facade.getAdminProfile(2001L, 1L)).isSameAs(adminProfile);
+        verify(delegate).getAdminProfile(2001L, 1L);
+
+        PersonalProfileDTO personalProfile = PersonalProfileDTO.builder().userId(1L).nickname("超管").build();
+        when(delegate.getPersonalProfile(0L, 1L)).thenReturn(personalProfile);
+        assertThat(facade.getPersonalProfile(0L, 1L)).isSameAs(personalProfile);
+        verify(delegate).getPersonalProfile(0L, 1L);
+
+        UpdatePersonalProfileCommand profileCmd = UpdatePersonalProfileCommand.builder().nickname("新昵称").build();
+        facade.updatePersonalProfile(0L, 1L, profileCmd);
+        verify(delegate).updatePersonalProfile(0L, 1L, profileCmd);
+
+        UploadAvatarCommand avatarCmd = UploadAvatarCommand.builder().originalFilename("a.png").build();
+        AvatarUploadDTO avatarDto = AvatarUploadDTO.builder().objectPath("avatar/0/1/a.png").build();
+        when(delegate.uploadAvatar(0L, 1L, avatarCmd)).thenReturn(avatarDto);
+        assertThat(facade.uploadAvatar(0L, 1L, avatarCmd)).isSameAs(avatarDto);
+        verify(delegate).uploadAvatar(0L, 1L, avatarCmd);
+
+        LocalDateTime pwdTime = LocalDateTime.of(2026, 11, 29, 12, 0);
+        facade.updatePasswordHash(0L, 1L, "new-hash", pwdTime);
+        verify(delegate).updatePasswordHash(0L, 1L, "new-hash", pwdTime);
+
+        facade.upgradePasswordHash(0L, 1L, "upgraded-hash");
+        verify(delegate).upgradePasswordHash(0L, 1L, "upgraded-hash");
+
+        verifyNoMoreInteractions(delegate);
+    }
+
+    @Test
+    @DisplayName("RemoteTenantDubboFacade 应当标注 @DubboService 并 1:1 透传全部 3 个方法")
+    void shouldDelegateAll3MethodsOnRemoteTenantDubboFacade() {
+        assertThat(RemoteTenantDubboFacade.class.isAnnotationPresent(DubboService.class)).isTrue();
+        RemoteTenantService delegate = mock(RemoteTenantService.class);
+        RemoteTenantDubboFacade facade = new RemoteTenantDubboFacade(delegate);
+
+        TenantAuthDTO dto = TenantAuthDTO.builder().tenantId(0L).tenantCode("000000").build();
+        when(delegate.getTenantByCode("000000")).thenReturn(dto);
+        assertThat(facade.getTenantByCode("000000")).isSameAs(dto);
+        verify(delegate).getTenantByCode("000000");
+
+        when(delegate.getTenantById(0L)).thenReturn(dto);
+        assertThat(facade.getTenantById(0L)).isSameAs(dto);
+        verify(delegate).getTenantById(0L);
+
+        when(delegate.isTenantAvailable(2001L)).thenReturn(true);
+        assertThat(facade.isTenantAvailable(2001L)).isTrue();
+        verify(delegate).isTenantAvailable(2001L);
+
+        verifyNoMoreInteractions(delegate);
+    }
+
+    @Test
+    @DisplayName("RemotePermissionDubboFacade 应当标注 @DubboService 并 1:1 透传全部 4 个方法")
+    void shouldDelegateAll4MethodsOnRemotePermissionDubboFacade() {
+        assertThat(RemotePermissionDubboFacade.class.isAnnotationPresent(DubboService.class)).isTrue();
+        RemotePermissionService delegate = mock(RemotePermissionService.class);
+        RemotePermissionDubboFacade facade = new RemotePermissionDubboFacade(delegate);
+
+        List<String> roles = List.of("super_admin");
+        when(delegate.getRoleKeysByUserId(0L, 1L)).thenReturn(roles);
+        assertThat(facade.getRoleKeysByUserId(0L, 1L)).isSameAs(roles);
+        verify(delegate).getRoleKeysByUserId(0L, 1L);
+
+        List<String> rolePerms = List.of("*:*:*");
+        when(delegate.getPermissionsByRoleKey(0L, "super_admin")).thenReturn(rolePerms);
+        assertThat(facade.getPermissionsByRoleKey(0L, "super_admin")).isSameAs(rolePerms);
+        verify(delegate).getPermissionsByRoleKey(0L, "super_admin");
+
+        List<String> directPerms = List.of("system:user:list");
+        when(delegate.getDirectPermissionsByUserId(2001L, 9001L)).thenReturn(directPerms);
+        assertThat(facade.getDirectPermissionsByUserId(2001L, 9001L)).isSameAs(directPerms);
+        verify(delegate).getDirectPermissionsByUserId(2001L, 9001L);
+
+        List<RouteMenuDTO> routes = List.of(RouteMenuDTO.builder().id(1000L).title("系统管理").build());
+        when(delegate.getRouteMenusByUserId(0L, 2001L, 1L, true, true)).thenReturn(routes);
+        assertThat(facade.getRouteMenusByUserId(0L, 2001L, 1L, true, true)).isSameAs(routes);
+        verify(delegate).getRouteMenusByUserId(0L, 2001L, 1L, true, true);
+
+        verifyNoMoreInteractions(delegate);
+    }
+
+    @Test
+    @DisplayName("RemoteAuditLogDubboFacade 应当标注 @DubboService 并 1:1 透传全部 2 个方法")
+    void shouldDelegateAll2MethodsOnRemoteAuditLogDubboFacade() {
+        assertThat(RemoteAuditLogDubboFacade.class.isAnnotationPresent(DubboService.class)).isTrue();
+        RemoteAuditLogService delegate = mock(RemoteAuditLogService.class);
+        RemoteAuditLogDubboFacade facade = new RemoteAuditLogDubboFacade(delegate);
+
+        LoginAuditCommand loginCmd = LoginAuditCommand.builder().eventId("evt-l-1").username("superadmin").build();
+        facade.recordLoginAudit(loginCmd);
+        verify(delegate).recordLoginAudit(loginCmd);
+
+        OperateAuditCommand operCmd = OperateAuditCommand.builder().eventId("evt-o-1").module("系统参数").build();
+        facade.recordOperateLog(operCmd);
+        verify(delegate).recordOperateLog(operCmd);
+
+        verifyNoMoreInteractions(delegate);
+    }
+}

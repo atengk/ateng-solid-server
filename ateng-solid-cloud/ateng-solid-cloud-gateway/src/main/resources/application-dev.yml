@@ -1,0 +1,70 @@
+spring:
+  config:
+    import:
+      - "optional:file:./ateng-solid-cloud/application-cloud-local.yml"
+      - "optional:file:../application-cloud-local.yml"
+      - "optional:classpath:application-local.yml"
+      - "optional:nacos:ateng-solid-common.yaml?group=${SOLID_NACOS_GROUP:DEFAULT_GROUP}"
+      - "optional:nacos:${spring.application.name}.yaml?group=${SOLID_NACOS_GROUP:DEFAULT_GROUP}"
+  data:
+    redis:
+      lettuce:
+        pool:
+          enabled: true
+          max-active: 8
+          max-idle: 4
+          min-idle: 2
+          max-wait: 3s
+          time-between-eviction-runs: 30s
+  cloud:
+    gateway:
+      globalcors:
+        add-to-simple-url-handler-mapping: true
+        cors-configurations:
+          '[/**]':
+            allowed-origins:
+              - "http://localhost:${SOLID_DEV_WEB_PORT:28000}"
+              - "http://127.0.0.1:${SOLID_DEV_WEB_PORT:28000}"
+            allowed-methods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+              - PATCH
+              - OPTIONS
+            allowed-headers:
+              - "*"
+            exposed-headers:
+              - X-Trace-Id
+              - Content-Disposition
+            allow-credentials: true
+            max-age: 3600
+
+sa-token:
+  active-timeout: 7200
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,atengGateway
+  endpoint:
+    health:
+      show-details: always
+      group:
+        liveness:
+          show-details: always
+        readiness:
+          show-details: always
+
+ateng:
+  boot:
+    observability:
+      metrics:
+        common-tags:
+          env: dev
+
+logging:
+  level:
+    root: INFO
+    io.github.atengk.solid: DEBUG

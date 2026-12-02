@@ -1,0 +1,65 @@
+# Context Map: ateng-solid-server
+
+`ateng-solid-server` 采用面向 `ateng-cloud` 长期同源共存的多上下文（Multi-Context）双装配架构：单体壳与 [`Spec 5`](./docs/specs/spec5-cloud-coexistence-blueprint.md) 微服务启动壳群基于同一份核心代码同源并存。本映射表作为全仓库限界上下文边界与模块依赖流向的**唯一权威入口**。
+
+---
+
+## Contexts
+
+- **[Common 公共基础底座](./ateng-solid-common/CONTEXT.md)**（`ateng-solid-common`）：全局常量、公共错误码（`100000~100999` 及跨壳共享 `101005`）、基础通用枚举（`IBaseEnum`）、上下文辅助工具与领域事件端口，零业务逻辑与持久层依赖。
+- **[System API 系统域契约层](./ateng-solid-system-api/CONTEXT.md)**（`ateng-solid-system-api`）：系统管理域对外纯 Java 契约接口（`RemoteUserService`、`RemoteTenantService`、`RemotePermissionService`、`RemoteAuditLogService`，共 17 方法）、10 个跨模块 DTO/Command 与系统域错误码（`102000~102999`）；严禁引入 Web/MyBatis/Entity/RPC 注解。
+- **[Security 共享安全护栏](./ateng-solid-security/CONTEXT.md)**（`ateng-solid-security`）：跨启动壳共用的零持久层 MVC 运行时安全装配上下文，单源承载权限回源加载器、超管切租户权威校验器、租户运行时可用性守卫与 `@OperateLog` 跨壳审计桥接；仅由 MVC 启动壳引入。
+- **[System 系统管理域](./ateng-solid-system/CONTEXT.md)**（`ateng-solid-system`）：租户与套餐、用户、角色、菜单、部门、岗位、动态字典、系统参数、枚举管控与登录/操作日志的完整后端实现，挂载 `/admin/system/**` 接口、持有 `db/migration/system/` 迁移脚本并实现 `system-api` 全部 17 个契约方法。
+- **[Auth 认证与会话中心](./ateng-solid-auth/CONTEXT.md)**（`ateng-solid-auth`）：管理端认证登录、图形验证码、防爆破锁定、密码校验、个人中心与在线会话强退（`/admin/auth/**`、`loginType="admin"`、`satoken-admin`），错误码段 `101000~101999`；只消费 `system-api` 与 `common`。
+- **[Bootstrap 单体装配中心](./ateng-solid-bootstrap/CONTEXT.md)**（`ateng-solid-bootstrap`）：单体聚合主启动宿主、五档配置文件（`application*.yml`）、本地事件桥接及 17 条共享核 ArchUnit 架构守卫集成点，与同仓 `ateng-solid-cloud/*` 微服务启动壳长期并存。
+- **[Cloud 微服务启动壳群](./ateng-solid-cloud/CONTEXT.md)**（`ateng-solid-cloud/{gateway,auth,system}`）：基于 `ateng-cloud` 极简三件套（`gateway` + `nacos` + `dubbo`）的分布式启动壳群，仅承载边缘网关鉴权/路由、薄 `@DubboService` 门面（`autowireCandidate=false`）、跨服异步审计桥接、3 套壳边界 ArchUnit 守卫、`dubbo.application.register-mode: interface` 多协议注册隔离与停机/双端口隐身装配。
+
+---
+
+## Relationships
+
+```mermaid
+flowchart TD
+    BOOT["ateng-solid-bootstrap<br/>(单体 MVC · 28100/29100)"]
+    GW["ateng-solid-cloud-gateway<br/>(WebFlux 网关 · 28100/29100)"]
+    CAUTH["ateng-solid-cloud-auth<br/>(MVC 认证壳 · 28101/29101)"]
+    CSYS["ateng-solid-cloud-system<br/>(MVC 系统壳 · 28102/29102)"]
+
+    AUTH["ateng-solid-auth<br/>(/admin/auth/** · 101xxx)"]
+    SYS["ateng-solid-system<br/>(/admin/system/** · sys_*)"]
+    SEC["ateng-solid-security<br/>(跨壳安全护栏 · 零持久层)"]
+    SYS_API["ateng-solid-system-api<br/>(Remote*Service · DTO/Command · 102xxx)"]
+    COMMON["ateng-solid-common<br/>(常量 · 公共枚举 · 100xxx)"]
+
+    BOOT --> AUTH
+    BOOT --> SYS
+    BOOT --> SEC
+
+    CAUTH --> AUTH
+    CAUTH --> SEC
+    CSYS --> SYS
+    CSYS --> SEC
+
+    AUTH -->|仅依赖纯契约| SYS_API
+    SYS -->|实现契约| SYS_API
+    SEC -->|仅依赖纯契约| SYS_API
+    AUTH --> COMMON
+    SYS --> COMMON
+    SEC --> COMMON
+    SYS_API --> COMMON
+
+    GW -.->|"HTTP /admin/auth/** + SA-SAME-TOKEN"| CAUTH
+    GW -.->|"HTTP /admin/system/** & /storage/local/download"| CSYS
+    CAUTH -.->|"Dubbo 3 Triple + 异步审计 RPC"| CSYS
+```
+
+### 模块边界与演进铁律
+1. **单向无环流与零污染**：禁止 `auth` 依赖 `system` 或 `security`；禁止 `system` 依赖 `auth` 或 `security`；禁止 `common` 反向依赖任何上层或 `security`；禁止 `system-api` 依赖 Web/ORM/RPC 注解；禁止 `cloud-gateway` 引入 Servlet/ORM/`security`/`system`/`auth`。
+2. **零跨模块 JOIN 与外键**：各服务域数据库表无物理外键，`cloud-system` 默认与单体共用 `${SOLID_DB_URL}` 数据源并通过参数化 `${SOLID_FLYWAY_TABLE:flyway_schema_history}` 兼容本地同库切换与独立分库/逻辑隔离演进。
+3. **零 MQ 异步审计与门面隔离**：`auth` 登录日志与 `@OperateLog` 在单体期走 Spring 本地事件/直调，在 Cloud 壳走受管异步线程池 + `Dubbo` 异步 `RemoteAuditLogService` 幂等落库（失败仅记日志不阻断主业务）；`cloud-system` 仅允许薄 `@DubboService` 门面委托原实现。
+
+---
+
+## Architectural Decisions
+
+架构演进与关键技术选型索引见 **[架构决策记录看板 (docs/adr/README.md)](./docs/adr/README.md)**。

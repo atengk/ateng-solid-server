@@ -1,0 +1,155 @@
+server:
+  port: ${SOLID_GATEWAY_PORT:28100}
+  shutdown: graceful
+
+spring:
+  application:
+    name: ateng-solid-cloud-gateway
+  profiles:
+    active: dev
+  main:
+    web-application-type: reactive
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  data:
+    redis:
+      connect-timeout: 5s
+      timeout: 3s
+      shutdown-timeout: 100ms
+  cloud:
+    nacos:
+      server-addr: ${SOLID_NACOS_SERVER:127.0.0.1:8848}
+      namespace: ${SOLID_NACOS_NAMESPACE:}
+      username: ${SOLID_NACOS_USERNAME:}
+      password: ${SOLID_NACOS_PASSWORD:}
+      discovery:
+        enabled: true
+        group: ${SOLID_NACOS_GROUP:DEFAULT_GROUP}
+      config:
+        enabled: true
+        group: ${SOLID_NACOS_GROUP:DEFAULT_GROUP}
+        file-extension: yaml
+    gateway:
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_FIRST
+      routes:
+        - id: solid-auth
+          uri: lb://ateng-solid-cloud-auth
+          predicates:
+            - Path=/admin/auth/**
+        - id: solid-system
+          uri: lb://ateng-solid-cloud-system
+          predicates:
+            - Path=/admin/system/**
+        - id: solid-storage-local
+          uri: lb://ateng-solid-cloud-system
+          predicates:
+            - Path=/storage/local/download
+
+sa-token:
+  token-name: satoken
+  timeout: 86400
+  active-timeout: ${SOLID_GATEWAY_SATOKEN_ACTIVE_TIMEOUT_SECONDS:1800}
+  is-concurrent: true
+  is-share: false
+  token-style: uuid
+  is-log: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState,ping
+        readiness:
+          include: readinessState,redis
+  health:
+    db:
+      enabled: false
+  info:
+    # 显式覆写底层 ObservabilityEnvironmentPostProcessor 默认值，防止暴露运行环境变量
+    env:
+      enabled: false
+    build:
+      enabled: true
+
+ateng:
+  cloud:
+    nacos:
+      drain-timeout: 5s
+      network:
+        fail-on-loopback: ${SOLID_NACOS_FAIL_ON_LOOPBACK:false}
+    gateway:
+      enabled: true
+      connect-timeout: 3s
+      response-timeout: 10s
+      max-in-memory-size: 2MB
+      dynamic-route:
+        enabled: ${SOLID_GATEWAY_DYNAMIC_ROUTE_ENABLED:true}
+        data-id: gateway-routes.json
+        group: ${SOLID_NACOS_GROUP:DEFAULT_GROUP}
+        timeout: 5s
+      endpoint:
+        enabled: true
+        # C10: 禁用短横线路径重映射，防止主端口产生无保护 /actuator/ateng-gateway 旁路
+        hyphenated-path: false
+      security-headers:
+        enabled: true
+        content-type-options: nosniff
+        frame-options: SAMEORIGIN
+        xss-protection: "1; mode=block"
+        referrer-policy: strict-origin-when-cross-origin
+      security:
+        enabled: true
+        path-validation-enabled: true
+        trace-enabled: true
+        header-sanitize-enabled: true
+        client-ip-enabled: true
+        trusted-proxy-count: ${SOLID_GATEWAY_TRUSTED_PROXY_COUNT:1}
+        ip-filter-enabled: true
+        sa-token-enabled: true
+        same-token-enabled: true
+        sa-token-redis-dao-enabled: true
+        sa-token-redis-timeout: 3s
+        default-login-type: admin
+        login-type-mappings:
+          admin:
+            - /admin/**
+        exclude-paths:
+          - /admin/auth/captcha
+          - /admin/auth/login
+          - /storage/local/download
+      tenant:
+        enabled: true
+        header-name: X-Tenant-Id
+        allow-header: false
+        allow-super-admin-switch: true
+        platform-tenant-ids:
+          - "0"
+        # 显式收紧超管角色清单为 super_admin，彻底剔除底座默认的 "admin" 角色防越权
+        super-admin-roles:
+          - super_admin
+  boot:
+    observability:
+      health:
+        cache-ttl: 15s
+        dynamic-datasource:
+          enabled: false
+        storage:
+          enabled: false
+      security:
+        whitelisted-endpoints:
+          - health
+          - info
+          - prometheus
+
+logging:
+  charset:
+    console: UTF-8
+    file: UTF-8

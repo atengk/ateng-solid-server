@@ -1,0 +1,206 @@
+# ==============================================================================
+# ateng-solid 微服务系统中心配置模板 (Data ID: ateng-solid-cloud-system.yaml)
+# 所属 Group: DEFAULT_GROUP（或由 SOLID_NACOS_GROUP 指定）
+# 适用范围: 仅限 ateng-solid-cloud-system（有库 MVC + Dubbo Triple Provider 启动壳）
+# 约束说明:
+#   1. 严禁写入 ateng.solid.auth.*；加密密钥、库连接与存储凭据采用零默认值 ${SOLID_*} Fail-Fast，避免遮蔽 prod 校验；
+#   2. 多租户开关需同步保持 ateng.boot.mybatis-plus.tenant.enabled 与 ateng.solid.tenant.enabled 一致；
+#   3. 严禁使用 @RefreshScope；本文件绑定于 @ConfigurationProperties，变更后滚动重启生效。
+# ==============================================================================
+
+server:
+  port: ${SOLID_SYSTEM_PORT:28102}
+  shutdown: graceful
+
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 25s
+  datasource:
+    driver-class-name: ${SOLID_DB_DRIVER:}
+    # MySQL 示例: jdbc:mysql://YOUR_DB_HOST:3306/ateng_solid?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=true&allowPublicKeyRetrieval=false
+    # PostgreSQL 示例: jdbc:postgresql://YOUR_DB_HOST:5432/ateng_solid?currentSchema=public&TimeZone=Asia/Shanghai
+    url: ${SOLID_DB_URL}
+    username: ${SOLID_DB_USERNAME}
+    password: ${SOLID_DB_PASSWORD}
+    hikari:
+      pool-name: ateng-solid-hikari
+      minimum-idle: ${SOLID_DB_POOL_MIN:5}
+      maximum-pool-size: ${SOLID_DB_POOL_MAX:20}
+      connection-timeout: ${SOLID_DB_CONNECTION_TIMEOUT_MS:10000}
+      validation-timeout: ${SOLID_DB_VALIDATION_TIMEOUT_MS:3000}
+      idle-timeout: ${SOLID_DB_IDLE_TIMEOUT_MS:600000}
+      max-lifetime: ${SOLID_DB_MAX_LIFETIME_MS:1680000}
+      keepalive-time: ${SOLID_DB_KEEPALIVE_TIME_MS:300000}
+      leak-detection-threshold: ${SOLID_DB_LEAK_DETECTION_MS:30000}
+  flyway:
+    enabled: ${SOLID_FLYWAY_ENABLED:false}
+    locations:
+      - classpath:db/migration/system/{vendor}
+    table: ${SOLID_FLYWAY_TABLE:flyway_schema_history}
+    validate-on-migrate: true
+    out-of-order: false
+
+dubbo:
+  application:
+    qos-enable: false
+    register-mode: interface
+    protocol: tri
+  protocol:
+    name: tri
+    port: ${SOLID_DUBBO_PORT:30102}
+    serialization: fastjson2
+
+management:
+  server:
+    port: ${SOLID_SYSTEM_MANAGEMENT_PORT:29102}
+    address: ${SOLID_MANAGEMENT_ADDRESS:127.0.0.1}
+  endpoints:
+    web:
+      exposure:
+        include: ${SOLID_ACTUATOR_EXPOSURE_INCLUDE:health,info,prometheus,preStop,nacosService}
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,dynamicDatasource,redis
+
+ateng:
+  cloud:
+    dubbo:
+      same-token:
+        enabled: true
+        check: true
+  boot:
+    web:
+      trusted-proxies: ${SOLID_TRUSTED_PROXIES:}
+      cors:
+        enabled: false
+      enum:
+        enabled: true
+        endpoint-enabled: false
+        scan-packages:
+          - io.github.atengk.solid
+          - io.github.atengk.boot.core.audit
+      shutdown:
+        enabled: true
+        drain-timeout: 5s
+        poll-interval: 100ms
+        smart-lifecycle-enabled: true
+        actuator-endpoint-enabled: true
+        mvc-endpoint-enabled: false
+      ratelimit:
+        enabled: true
+        key-prefix: "${SOLID_REDIS_KEY_PREFIX:solid:}rate_limit:"
+        fail-open: true
+      idempotent:
+        enabled: true
+        key-prefix: "${SOLID_REDIS_KEY_PREFIX:solid:}idempotent:"
+        fail-open: true
+    async:
+      wait-for-tasks-to-complete-on-shutdown: true
+      await-termination: 15s
+      concurrency-limit: ${SOLID_ASYNC_CONCURRENCY_LIMIT:256}
+    satoken:
+      primary-login-type: admin
+      super-admin-roles:
+        - super_admin
+      token:
+        timeout: 24h
+        active-timeout: ${SOLID_SATOKEN_ACTIVE_TIMEOUT:30m}
+        is-concurrent: true
+        is-share: false
+        token-style: uuid
+      permission-cache:
+        tenant-scoped: true
+      same-token:
+        enabled: true
+        global-check: ${SOLID_SAME_TOKEN_GLOBAL_CHECK:true}
+      login-defense:
+        enabled: true
+      tenant:
+        header-name: X-Tenant-Id
+        allow-anonymous-header: false
+        allow-super-admin-switch: true
+        platform-tenant-ids:
+          - "0"
+      interceptor:
+        enabled: true
+        check-login: true
+        login-type-routes:
+          admin:
+            - /admin/**
+    mybatis-plus:
+      block-attack:
+        enabled: true
+      pagination:
+        enabled: true
+        max-limit: 500
+        overflow: false
+      slow-sql:
+        enabled: true
+        threshold: 1s
+        format-sql: false
+        mask-sensitive: true
+        async-enabled: true
+      data-permission:
+        enabled: true
+        failure-strategy: DENY_ALL
+      tenant:
+        enabled: ${SOLID_TENANT_ENABLED:false}
+        column: tenant_id
+        ignore-tables:
+          - sys_tenant
+          - sys_tenant_package
+          - sys_tenant_package_menu
+          - sys_menu
+          - sys_dict_type
+          - sys_dict_data
+          - flyway_schema_history
+      crypto:
+        secret-key: ${SOLID_CRYPTO_SECRET_KEY}
+    storage:
+      type: ${SOLID_STORAGE_TYPE:s3}
+      s3:
+        endpoint: ${SOLID_S3_ENDPOINT}
+        bucket: ${SOLID_S3_BUCKET}
+        access-key: ${SOLID_S3_ACCESS_KEY}
+        secret-key: ${SOLID_S3_SECRET_KEY}
+        region: ${SOLID_S3_REGION:us-east-1}
+        domain: ${SOLID_S3_DOMAIN:}
+        path-style: ${SOLID_S3_PATH_STYLE:true}
+        auto-create-bucket: ${SOLID_S3_AUTO_CREATE_BUCKET:false}
+      local:
+        base-path: ${SOLID_STORAGE_LOCAL_PATH:/opt/app/data/storage}
+        domain: ${SOLID_STORAGE_LOCAL_DOMAIN:}
+        secret-key: ${SOLID_STORAGE_LOCAL_SECRET:}
+        download-endpoint-enabled: true
+        upload-endpoint-enabled: false
+        whitelist-presigned-download: true
+        whitelist-presigned-upload: false
+      guard:
+        enabled: true
+        strict-magic-check: true
+        allowed-extensions:
+          - jpg
+          - jpeg
+          - png
+          - webp
+        max-file-size: 2MB
+  solid:
+    tenant:
+      enabled: ${SOLID_TENANT_ENABLED:false}
+      status-cache-ttl: 60s
+    init:
+      enabled: ${SOLID_INIT_ENABLED:true}
+      super-admin-username: superadmin
+      super-admin-nickname: 超级管理员
+      super-admin-password: ${SOLID_INIT_SUPER_ADMIN_PASSWORD:}
+    data-scope:
+      max-dept-in-size: 1000
+    user:
+      import-max-rows: 500
+      max-concurrent-imports: 2
+      import-feedback-ttl: 15m
+    cache:
+      dict-ttl: 30m
+      config-ttl: 30m

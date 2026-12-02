@@ -1,0 +1,101 @@
+# ==============================================================================
+# ateng-solid 微服务认证中心配置模板 (Data ID: ateng-solid-cloud-auth.yaml)
+# 所属 Group: DEFAULT_GROUP（或由 SOLID_NACOS_GROUP 指定）
+# 适用范围: 仅限 ateng-solid-cloud-auth（无数据库 MVC 启动壳）
+# 约束说明:
+#   1. 认证壳严禁写入 spring.datasource.*、ateng.boot.mybatis-plus.*、ateng.boot.storage.*；
+#   2. 跨域头已收口至边缘网关，下游微服务必须保持 ateng.boot.web.cors.enabled=false；
+#   3. 严禁使用 @RefreshScope；auth.session-handle-secret 需与系统壳保持集群一致并注入强随机密钥。
+# ==============================================================================
+
+server:
+  port: ${SOLID_AUTH_PORT:28101}
+  shutdown: graceful
+
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 25s
+
+dubbo:
+  application:
+    qos-enable: false
+    register-mode: interface
+
+management:
+  server:
+    port: ${SOLID_AUTH_MANAGEMENT_PORT:29101}
+    address: ${SOLID_MANAGEMENT_ADDRESS:127.0.0.1}
+  endpoints:
+    web:
+      exposure:
+        include: ${SOLID_ACTUATOR_EXPOSURE_INCLUDE:health,info,prometheus,preStop,nacosService}
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,redis
+
+ateng:
+  boot:
+    web:
+      trusted-proxies: ${SOLID_TRUSTED_PROXIES:}
+      cors:
+        enabled: false
+      shutdown:
+        enabled: true
+        drain-timeout: 5s
+        poll-interval: 100ms
+        smart-lifecycle-enabled: true
+        actuator-endpoint-enabled: true
+        mvc-endpoint-enabled: false
+      ratelimit:
+        enabled: true
+        key-prefix: "${SOLID_REDIS_KEY_PREFIX:solid:}rate_limit:"
+        fail-open: true
+      idempotent:
+        enabled: true
+        key-prefix: "${SOLID_REDIS_KEY_PREFIX:solid:}idempotent:"
+        fail-open: true
+    async:
+      wait-for-tasks-to-complete-on-shutdown: true
+      await-termination: 15s
+      concurrency-limit: ${SOLID_ASYNC_CONCURRENCY_LIMIT:256}
+    satoken:
+      primary-login-type: admin
+      super-admin-roles:
+        - super_admin
+      token:
+        timeout: 24h
+        active-timeout: ${SOLID_SATOKEN_ACTIVE_TIMEOUT:30m}
+        is-concurrent: true
+        is-share: false
+        token-style: uuid
+      permission-cache:
+        tenant-scoped: true
+      same-token:
+        enabled: true
+        global-check: ${SOLID_SAME_TOKEN_GLOBAL_CHECK:true}
+      login-defense:
+        enabled: true
+      tenant:
+        header-name: X-Tenant-Id
+        allow-anonymous-header: false
+        allow-super-admin-switch: true
+        platform-tenant-ids:
+          - "0"
+      interceptor:
+        enabled: true
+        check-login: true
+        login-type-routes:
+          admin:
+            - /admin/**
+  solid:
+    tenant:
+      enabled: ${SOLID_TENANT_ENABLED:false}
+      status-cache-ttl: 60s
+    auth:
+      captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}
+      session-handle-secret: ${SOLID_AUTH_SESSION_HANDLE_SECRET}
+    cloud:
+      dubbo:
+        consumer-enabled: true
