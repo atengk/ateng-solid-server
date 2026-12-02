@@ -30,7 +30,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: 检出源码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: 校验底座正式版锁定（禁止 -SNAPSHOT）
         run: |
@@ -72,7 +72,7 @@ jobs:
       has_dockerfile: ${{ steps.probe.outputs.has_dockerfile }}
     steps:
       - name: 检出源码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -200,7 +200,7 @@ jobs:
       contents: write
     steps:
       - name: 检出源码 (全量历史)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -265,7 +265,7 @@ jobs:
             management_port: "29102"
     steps:
       - name: 检出源码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: 设置 QEMU 与 Docker Buildx
         uses: docker/setup-qemu-action@v3
