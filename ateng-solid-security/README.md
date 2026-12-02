@@ -12,7 +12,7 @@
 | 权限回源 | `SolidUserRolePermissionLoader` | `UserRolePermissionLoader` 三参重载 ➔ `RemotePermissionService` | 仅限 `admin` 登录体系；`null`/非数字返回 `[]` | [`SolidSecuritySpiTest`](./src/test/java/io/github/atengk/solid/security/SolidSecuritySpiTest.java) |
 | 超管切租户 | `TenantHeaderSwitchValidatorImpl` | `TenantHeaderSwitchValidator` + `ateng.solid.tenant.enabled` | 非法格式/关闭态切非 `0`/不可用抛 `100002`，绝不注销 `"0"` 会话 | [`SolidSecuritySpiTest`](./src/test/java/io/github/atengk/solid/security/SolidSecuritySpiTest.java) |
 | 运行时拦截 | `TenantAvailabilityInterceptor` + `SolidSecurityWebMvcConfigurer` | `/admin/**`（排除 `captcha`/`login`/`logout`），`order = 10` | 不可用非平台会话调用 `LoginHelper.logout("admin")` 并抛 `101005` | [`SolidSecuritySpiTest`](./src/test/java/io/github/atengk/solid/security/SolidSecuritySpiTest.java) |
-| 操作审计桥 | `SolidOperateLogStorageProvider` | `OperateLogStorageProvider` ➔ `RemoteAuditLogService#recordOperateLog` | 映射 21 字段 `OperateAuditCommand` + UUID；异常记 `error` 不阻断 | [`SolidOperateLogStorageProviderTest`](./src/test/java/io/github/atengk/solid/security/SolidOperateLogStorageProviderTest.java) |
+| 操作审计桥 | `SolidOperateLogStorageProvider` | `OperateLogStorageProvider` ➔ `RemoteAuditLogService#recordOperateLog` | 经 `ClientAgentFormatUtil` 统一 UA 粒度，映射 21 字段 `OperateAuditCommand` + UUID；异常记 `error` 不阻断 | [`SolidOperateLogStorageProviderTest`](./src/test/java/io/github/atengk/solid/security/SolidOperateLogStorageProviderTest.java) |
 
 ---
 
@@ -44,7 +44,7 @@
 | [`TenantHeaderSwitchValidatorImpl`](./src/main/java/io/github/atengk/solid/security/TenantHeaderSwitchValidatorImpl.java) | `TenantHeaderSwitchValidator` | 消费 `RemoteTenantService` 与 `SolidTenantProperties`，校验超级管理员切换 `X-Tenant-Id` 目标租户合法性与可用性 | `@ConditionalOnBean(RemoteTenantService.class)` |
 | [`TenantAvailabilityInterceptor`](./src/main/java/io/github/atengk/solid/security/TenantAvailabilityInterceptor.java) | `HandlerInterceptor` | 消费 `RemoteTenantService` 与 `SolidTenantProperties`，对已停用或过期非平台租户实时注销当前会话并抛 `101005` | `@ConditionalOnWebApplication(SERVLET)` + `@ConditionalOnBean(RemoteTenantService.class)` |
 | [`SolidSecurityWebMvcConfigurer`](./src/main/java/io/github/atengk/solid/security/SolidSecurityWebMvcConfigurer.java) | `WebMvcConfigurer` | 按 `order = 10` 注册 `TenantAvailabilityInterceptor` 至 `/admin/**`（排除 `/admin/auth/{captcha,login,logout}`） | 随 `TenantAvailabilityInterceptor` 同启 |
-| [`SolidOperateLogStorageProvider`](./src/main/java/io/github/atengk/solid/security/SolidOperateLogStorageProvider.java) | `OperateLogStorageProvider` | 将 `ateng-boot` `OperateLogModel` 映射为 21 字段 `OperateAuditCommand` 并投递 `RemoteAuditLogService#recordOperateLog` | `@ConditionalOnBean(RemoteAuditLogService.class)` |
+| [`SolidOperateLogStorageProvider`](./src/main/java/io/github/atengk/solid/security/SolidOperateLogStorageProvider.java) | `OperateLogStorageProvider` | 经 `ClientAgentFormatUtil` 统一归一化 `browser`/`os` 粒度，将 `OperateLogModel` 映射为 21 字段 `OperateAuditCommand` 并投递 `RemoteAuditLogService#recordOperateLog` | `@ConditionalOnBean(RemoteAuditLogService.class)` |
 
 ---
 
@@ -134,6 +134,12 @@ Long userId = parseLongOrDefault(logModel.getUserId(), null, "userId");
 String extraJson = logModel.getExtra() != null && !logModel.getExtra().isEmpty()
         ? JsonUtil.toJsonString(logModel.getExtra())
         : null;
+// 优先从已采集的原始 User-Agent 补全版本号，统一操作审计与登录审计展示粒度
+ClientAgentSnapshot agent = ClientAgentFormatUtil.resolveOrFallback(
+        logModel.getUserAgent(),
+        logModel.getBrowser(),
+        logModel.getOs()
+);
 OperateAuditCommand cmd = OperateAuditCommand.builder()
         .eventId(UUID.randomUUID().toString())
         .traceId(logModel.getTraceId())
@@ -142,7 +148,7 @@ OperateAuditCommand cmd = OperateAuditCommand.builder()
         .userName(logModel.getUserName())
         .module(logModel.getModule())
         .operateType(logModel.getOperateType() != null ? logModel.getOperateType().getCode() : null)
-        // ... 共 21 个字段：description、requestMethod、requestUrl、clientIp、operateLocation、browser、os、requestParams、responseResult、status、costTime、errorMsg 等
+        // ... 共 21 个字段：description、requestMethod、requestUrl、clientIp、operateLocation、browser(agent.browser())、os(agent.os())、requestParams、responseResult、status、costTime、errorMsg 等
         .extraJson(extraJson)
         .operateTime(logModel.getOperateTime())
         .build();
@@ -151,6 +157,7 @@ remoteAuditLogService.recordOperateLog(cmd);
 
 **3. 边界与防御**
 - 每次落库桥接主动生成全局唯一 UUID 作为 `eventId` 供服务端（`RemoteAuditLogServiceImpl`）执行 24 小时幂等去重；不传递任何异步线程无法感知的 Servlet 对象。
+- 通过 `ClientAgentFormatUtil.resolveOrFallback` 补全带版本号的浏览器与操作系统指标并在无原始 `User-Agent` 时安全截断回退，确保操作审计与登录审计展示粒度一致。
 - 捕获 `RemoteAuditLogService#recordOperateLog` 抛出的全部 `RuntimeException` 并就地记 `error` 日志，确保在微服务网络抖动、Dubbo 超时或下游不可用时**绝不阻断或覆盖业务主链路响应**。
 
 ---
@@ -160,7 +167,7 @@ remoteAuditLogService.recordOperateLog(cmd);
 | 测试类 | 覆盖范围与核心断言 |
 | :--- | :--- |
 | [`SolidSecuritySpiTest`](./src/test/java/io/github/atengk/solid/security/SolidSecuritySpiTest.java) | 验证 `SolidUserRolePermissionLoader` 体系隔离、前缀 ID 与租户上下文兜底；`TenantHeaderSwitchValidatorImpl` 开关与 `100002` 拒切；`TenantAvailabilityInterceptor` 强退并抛 `101005`；`SolidSecurityAutoConfiguration` 按需条件装配与冲突让位（`@ConditionalOnMissingBean`） |
-| [`SolidOperateLogStorageProviderTest`](./src/test/java/io/github/atengk/solid/security/SolidOperateLogStorageProviderTest.java) | 验证 `OperateLogModel` 到 21 字段 `OperateAuditCommand` 无损转换、唯一 `eventId` 生成、空对象短路保护及远程 RPC 异常吞并与业务零阻断 |
+| [`SolidOperateLogStorageProviderTest`](./src/test/java/io/github/atengk/solid/security/SolidOperateLogStorageProviderTest.java) | 验证 `OperateLogModel` 到 21 字段 `OperateAuditCommand` 无损转换、原始 UA 版本号归一化与超长回退截断、唯一 `eventId` 生成、空对象短路保护及远程 RPC 异常吞并与业务零阻断 |
 
 ```bash
 # 在 ateng-solid-server 目录单独运行 security 离线单元测试与全局 ArchUnit 第 16-17 条守卫

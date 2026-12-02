@@ -9,7 +9,7 @@
 | 能力域 | 路由 / 组件 / 端点 | 核心配置项 | 边界防御 | 锚定测试 (`*Test.java`) |
 | :--- | :--- | :--- | :--- | :--- |
 | 入口与架构隔离 | `SolidCloudGatewayApplication` | `spring.main.web-application-type: reactive` | 禁 Servlet/MVC/业务核/Dubbo/字段注入 | [`GatewayArchitectureGuardTest`](./src/test/java/io/github/atengk/solid/cloud/gateway/GatewayArchitectureGuardTest.java) |
-| 静态/动态路由 & CORS | `/admin/{auth,system}/**`、`/storage/local/download` | `ateng.cloud.gateway.dynamic-route`、`DedupeResponseHeader(..., RETAIN_FIRST)` | 禁止 `StripPrefix`；`prod` `CORS` Fail-Closed | [`GatewayYamlBaselineTest`](./src/test/java/io/github/atengk/solid/cloud/gateway/GatewayYamlBaselineTest.java) · [`CloudConfigTemplatesContractTest`](./src/test/java/io/github/atengk/solid/cloud/gateway/CloudConfigTemplatesContractTest.java) |
+| 静态/动态路由 & CORS | `/admin/{auth,system}/**`、`/storage/local/download` | `ateng.cloud.gateway.dynamic-route`、`DedupeResponseHeader(..., RETAIN_FIRST)`、`GatewayTraceFilter` (`C12`) | 禁止 `StripPrefix`；`prod` `CORS` Fail-Closed；`X-Trace-Id` 在 `beforeCommit` 强制单值归一 | [`GatewayYamlBaselineTest`](./src/test/java/io/github/atengk/solid/cloud/gateway/GatewayYamlBaselineTest.java) · [`CloudConfigTemplatesContractTest`](./src/test/java/io/github/atengk/solid/cloud/gateway/CloudConfigTemplatesContractTest.java) |
 | 边缘零信任鉴权 (`C9`) | `SaTokenGatewayFilter` | `sa-token.token-name: satoken`、`super-admin-roles: [super_admin]` | `allow-header: false`；注 `SA-SAME-TOKEN` | [`CloudGatewaySecurityAndObservabilityTest`](./src/test/java/io/github/atengk/solid/cloud/gateway/CloudGatewaySecurityAndObservabilityTest.java) |
 | 观测与双端口 (`B28`/`C10`) | `/actuator/{health,atengGateway,nacosService}` | `management.server.port: 29100`、`stealth-mode: true`、`hyphenated-path: false` | 无 Token 返 `404`；禁短横线旁路 | [`CloudGatewayProdObservabilityStealthTest`](./src/test/java/io/github/atengk/solid/cloud/gateway/CloudGatewayProdObservabilityStealthTest.java) |
 
@@ -93,7 +93,7 @@ spring.cloud.gateway.globalcors:
 
 **3. 边界与防御**
 - 三条主干路由禁止配置 `StripPrefix`，保持与前端及单体完全对称的 `/admin/**` 和 `/storage/local/download` 前缀。
-- 下游 `cloud-auth` 与 `cloud-system` 必须统一保持 `ateng.boot.web.cors.enabled: false`，并叠加网关 `DedupeResponseHeader(..., RETAIN_FIRST)` 与 `exposed-headers: [X-Trace-Id, Content-Disposition]`，彻底根除重复跨域响应头与 Excel 导出文件名头丢失。
+- 下游 `cloud-auth` 与 `cloud-system` 必须统一保持 `ateng.boot.web.cors.enabled: false`，并叠加网关 `DedupeResponseHeader(..., RETAIN_FIRST)` 与 `exposed-headers: [X-Trace-Id, Content-Disposition]`，同时依托底座 `C12`（`GatewayTraceFilter` 移除转发前预写并在 `beforeCommit` 阶段无条件单值归一 `X-Trace-Id`）彻底根除重复跨域响应头、双写叠加 `X-Trace-Id` 与 Excel 导出文件名头丢失。
 
 ### 3.2 `C9` 分布式 `SaTokenDao`、`SA-SAME-TOKEN` 与零伪造切换
 
@@ -204,5 +204,4 @@ bash scripts/cloud.sh start gateway
 
 - **关键配置项与环境变量**：`server.port`（`${SOLID_GATEWAY_PORT:28100}`）、`management.server.port`（`${SOLID_GATEWAY_MANAGEMENT_PORT:29100}`）、`spring.cloud.gateway.routes`、`ateng.cloud.gateway.dynamic-route.{enabled,data-id}`（`${SOLID_GATEWAY_DYNAMIC_ROUTE_ENABLED:true}`）、`ateng.cloud.gateway.endpoint.{enabled,hyphenated-path}`、`sa-token.token-name: satoken`、`ateng.boot.satoken.gateway.{allow-header,allow-super-admin-switch,super-admin-roles,exclude-paths}`、`ateng.boot.observability.security.stealth-mode`、`SOLID_DEV_WEB_PORT`、`SOLID_CORS_{ENABLED,ALLOWED_ORIGINS}`、`SOLID_ACTUATOR_{TOKEN,ALLOWED_IPS,EXPOSURE_INCLUDE}`。
 - **父模块与兄弟壳**：[`../README.md`](../README.md) · [`../CONTEXT.md`](../CONTEXT.md) · [`../ateng-solid-cloud-auth/README.md`](../ateng-solid-cloud-auth/README.md) · [`../ateng-solid-cloud-system/README.md`](../ateng-solid-cloud-system/README.md)
-- **架构决策与规格**：[`ADR-0008`](../../docs/adr/0008-cloud-shells-runtime-and-security-convergence.md) · [`Spec 5` 规格](../../docs/specs/spec5-cloud-coexistence-spec.md)
 - **后端架构决策与规格**：[`ADR-0008`](../../docs/adr/0008-cloud-shells-runtime-and-security-convergence.md) · [`Spec 5` 规格](../../docs/specs/spec5-cloud-coexistence-spec.md)

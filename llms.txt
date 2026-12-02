@@ -16,7 +16,7 @@
 
 - [后端工程规范 AGENTS.md](./AGENTS.md): 5 模块共享核与双态启动壳边界、BOM 顺序、并发安全与按需触发导航
 - [后端模块拓扑 CONTEXT-MAP.md](./CONTEXT-MAP.md): 共享核与 Cloud 启动壳依赖关系与领域边界地图
-- [后端项目门面 README.md](./README.md): 工程定位、MVP 与 Spec 5 范围及双模脚本入口
+- [后端项目门面 README.md](./README.md): 双态模块拓扑、核心能力矩阵、容器化部署、本地脚本运维与单仓脱壳入口
 - [后端 ADR 看板](./docs/adr/README.md): 同源双装配、6 位错误码与持久化基线、单体与 Cloud 共存、`@FieldEncrypt` 边界、五档配置与连接池基线、Redis 两级与降级、可观测双端口治理、微服务运行时与零信任收敛、多数据库与 Flyway 方言分流架构（`ADR-0001` ~ `ADR-0009`）
 - [同源双装配守则](./docs/agents/cloud-readiness.md): `bootstrap` 与 `ateng-solid-cloud/*` 目录拓扑、17 条守卫及跨服接缝规范
 - [跨端通信与数据契约](./docs/agents/contracts.md): 响应信封 `Result<T>`、错误码段、`tenant_id BIGINT` 与三段式权限码
@@ -42,6 +42,7 @@
 - [ateng-solid-auth 文档](./ateng-solid-auth/README.md) | [词汇表](./ateng-solid-auth/CONTEXT.md): 管理端认证与会话治理（`/admin/auth/**`，`101xxx`），零自建持久化表
 - [ateng-solid-bootstrap 文档](./ateng-solid-bootstrap/README.md) | [词汇表](./ateng-solid-bootstrap/CONTEXT.md): 单体聚合启动宿主、双模配置基线与 17 条共享 ArchUnit 架构守卫入口
 - [ateng-solid-cloud 文档](./ateng-solid-cloud/README.md) | [词汇表](./ateng-solid-cloud/CONTEXT.md): 微服务三壳聚合入口、本地共享模板与 Nacos 配置集模板（[routes](./deploy/nacos/gateway-routes.json) · [common](./deploy/nacos/ateng-solid-common.yaml) · [gateway](./deploy/nacos/ateng-solid-cloud-gateway.yaml) · [auth](./deploy/nacos/ateng-solid-cloud-auth.yaml) · [system](./deploy/nacos/ateng-solid-cloud-system.yaml)）
-  - [ateng-solid-cloud-gateway 文档](./ateng-solid-cloud/ateng-solid-cloud-gateway/README.md): WebFlux 边缘零信任网关（静态/动态路由、`SA-SAME-TOKEN`、`C9`/`C10`/`B28`、CORS 收口）
+  - [ateng-solid-cloud-gateway 文档](./ateng-solid-cloud/ateng-solid-cloud-gateway/README.md): WebFlux 边缘零信任网关（静态/动态路由、`SA-SAME-TOKEN`、`C9`/`C10`/`C12`/`B28`、CORS 收口）
   - [ateng-solid-cloud-auth 文档](./ateng-solid-cloud/ateng-solid-cloud-auth/README.md): 无库认证中心壳（4 个 `@DubboReference`、零 MQ 异步审计桥、`B27`/`B25` 收敛）
   - [ateng-solid-cloud-system 文档](./ateng-solid-cloud/ateng-solid-cloud-system/README.md): 系统数据壳（4 个 `@DubboService` `DubboFacade`、Triple 多协议注册隔离、Flyway 与 S3/`local` 存储）
+- [容器构建与编排](./deploy/docker/Dockerfile) | [单体 Compose](./deploy/compose/compose.yaml) | [Cloud Compose](./deploy/compose/compose.cloud.yaml) | [环境模板](./deploy/compose/.env.example): 单应用容器交付与 GHCR/ACR 双仓镜像发版入口

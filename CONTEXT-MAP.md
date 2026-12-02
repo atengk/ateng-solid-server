@@ -1,6 +1,6 @@
 # Context Map: ateng-solid-server
 
-`ateng-solid-server` 采用面向 `ateng-cloud` 长期同源共存的多上下文（Multi-Context）双装配架构：单体壳与 [`Spec 5`](./docs/specs/spec5-cloud-coexistence-blueprint.md) 微服务启动壳群均已在 `dev` 分支落地并完成全链路联调验收（待统一发版锁版）。本映射表作为全仓库限界上下文边界与模块依赖流向的**唯一权威入口**。
+`ateng-solid-server` 采用面向 `ateng-cloud` 长期同源共存的多上下文（Multi-Context）双装配架构：单体壳与 [`Spec 5`](./docs/specs/spec5-cloud-coexistence-blueprint.md) 微服务启动壳群基于同一份核心代码同源并存。本映射表作为全仓库限界上下文边界与模块依赖流向的**唯一权威入口**。
 
 ---
 

@@ -19,7 +19,7 @@
 
 ### 1.1 微服务启动壳拓扑定位
 - **只做启动胶水与协议桥接，零业务域侵入**：共享业务实现（`ateng-solid-common`、`ateng-solid-system-api`、`ateng-solid-security`、`ateng-solid-system`、`ateng-solid-auth`）保持零 Cloud/Dubbo/WebFlux 依赖；3 个启动壳分别承接边缘网关、认证无库壳与系统数据壳，禁止在壳内自建业务 `*Controller`、`*Mapper`、字段注入或 `@RefreshScope`。
-- **首期三件套与明确延后边界**：首期落地 `ateng-cloud-gateway` + `ateng-cloud-nacos` + `ateng-cloud-dubbo`（Triple + Fastjson2）；`ateng-cloud-sentinel`、`ateng-cloud-seata` 与 MQ 中间件暂不接入，跨服登录审计与 `@OperateLog` 采用 `system-api` + Dubbo 异步 RPC 闭环。
+- **精简三件套与明确延后边界**：默认接入 `ateng-cloud-gateway` + `ateng-cloud-nacos` + `ateng-cloud-dubbo`（Triple + Fastjson2）；`ateng-cloud-sentinel`、`ateng-cloud-seata` 与 MQ 中间件暂不接入，跨服登录审计与 `@OperateLog` 采用 `system-api` + Dubbo 异步 RPC 闭环。
 
 ```mermaid
 flowchart LR
@@ -160,22 +160,25 @@ cloud-system : SOLID_DB_URL, SOLID_DB_USERNAME, SOLID_DB_PASSWORD, SOLID_CRYPTO_
 mvn clean test -B -T 1C -nsu
 ```
 
-### 4.2 工作区双模式运维命令（[`cloud.sh`](../scripts/cloud.sh) / 根仓 `scripts/solid.sh --mode cloud`）
+### 4.2 工作区双模式与容器运维命令（[`cloud.sh`](../scripts/cloud.sh) / [`compose.cloud.yaml`](../deploy/compose/compose.cloud.yaml)）
 
 ```bash
-# 前置巡检 / 重构建 JAR / 全栈拉起 / 状态与优雅逆序停机（在根工作区执行）
+# 本地源码态：前置巡检 / 重构建 JAR / 全栈拉起 / 状态与优雅逆序停机（在根工作区执行）
 bash scripts/solid.sh --mode cloud check
 bash scripts/solid.sh --mode cloud build
 bash scripts/solid.sh --mode cloud start --build
 bash scripts/solid.sh --mode cloud status
 bash scripts/solid.sh --mode cloud stop
+
+# 容器编排态：在 ateng-solid-server 目录使用 Cloud 三壳 Compose 启停
+docker compose -f deploy/compose/compose.cloud.yaml up -d --build
 ```
 
 ---
 
 ## 5. 完整环境变量清单与文档索引
 
-- **通用基础设施变量**：`SOLID_NACOS_SERVER`、`SOLID_NACOS_NAMESPACE`、`SOLID_NACOS_USERNAME`、`SOLID_NACOS_PASSWORD`、`SOLID_NACOS_CLUSTER`、`SOLID_NACOS_FAIL_ON_LOOPBACK`、`SOLID_REDIS_{HOST,PORT,PASSWORD,DATABASE}`、`SOLID_DUBBO_{GROUP,VERSION}`、`SOLID_SAME_TOKEN_GLOBAL_CHECK`。
+- **通用基础设施变量**：`SOLID_NACOS_SERVER`、`SOLID_NACOS_NAMESPACE`、`SOLID_NACOS_USERNAME`、`SOLID_NACOS_PASSWORD`、`SOLID_NACOS_CLUSTER`、`SOLID_NACOS_FAIL_ON_LOOPBACK`、`SOLID_REDIS_{HOST,PORT,PASSWORD,DATABASE}`、`SOLID_DUBBO_{GROUP,VERSION}`、`SOLID_SAME_TOKEN_GLOBAL_CHECK`、`SOLID_TENANT_ENABLED`（默认 `false`，同步对齐 `auth`/`system` 多租户开关）、`SOLID_AUTH_CAPTCHA_ENABLED`（默认 `true`，控制认证壳图形验证码开关）。
 - **分壳专属差异**：`cloud-auth` 需 `SOLID_AUTH_SESSION_HANDLE_SECRET`（零 DB）；`cloud-system` 需 `SOLID_DB_*`、`SOLID_CRYPTO_SECRET_KEY`、`SOLID_S3_*`；`prod` 三壳另需管理端口与 `SOLID_ACTUATOR_{TOKEN,ALLOWED_IPS}`。
 - **子模块详档**：[`ateng-solid-cloud-gateway/README.md`](./ateng-solid-cloud-gateway/README.md) · [`ateng-solid-cloud-auth/README.md`](./ateng-solid-cloud-auth/README.md) · [`ateng-solid-cloud-system/README.md`](./ateng-solid-cloud-system/README.md)
 - **模块上下文与模板**：[`CONTEXT.md`](./CONTEXT.md) · [`application-cloud-local.example.yml`](./application-cloud-local.example.yml) · [`gateway-routes.json`](../deploy/nacos/gateway-routes.json) · [`ateng-solid-common.yaml`](../deploy/nacos/ateng-solid-common.yaml) · [`ateng-solid-cloud-gateway.yaml`](../deploy/nacos/ateng-solid-cloud-gateway.yaml) · [`ateng-solid-cloud-auth.yaml`](../deploy/nacos/ateng-solid-cloud-auth.yaml) · [`ateng-solid-cloud-system.yaml`](../deploy/nacos/ateng-solid-cloud-system.yaml)

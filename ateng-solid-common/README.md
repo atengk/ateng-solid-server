@@ -13,6 +13,7 @@
 | 基础枚举 | 通用启停与日志状态 | [`CommonStatusEnum`](./src/main/java/io/github/atengk/solid/common/enums/CommonStatusEnum.java)、[`LogStatusEnum`](./src/main/java/io/github/atengk/solid/common/enums/LogStatusEnum.java) | 注册别名：`commonStatus`、`logStatus` | 实现 `IBaseEnum<Integer>`（`0` / `1`） | [`ConfigurationBaselineIntegrationTest`](../ateng-solid-bootstrap/src/test/java/io/github/atengk/solid/ConfigurationBaselineIntegrationTest.java) |
 | 口令校验 | 全局强口令复杂度校验 | [`PasswordPolicyValidator`](./src/main/java/io/github/atengk/solid/common/validator/PasswordPolicyValidator.java) | `MIN_LENGTH=8`, `MAX_LENGTH=20`, `MIN_CATEGORY_COUNT=3` | `isValid(String)` / `validate(String)` 失败抛 `100001` | [`PasswordPolicyValidatorTest`](./src/test/java/io/github/atengk/solid/common/validator/PasswordPolicyValidatorTest.java) |
 | 领域事件 | 事件契约与提交后发布 | [`DomainEvent`](./src/main/java/io/github/atengk/solid/common/event/DomainEvent.java)、[`DomainEventPublisher`](./src/main/java/io/github/atengk/solid/common/event/DomainEventPublisher.java)、[`SpringDomainEventPublisher`](./src/main/java/io/github/atengk/solid/common/event/SpringDomainEventPublisher.java)、[`LoginAuditEvent`](./src/main/java/io/github/atengk/solid/common/event/LoginAuditEvent.java) | 默认装配 `@Component`（Cloud 壳用 `@Primary` 覆盖） | `publish` / `publishAfterCommit` + `AsyncContext` 透传 | [`SpringDomainEventPublisherTest`](./src/test/java/io/github/atengk/solid/common/event/SpringDomainEventPublisherTest.java) |
+| 客户端 UA 解析 | 审计终端指标统一格式化 | [`ClientAgentFormatUtil`](./src/main/java/io/github/atengk/solid/common/util/ClientAgentFormatUtil.java) | `MAX_CLIENT_METRIC_LENGTH = 64` | `parse(userAgent)` / `resolveOrFallback(...)` / `formatClientMetric(...)` 输出 `<名称> <版本号>`（空值返回 `Unknown`、安全截断 64 字符） | [`ClientAgentFormatUtilTest`](./src/test/java/io/github/atengk/solid/common/util/ClientAgentFormatUtilTest.java) |
 | 认证扩展 | 认证授权策略 SPI | [`AuthGrantHandler`](./src/main/java/io/github/atengk/solid/common/spi/auth/AuthGrantHandler.java)、[`AuthGrantCommand`](./src/main/java/io/github/atengk/solid/common/spi/auth/AuthGrantCommand.java)、[`AuthenticatedPrincipal`](./src/main/java/io/github/atengk/solid/common/spi/auth/AuthenticatedPrincipal.java) | `grantType`（默认 `"password"`） | `getGrantType()` / `authenticate(AuthGrantCommand)` | [`PasswordAuthGrantHandlerTest`](../ateng-solid-auth/src/test/java/io/github/atengk/solid/auth/grant/PasswordAuthGrantHandlerTest.java)<br/>[`AuthServiceAndProfileTest`](../ateng-solid-auth/src/test/java/io/github/atengk/solid/auth/service/AuthServiceAndProfileTest.java)<br/>[`AuthFlowMockMvcTest`](../ateng-solid-bootstrap/src/test/java/io/github/atengk/solid/AuthFlowMockMvcTest.java) |
 | 多租户配置 | 多租户开关与缓存 TTL | [`SolidTenantProperties`](./src/main/java/io/github/atengk/solid/common/properties/SolidTenantProperties.java) | `ateng.solid.tenant.{enabled, status-cache-ttl}` | 默认 `enabled = false`、`statusCacheTtl = 60s` | [`ConfigurationBaselineIntegrationTest`](../ateng-solid-bootstrap/src/test/java/io/github/atengk/solid/ConfigurationBaselineIntegrationTest.java) |
 
@@ -98,6 +99,19 @@ ateng:
 
 2. **属性读取与双态绑定边界**：单体由 `SolidApplication`、微服务分别由 `SolidCloudAuthApplication` / `SolidCloudSystemApplication` 配合 `SolidSecurityAutoConfiguration` 上的 `@EnableConfigurationProperties(SolidTenantProperties.class)` 自动绑定，严禁在业务类中使用 `@Value` 或 `@RefreshScope`。
 3. **边界与防御**：`SolidTenantProperties` 默认保持 `enabled = false`（开箱单租户零侵入），仅开启 SaaS 多租户时配合开启 `ateng.boot.mybatis-plus.tenant.enabled`；`status-cache-ttl` 仅约束字典对象缓存 TTL，可用性校验读时仍按实时时间截断过期租户。
+
+### 3.4 客户端 UA 审计粒度统一格式化（`ClientAgentFormatUtil`）
+
+1. **底座依赖**：基于 `ateng-boot-core` 原生 `UserAgentUtil` 解析（无额外配置项，常量 `MAX_CLIENT_METRIC_LENGTH = 64` 匹配审计表短列上限）。
+2. **统一调用流（提取自 [`ClientAgentFormatUtil`](./src/main/java/io/github/atengk/solid/common/util/ClientAgentFormatUtil.java)）**：
+
+```java
+// 操作审计支持从原始 userAgent 补全版本号并安全回退既有 short name
+ClientAgentFormatUtil.ClientAgentSnapshot agent =
+        ClientAgentFormatUtil.resolveOrFallback(userAgent, fallbackBrowser, fallbackOs);
+```
+
+3. **边界与防御**：登录审计与操作审计共享同一 `<名称> <版本号>` 拼接规则；版本号为 `null` 或 `"Unknown"` 时仅保留名称；`null` 或空白值统一返回 `"Unknown"`；超过 `64` 字符强制截断，防止审计入库列溢出。
 
 ---
 
