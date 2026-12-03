@@ -52,12 +52,14 @@ class SysTenantToggleGuardTest {
         TenantPackageMenuSyncSupport syncSupport = mock(TenantPackageMenuSyncSupport.class);
         TenantInitializationSupport initSupport = mock(TenantInitializationSupport.class);
         TenantStatusCache statusCache = mock(TenantStatusCache.class);
+        ExtensionMenuSupport extensionMenuSupport = mock(ExtensionMenuSupport.class);
 
         SysTenantQueryService tenantQueryService = new SysTenantQueryService(contextSupport, tenantMapper, pkgMapper, userMapper);
         SysTenantService tenantService = new SysTenantService(contextSupport, tenantMapper, pkgMapper, userMapper, syncSupport, initSupport, statusCache);
         SysTenantPackageQueryService pkgQueryService = new SysTenantPackageQueryService(
-                contextSupport, pkgMapper, pkgMenuMapper, tenantMapper, menuMapper, syncSupport);
-        SysTenantPackageService pkgService = new SysTenantPackageService(contextSupport, pkgMapper, pkgMenuMapper, tenantMapper, syncSupport);
+                contextSupport, pkgMapper, pkgMenuMapper, tenantMapper, menuMapper, syncSupport, extensionMenuSupport);
+        SysTenantPackageService pkgService = new SysTenantPackageService(
+                contextSupport, pkgMapper, pkgMenuMapper, tenantMapper, syncSupport, extensionMenuSupport);
 
         assertForbidden(() -> tenantQueryService.pageTenants(new TenantQueryRequest()));
         assertForbidden(tenantQueryService::listSwitchOptions);

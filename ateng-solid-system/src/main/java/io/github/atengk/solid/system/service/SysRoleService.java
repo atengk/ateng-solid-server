@@ -20,6 +20,7 @@ import io.github.atengk.solid.system.mapper.SysRoleMenuMapper;
 import io.github.atengk.solid.system.mapper.SysUserRoleMapper;
 import io.github.atengk.solid.system.request.RoleDataScopeRequest;
 import io.github.atengk.solid.system.request.RoleSaveRequest;
+import io.github.atengk.solid.system.support.ExtensionMenuSupport;
 import io.github.atengk.solid.system.support.RbacPrivilegeGuard;
 import io.github.atengk.solid.system.support.RbacPrivilegeGuard.ActorPrivilegeContext;
 import io.github.atengk.solid.system.support.RoleViewSupport;
@@ -56,6 +57,7 @@ public class SysRoleService {
     private final SysRoleDeptMapper sysRoleDeptMapper;
     private final RoleAuthorizationSupport authorizationSupport;
     private final RbacPrivilegeGuard rbacPrivilegeGuard;
+    private final ExtensionMenuSupport extensionMenuSupport;
 
     /**
      * 新增角色及菜单权限，禁填保留编码 {@code super_admin}/{@code admin}（{@code 102004}）与套餐越界菜单（{@code 102006}），
@@ -123,10 +125,18 @@ public class SysRoleService {
         rbacPrivilegeGuard.assertActorDominatesRoles(tenantId, actor, List.of(existing));
 
         NormalizedRolePayload payload = RoleViewSupport.validateAndNormalizePayload(existing, request);
-        List<Long> menuIds = authorizationSupport.validateAndNormalizeMenuIds(
-                tenantId, contextSupport.isMultiTenantEnabled(), request.getMenuIds()
+        List<Long> existingRoleMenuIds = TenantContextHolder.runWithTenant(
+                tenantId,
+                () -> loadBoundRoleMenuIds(tenantId, existing.getId())
         );
-        rbacPrivilegeGuard.assertMenusWithinActorPrivilege(tenantId, actor, menuIds);
+        List<Long> preservedDisabledIds = extensionMenuSupport.loadDormantPreservedMenuIds(existingRoleMenuIds);
+        List<Long> submittedVisibleMenuIds = ExtensionMenuSupport.excludeIds(request.getMenuIds(), preservedDisabledIds);
+
+        List<Long> validatedMenuIds = authorizationSupport.validateAndNormalizeMenuIds(
+                tenantId, contextSupport.isMultiTenantEnabled(), submittedVisibleMenuIds
+        );
+        rbacPrivilegeGuard.assertMenusWithinActorPrivilege(tenantId, actor, validatedMenuIds);
+        List<Long> finalMenuIds = ExtensionMenuSupport.mergePreservedIds(validatedMenuIds, preservedDisabledIds);
 
         List<Long> affectedUserIds = TenantContextHolder.runWithTenant(tenantId, () -> {
             ensureRoleUniqueInTenant(tenantId, existing.getId(), payload.roleName(), payload.roleKey());
@@ -146,7 +156,7 @@ public class SysRoleService {
                 throw new BusinessException(SystemResultCode.DUPLICATE_RESOURCE, "同租户下角色编码或名称已存在", ex);
             }
 
-            replaceRoleMenus(tenantId, existing.getId(), menuIds);
+            replaceRoleMenus(tenantId, existing.getId(), finalMenuIds);
             if (!Objects.equals(existing.getRoleKey(), payload.roleKey())
                     || !Objects.equals(existing.getStatus(), payload.status())) {
                 return loadBoundUserIds(tenantId, existing.getId());
@@ -340,6 +350,20 @@ public class SysRoleService {
             }
         }
         return userIds.isEmpty() ? Collections.emptyList() : userIds;
+    }
+
+    private List<Long> loadBoundRoleMenuIds(Long tenantId, Long roleId) {
+        List<SysRoleMenu> roleMenus = sysRoleMenuMapper.selectList(
+                Wrappers.<SysRoleMenu>lambdaQuery()
+                        .select(SysRoleMenu::getMenuId)
+                        .eq(SysRoleMenu::getTenantId, tenantId)
+                        .eq(SysRoleMenu::getRoleId, roleId)
+                        .orderByAsc(SysRoleMenu::getId)
+        );
+        if (CollectionUtils.isEmpty(roleMenus)) {
+            return Collections.emptyList();
+        }
+        return roleMenus.stream().map(SysRoleMenu::getMenuId).filter(Objects::nonNull).toList();
     }
 
     private void replaceRoleMenus(Long tenantId, Long roleId, List<Long> menuIds) {

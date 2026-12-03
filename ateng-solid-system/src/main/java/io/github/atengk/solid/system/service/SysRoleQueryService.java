@@ -18,6 +18,7 @@ import io.github.atengk.solid.system.mapper.SysRoleDeptMapper;
 import io.github.atengk.solid.system.mapper.SysRoleMapper;
 import io.github.atengk.solid.system.mapper.SysRoleMenuMapper;
 import io.github.atengk.solid.system.request.RoleQueryRequest;
+import io.github.atengk.solid.system.support.ExtensionMenuSupport;
 import io.github.atengk.solid.system.support.RbacPrivilegeGuard;
 import io.github.atengk.solid.system.support.RbacPrivilegeGuard.ActorPrivilegeContext;
 import io.github.atengk.solid.system.support.RoleViewSupport;
@@ -51,6 +52,7 @@ public class SysRoleQueryService {
     private final SysRoleDeptMapper sysRoleDeptMapper;
     private final RoleAuthorizationSupport authorizationSupport;
     private final RbacPrivilegeGuard rbacPrivilegeGuard;
+    private final ExtensionMenuSupport extensionMenuSupport;
 
     /**
      * 分页查询当前工作租户下的角色列表（客户端未显式传排序字段时默认按 {@code sort ASC, id ASC}）。
@@ -172,6 +174,8 @@ public class SysRoleQueryService {
                         .orderByAsc(SysRoleDept::getId)
         ).stream().map(SysRoleDept::getDeptId).filter(Objects::nonNull).toList());
 
-        return RoleViewSupport.toRoleDetailVO(tenantId, role, menuIds, deptIds);
+        List<Long> dormantMenuIds = extensionMenuSupport.loadDormantPreservedMenuIds(menuIds);
+        List<Long> visibleMenuIds = ExtensionMenuSupport.excludeIds(menuIds, dormantMenuIds);
+        return RoleViewSupport.toRoleDetailVO(tenantId, role, visibleMenuIds, deptIds);
     }
 }

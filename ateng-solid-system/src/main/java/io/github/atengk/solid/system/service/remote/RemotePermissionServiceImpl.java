@@ -21,6 +21,7 @@ import io.github.atengk.solid.system.mapper.SysRoleMenuMapper;
 import io.github.atengk.solid.system.mapper.SysTenantPackageMapper;
 import io.github.atengk.solid.system.mapper.SysTenantPackageMenuMapper;
 import io.github.atengk.solid.system.mapper.SysUserRoleMapper;
+import io.github.atengk.solid.system.support.ExtensionMenuSupport;
 import io.github.atengk.solid.system.support.MenuTreeSupport;
 import io.github.atengk.solid.system.support.SystemContextSupport;
 import lombok.RequiredArgsConstructor;
@@ -56,6 +57,7 @@ public class RemotePermissionServiceImpl implements RemotePermissionService {
     private final SysTenantPackageMenuMapper sysTenantPackageMenuMapper;
     private final RemoteTenantService remoteTenantService;
     private final SolidTenantProperties tenantProperties;
+    private final ExtensionMenuSupport extensionMenuSupport;
 
     @Override
     public List<String> getRoleKeysByUserId(Long tenantId, Long userId) {
@@ -105,8 +107,7 @@ public class RemotePermissionServiceImpl implements RemotePermissionService {
         }
 
         boolean tenantEnabled = tenantProperties != null && tenantProperties.isEnabled();
-        MenuFilterContext ctx = new MenuFilterContext(
-                loadAllMenusGroupedByParent(),
+        MenuFilterContext ctx = buildMenuFilterContext(
                 roleMenuIds,
                 packageMenuIds,
                 false,
@@ -149,8 +150,7 @@ public class RemotePermissionServiceImpl implements RemotePermissionService {
             return Collections.emptyList();
         }
 
-        MenuFilterContext ctx = new MenuFilterContext(
-                loadAllMenusGroupedByParent(),
+        MenuFilterContext ctx = buildMenuFilterContext(
                 roleMenuIds,
                 packageMenuIds,
                 superAdmin,
@@ -229,13 +229,29 @@ public class RemotePermissionServiceImpl implements RemotePermissionService {
         });
     }
 
-    private Map<Long, List<SysMenu>> loadAllMenusGroupedByParent() {
-        List<SysMenu> allMenus = TenantContextHolder.runWithoutTenant(() -> sysMenuMapper.selectList(
-                Wrappers.<SysMenu>lambdaQuery()
-                        .orderByAsc(SysMenu::getSort)
-                        .orderByAsc(SysMenu::getId)
+    private MenuFilterContext buildMenuFilterContext(
+            Set<Long> roleMenuIds,
+            Set<Long> packageMenuIds,
+            boolean superAdmin,
+            boolean platformView,
+            boolean tenantEnabled
+    ) {
+        List<SysMenu> allMenus = SystemContextSupport.safeList(TenantContextHolder.runWithoutTenant(
+                () -> sysMenuMapper.selectList(
+                        Wrappers.<SysMenu>lambdaQuery()
+                                .orderByAsc(SysMenu::getSort)
+                                .orderByAsc(SysMenu::getId)
+                )
         ));
-        return MenuTreeSupport.groupByParentId(allMenus);
+        return new MenuFilterContext(
+                MenuTreeSupport.groupByParentId(allMenus),
+                extensionMenuSupport.resolveDisabledExtensionHiddenMenuIds(allMenus),
+                roleMenuIds,
+                packageMenuIds,
+                superAdmin,
+                platformView,
+                tenantEnabled
+        );
     }
 
     private List<RouteMenuDTO> buildFilteredSubtree(Long parentId, MenuFilterContext ctx, Set<Long> visited) {
@@ -324,6 +340,7 @@ public class RemotePermissionServiceImpl implements RemotePermissionService {
 
     private record MenuFilterContext(
             Map<Long, List<SysMenu>> childrenMap,
+            Set<Long> disabledHiddenMenuIds,
             Set<Long> roleMenuIds,
             Set<Long> packageMenuIds,
             boolean superAdmin,
@@ -332,6 +349,9 @@ public class RemotePermissionServiceImpl implements RemotePermissionService {
     ) {
         private boolean isReachable(SysMenu menu) {
             if (!CommonStatusEnum.NORMAL.getCode().equals(menu.getStatus())) {
+                return false;
+            }
+            if (menu.getId() != null && disabledHiddenMenuIds.contains(menu.getId())) {
                 return false;
             }
             if (!platformView && SystemContextSupport.isFlagTrue(menu.getPlatformOnly())) {

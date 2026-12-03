@@ -21,6 +21,7 @@ import io.github.atengk.solid.system.mapper.SysTenantPackageMenuMapper;
 import io.github.atengk.solid.system.request.MenuQueryRequest;
 import io.github.atengk.solid.system.request.MenuSaveRequest;
 import io.github.atengk.solid.system.support.AdaptiveRedisSupport;
+import io.github.atengk.solid.system.support.ExtensionMenuSupport;
 import io.github.atengk.solid.system.support.MenuTreeSupport;
 import io.github.atengk.solid.system.support.MenuValidationSupport;
 import io.github.atengk.solid.system.support.MenuValidationSupport.NormalizedMenuPayload;
@@ -33,6 +34,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -59,6 +61,7 @@ public class SysMenuService {
     private final SysRoleMenuMapper sysRoleMenuMapper;
     private final SysTenantPackageMenuMapper sysTenantPackageMenuMapper;
     private final PermissionCacheService permissionCacheService;
+    private final ExtensionMenuSupport extensionMenuSupport;
 
     /**
      * 查询平台菜单全树（仅允许平台默认租户 0 访问）。
@@ -72,17 +75,37 @@ public class SysMenuService {
         if (allMenus.isEmpty()) {
             return List.of();
         }
+        Set<Long> originalParentIdsWithChildren = new HashSet<>();
+        for (SysMenu menu : allMenus) {
+            if (menu != null && menu.getParentId() != null && menu.getParentId() > 0L) {
+                originalParentIdsWithChildren.add(menu.getParentId());
+            }
+        }
+        Set<Long> disabledHiddenIds = extensionMenuSupport.resolveDisabledExtensionHiddenMenuIds(allMenus);
+        List<SysMenu> visibleMenus = disabledHiddenIds.isEmpty()
+                ? allMenus
+                : allMenus.stream()
+                        .filter(menu -> menu.getId() != null && !disabledHiddenIds.contains(menu.getId()))
+                        .toList();
+        if (visibleMenus.isEmpty()) {
+            return List.of();
+        }
+
         MenuQueryRequest safeQuery = query != null ? query : new MenuQueryRequest();
         String title = SystemContextSupport.trimToNull(safeQuery.getTitle());
         Integer status = safeQuery.getStatus();
         Boolean platformOnly = safeQuery.getPlatformOnly();
         boolean hasFilter = title != null || status != null || platformOnly != null;
 
-        return MenuTreeSupport.buildTreeWithAncestorRetention(
-                allMenus,
+        List<MenuTreeVO> tree = MenuTreeSupport.buildTreeWithAncestorRetention(
+                visibleMenus,
                 hasFilter,
                 menu -> matchesQuery(menu, title, status, platformOnly)
         );
+        if (title == null && (status != null || platformOnly != null)) {
+            return ExtensionMenuSupport.pruneEmptiedDirectories(tree, originalParentIdsWithChildren);
+        }
+        return tree;
     }
 
     /**

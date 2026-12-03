@@ -19,6 +19,7 @@ import io.github.atengk.solid.system.mapper.SysTenantPackageMapper;
 import io.github.atengk.solid.system.mapper.SysTenantPackageMenuMapper;
 import io.github.atengk.solid.system.request.TenantPackageQueryRequest;
 import io.github.atengk.solid.system.request.TenantPackageShrinkPreviewRequest;
+import io.github.atengk.solid.system.support.ExtensionMenuSupport;
 import io.github.atengk.solid.system.support.SystemContextSupport;
 import io.github.atengk.solid.system.support.TenantPackageMenuSyncSupport;
 import io.github.atengk.solid.system.vo.TenantPackageDetailVO;
@@ -54,6 +55,7 @@ public class SysTenantPackageQueryService {
     private final SysTenantMapper sysTenantMapper;
     private final SysMenuMapper sysMenuMapper;
     private final TenantPackageMenuSyncSupport menuSyncSupport;
+    private final ExtensionMenuSupport extensionMenuSupport;
 
     /**
      * 分页查询租户套餐列表（含绑定菜单数与绑定租户数统计）。
@@ -131,7 +133,9 @@ public class SysTenantPackageQueryService {
     public TenantPackageDetailVO getDetail(Long id) {
         contextSupport.requireMultiTenantPlatformAccess();
         SysTenantPackage pkg = menuSyncSupport.requirePackageExists(id);
-        List<Long> menuIds = menuSyncSupport.loadBoundMenuIds(pkg.getId());
+        List<Long> boundMenuIds = menuSyncSupport.loadBoundMenuIds(pkg.getId());
+        List<Long> dormantMenuIds = extensionMenuSupport.loadDormantPreservedMenuIds(boundMenuIds);
+        List<Long> visibleMenuIds = ExtensionMenuSupport.excludeIds(boundMenuIds, dormantMenuIds);
         return TenantPackageDetailVO.builder()
                 .id(pkg.getId())
                 .packageName(pkg.getPackageName())
@@ -139,7 +143,7 @@ public class SysTenantPackageQueryService {
                 .status(pkg.getStatus())
                 .remark(pkg.getRemark())
                 .createTime(pkg.getCreateTime())
-                .menuIds(menuIds)
+                .menuIds(visibleMenuIds)
                 .build();
     }
 
@@ -159,6 +163,7 @@ public class SysTenantPackageQueryService {
                 SystemContextSupport.deduplicatePositiveIds(request.getNewMenuIds(), "存在无效的菜单主键标识")
         );
         List<Long> oldMenuIds = menuSyncSupport.loadBoundMenuIds(pkg.getId());
+        newMenuSet.addAll(extensionMenuSupport.loadDormantPreservedMenuIds(oldMenuIds));
         List<Long> removedMenuIds = oldMenuIds.stream().filter(id -> !newMenuSet.contains(id)).toList();
 
         if (removedMenuIds.isEmpty()) {

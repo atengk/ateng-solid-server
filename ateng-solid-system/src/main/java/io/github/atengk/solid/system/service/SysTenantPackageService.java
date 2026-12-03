@@ -17,6 +17,7 @@ import io.github.atengk.solid.system.mapper.SysTenantMapper;
 import io.github.atengk.solid.system.mapper.SysTenantPackageMapper;
 import io.github.atengk.solid.system.mapper.SysTenantPackageMenuMapper;
 import io.github.atengk.solid.system.request.TenantPackageSaveRequest;
+import io.github.atengk.solid.system.support.ExtensionMenuSupport;
 import io.github.atengk.solid.system.support.SystemContextSupport;
 import io.github.atengk.solid.system.support.TenantPackageMenuSyncSupport;
 import lombok.RequiredArgsConstructor;
@@ -50,6 +51,7 @@ public class SysTenantPackageService {
     private final SysTenantPackageMenuMapper sysTenantPackageMenuMapper;
     private final SysTenantMapper sysTenantMapper;
     private final TenantPackageMenuSyncSupport menuSyncSupport;
+    private final ExtensionMenuSupport extensionMenuSupport;
 
     /**
      * 新增租户套餐并写入菜单关联。
@@ -96,10 +98,13 @@ public class SysTenantPackageService {
         TenantContextHolder.runWithoutTenant(() -> {
             SysTenantPackage existing = menuSyncSupport.requirePackageExistsForUpdate(request.getId());
             NormalizedPackagePayload payload = validateAndNormalize(existing, request);
-            List<Long> newMenuIds = menuSyncSupport.validateAndNormalizePackageMenuIds(request.getMenuIds());
 
             assertUniquePackageName(existing.getId(), payload.packageName());
             List<Long> oldMenuIds = menuSyncSupport.loadBoundMenuIds(existing.getId());
+            List<Long> preservedDisabledIds = extensionMenuSupport.loadDormantPreservedMenuIds(oldMenuIds);
+            List<Long> submittedVisibleMenuIds = ExtensionMenuSupport.excludeIds(request.getMenuIds(), preservedDisabledIds);
+            List<Long> validatedMenuIds = menuSyncSupport.validateAndNormalizePackageMenuIds(submittedVisibleMenuIds);
+            List<Long> finalMenuIds = ExtensionMenuSupport.mergePreservedIds(validatedMenuIds, preservedDisabledIds);
 
             LambdaUpdateWrapper<SysTenantPackage> wrapper = Wrappers.<SysTenantPackage>lambdaUpdate()
                     .eq(SysTenantPackage::getId, existing.getId())
@@ -113,14 +118,14 @@ public class SysTenantPackageService {
                 throw new BusinessException(SystemResultCode.DUPLICATE_RESOURCE, "租户套餐名称已存在", ex);
             }
 
-            replacePackageMenus(existing.getId(), newMenuIds);
+            replacePackageMenus(existing.getId(), finalMenuIds);
 
-            Set<Long> newMenuSet = new HashSet<>(newMenuIds);
-            boolean menuShrunk = oldMenuIds.stream().anyMatch(menuId -> !newMenuSet.contains(menuId));
+            Set<Long> finalMenuSet = new HashSet<>(finalMenuIds);
+            boolean menuShrunk = oldMenuIds.stream().anyMatch(menuId -> !finalMenuSet.contains(menuId));
             if (menuShrunk) {
                 List<Long> boundTenantIds = loadBoundTenantIds(existing.getId());
                 if (!boundTenantIds.isEmpty()) {
-                    menuSyncSupport.pruneRoleMenusForTenants(boundTenantIds, newMenuSet);
+                    menuSyncSupport.pruneRoleMenusForTenants(boundTenantIds, finalMenuSet);
                 }
             }
         });

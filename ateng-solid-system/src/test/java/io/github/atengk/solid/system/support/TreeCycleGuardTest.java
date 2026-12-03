@@ -2,6 +2,7 @@ package io.github.atengk.solid.system.support;
 
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
+import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
 import io.github.atengk.solid.system.api.dto.RouteMenuDTO;
 import io.github.atengk.solid.system.api.enums.DataScopeType;
 import io.github.atengk.solid.system.entity.SysDept;
@@ -34,6 +35,7 @@ import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 
 import java.util.Collections;
 import java.util.List;
@@ -115,13 +117,12 @@ class TreeCycleGuardTest {
                 tenantMapper,
                 packageMapper,
                 packageMenuMapper,
-                mock(PermissionCacheService.class)
+                mock(PermissionCacheService.class),
+                emptyExtensionSupport(menuMapper)
         );
 
         when(menuMapper.selectList(any()))
-                .thenReturn(cyclicMenus)
-                .thenReturn(List.of(dir1, leaf))
-                .thenReturn(cyclicMenus);
+                .thenReturn(cyclicMenus, List.of(dir1, leaf), cyclicMenus, cyclicMenus);
 
         List<MenuTreeVO> grantable = support.buildGrantableMenuTree(0L, true);
         assertThat(grantable).isNotEmpty();
@@ -182,7 +183,8 @@ class TreeCycleGuardTest {
                 mock(SysTenantPackageMapper.class),
                 mock(SysTenantPackageMenuMapper.class),
                 mock(io.github.atengk.solid.system.api.service.RemoteTenantService.class),
-                tenantProps
+                tenantProps,
+                emptyExtensionSupport(menuMapper)
         );
 
         List<RouteMenuDTO> routes = service.getRouteMenusByUserId(0L, 0L, 100L, true, true);
@@ -287,5 +289,12 @@ class TreeCycleGuardTest {
         menu.setVisible(0);
         menu.setPlatformOnly(0);
         return menu;
+    }
+
+    private static ExtensionMenuSupport emptyExtensionSupport(SysMenuMapper menuMapper) {
+        return new ExtensionMenuSupport(
+                new StaticListableBeanFactory().getBeanProvider(SolidExtensionDescriptor.class),
+                menuMapper
+        );
     }
 }

@@ -29,12 +29,18 @@ class ExtensionMenuMatcherTest {
                 .isTrue();
         assertThat(ExtensionMenuMatcher.extractExtensionIds("/ext/file", "ext/file/index", "ext:file:list"))
                 .containsExactly("file");
+        assertThat(ExtensionMenuMatcher.extractExtensionIds("/ext/alpha", "ext/beta/index", "ext:gamma:list"))
+                .containsExactly("alpha", "beta", "gamma");
+        assertThat(ExtensionMenuMatcher.extractExtensionIds(null, "ext/job-local/run", "ext:job-local:execute"))
+                .containsExactly("job-local");
     }
 
     @Test
     @DisplayName("非扩展路径、相似前缀与不完整特征应当安全忽略不误判")
     void shouldIgnoreNonExtensionOrMalformedPatterns() {
         assertThat(ExtensionMenuMatcher.extractExtensionId("/external/user", "system/user/index", "system:user:list"))
+                .isNull();
+        assertThat(ExtensionMenuMatcher.extractExtensionId("/extension/file", "external/file/index", "extension:file:list"))
                 .isNull();
         assertThat(ExtensionMenuMatcher.extractExtensionId("/ext/", "ext/file", "ext:file")).isNull();
         assertThat(ExtensionMenuMatcher.extractExtensionId("/ext", "ext/", "ext::list")).isNull();

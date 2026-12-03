@@ -20,6 +20,7 @@ import io.github.atengk.solid.system.mapper.SysMenuMapper;
 import io.github.atengk.solid.system.mapper.SysTenantMapper;
 import io.github.atengk.solid.system.mapper.SysTenantPackageMapper;
 import io.github.atengk.solid.system.mapper.SysTenantPackageMenuMapper;
+import io.github.atengk.solid.system.support.ExtensionMenuSupport;
 import io.github.atengk.solid.system.support.MenuTreeSupport;
 import io.github.atengk.solid.system.support.RbacPrivilegeGuard.ActorPrivilegeContext;
 import io.github.atengk.solid.system.support.SystemContextSupport;
@@ -54,6 +55,7 @@ public class RoleAuthorizationSupport {
     private final SysTenantPackageMapper sysTenantPackageMapper;
     private final SysTenantPackageMenuMapper sysTenantPackageMenuMapper;
     private final PermissionCacheService permissionCacheService;
+    private final ExtensionMenuSupport extensionMenuSupport;
 
     /**
      * 获取指定工作租户在角色表单中允许勾选的启用菜单树。
@@ -96,9 +98,10 @@ public class RoleAuthorizationSupport {
             return Collections.emptyList();
         }
 
+        Set<Long> disabledHiddenIds = extensionMenuSupport.resolveDisabledExtensionHiddenMenuIds(activeMenus);
         Map<Long, List<SysMenu>> childrenMap = MenuTreeSupport.groupByParentId(activeMenus);
         return buildGrantableSubtree(
-                0L, childrenMap, packageMenuIds, platformView, multiTenantEnabled, effectiveActor, new HashSet<>()
+                0L, childrenMap, packageMenuIds, disabledHiddenIds, platformView, multiTenantEnabled, effectiveActor, new HashSet<>()
         );
     }
 
@@ -128,13 +131,14 @@ public class RoleAuthorizationSupport {
             throw new BusinessException(CommonBizResultCode.PARAM_INVALID, "存在无效或已删除的菜单节点");
         }
 
+        Set<Long> disabledHiddenIds = extensionMenuSupport.loadDisabledExtensionHiddenMenuIds();
         boolean platformView = SolidConstants.PLATFORM_TENANT_ID.equals(tenantId);
         Set<Long> packageMenuIds = platformView ? Collections.emptySet() : loadActivePackageMenuIds(tenantId);
         Set<Long> requestedSet = new HashSet<>(distinctIds);
         Map<Long, List<SysMenu>> activeChildrenMap = null;
 
         for (SysMenu menu : menus) {
-            assertMenuGrantEligible(menu, platformView, multiTenantEnabled);
+            assertMenuGrantEligible(menu, platformView, multiTenantEnabled, disabledHiddenIds);
             if (platformView || packageMenuIds.contains(menu.getId())) {
                 continue;
             }
@@ -144,7 +148,7 @@ public class RoleAuthorizationSupport {
                     activeChildrenMap = MenuTreeSupport.groupByParentId(loadActiveMenusOrdered());
                 }
                 if (hasAuthorizedPackageDescendant(
-                        menu.getId(), activeChildrenMap, requestedSet, packageMenuIds, multiTenantEnabled, new HashSet<>()
+                        menu.getId(), activeChildrenMap, requestedSet, packageMenuIds, disabledHiddenIds, multiTenantEnabled, new HashSet<>()
                 )) {
                     continue;
                 }
@@ -280,6 +284,7 @@ public class RoleAuthorizationSupport {
             Long parentId,
             Map<Long, List<SysMenu>> childrenMap,
             Set<Long> packageMenuIds,
+            Set<Long> disabledHiddenIds,
             boolean platformView,
             boolean multiTenantEnabled,
             ActorPrivilegeContext actorPrivilege,
@@ -297,7 +302,7 @@ public class RoleAuthorizationSupport {
             if (menu == null || menu.getId() == null || visited.contains(menu.getId())) {
                 continue;
             }
-            if (!isGrantableNode(menu, platformView, multiTenantEnabled)) {
+            if (disabledHiddenIds.contains(menu.getId()) || !isGrantableNode(menu, platformView, multiTenantEnabled)) {
                 continue;
             }
             MenuTypeEnum nodeType = MenuTypeEnum.fromCode(menu.getMenuType());
@@ -313,7 +318,7 @@ public class RoleAuthorizationSupport {
                 continue;
             }
             List<MenuTreeVO> children = buildGrantableSubtree(
-                    menu.getId(), childrenMap, packageMenuIds, platformView, multiTenantEnabled, actorPrivilege, visited
+                    menu.getId(), childrenMap, packageMenuIds, disabledHiddenIds, platformView, multiTenantEnabled, actorPrivilege, visited
             );
             if (nodeType == MenuTypeEnum.DIRECTORY) {
                 if (!children.isEmpty()) {
@@ -331,6 +336,7 @@ public class RoleAuthorizationSupport {
             Map<Long, List<SysMenu>> activeChildrenMap,
             Set<Long> requestedSet,
             Set<Long> packageMenuIds,
+            Set<Long> disabledHiddenIds,
             boolean multiTenantEnabled,
             Set<Long> visited
     ) {
@@ -345,7 +351,7 @@ public class RoleAuthorizationSupport {
             if (child == null || child.getId() == null || visited.contains(child.getId())) {
                 continue;
             }
-            if (!isGrantableNode(child, false, multiTenantEnabled)) {
+            if (disabledHiddenIds.contains(child.getId()) || !isGrantableNode(child, false, multiTenantEnabled)) {
                 continue;
             }
             MenuTypeEnum childType = MenuTypeEnum.fromCode(child.getMenuType());
@@ -357,18 +363,29 @@ public class RoleAuthorizationSupport {
                     return true;
                 }
                 if (hasAuthorizedPackageDescendant(
-                        child.getId(), activeChildrenMap, requestedSet, packageMenuIds, multiTenantEnabled, visited)) {
+                        child.getId(), activeChildrenMap, requestedSet, packageMenuIds, disabledHiddenIds, multiTenantEnabled, visited)) {
                     return true;
                 }
             } else if (hasAuthorizedPackageDescendant(
-                    child.getId(), activeChildrenMap, requestedSet, packageMenuIds, multiTenantEnabled, visited)) {
+                    child.getId(), activeChildrenMap, requestedSet, packageMenuIds, disabledHiddenIds, multiTenantEnabled, visited)) {
                 return true;
             }
         }
         return false;
     }
 
-    private static void assertMenuGrantEligible(SysMenu menu, boolean platformView, boolean multiTenantEnabled) {
+    private static void assertMenuGrantEligible(
+            SysMenu menu,
+            boolean platformView,
+            boolean multiTenantEnabled,
+            Set<Long> disabledHiddenIds
+    ) {
+        if (menu.getId() != null && disabledHiddenIds.contains(menu.getId())) {
+            throw new BusinessException(
+                    SystemResultCode.TENANT_QUOTA_OR_SCOPE_EXCEEDED,
+                    "禁止授予未启用扩展的菜单：" + menu.getTitle()
+            );
+        }
         if (!CommonStatusEnum.NORMAL.getCode().equals(menu.getStatus())) {
             throw new BusinessException(CommonBizResultCode.PARAM_INVALID, "禁止授予已停用状态的菜单：" + menu.getTitle());
         }

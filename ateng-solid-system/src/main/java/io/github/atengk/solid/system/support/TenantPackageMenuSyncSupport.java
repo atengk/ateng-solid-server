@@ -47,6 +47,7 @@ public class TenantPackageMenuSyncSupport {
     private final SysTenantPackageMenuMapper sysTenantPackageMenuMapper;
     private final SysRoleMenuMapper sysRoleMenuMapper;
     private final PermissionCacheService permissionCacheService;
+    private final ExtensionMenuSupport extensionMenuSupport;
 
     /**
      * 校验并返回指定未删除租户套餐实体；标识无效抛 {@code 100001}，记录不存在抛 {@code 102001}。
@@ -126,7 +127,14 @@ public class TenantPackageMenuSyncSupport {
         if (CollectionUtils.isEmpty(menus) || menus.size() != distinctIds.size()) {
             throw new BusinessException(CommonBizResultCode.PARAM_INVALID, "存在无效或已删除的菜单节点");
         }
+        Set<Long> disabledHiddenIds = extensionMenuSupport.loadDisabledExtensionHiddenMenuIds();
         for (SysMenu menu : menus) {
+            if (menu.getId() != null && disabledHiddenIds.contains(menu.getId())) {
+                throw new BusinessException(
+                        SystemResultCode.TENANT_QUOTA_OR_SCOPE_EXCEEDED,
+                        "禁止为租户套餐分配未启用扩展的菜单：" + menu.getTitle()
+                );
+            }
             if (SystemContextSupport.isFlagTrue(menu.getPlatformOnly())) {
                 throw new BusinessException(
                         SystemResultCode.TENANT_QUOTA_OR_SCOPE_EXCEEDED,
