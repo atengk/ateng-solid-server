@@ -348,22 +348,24 @@ public class RemoteUserServiceImpl implements RemoteUserService {
     }
 
     private void assertContactUnique(Long tenantId, Long userId, String normalizedPhone, String normalizedEmail) {
-        if (normalizedPhone != null) {
+        String encryptedPhone = ContactFieldCrypto.encryptPhoneForQuery(normalizedPhone);
+        if (encryptedPhone != null) {
             Long phoneCount = sysUserMapper.selectCount(
                     Wrappers.<SysUser>lambdaQuery()
                             .eq(SysUser::getTenantId, tenantId)
-                            .eq(SysUser::getPhone, normalizedPhone)
+                            .eq(SysUser::getPhone, encryptedPhone)
                             .ne(SysUser::getId, userId)
             );
             if (phoneCount != null && phoneCount > 0) {
                 throw new BusinessException(SystemResultCode.DUPLICATE_RESOURCE, "手机号码已被同一租户下其他用户绑定");
             }
         }
-        if (normalizedEmail != null) {
+        String encryptedEmail = ContactFieldCrypto.encryptEmailForQuery(normalizedEmail);
+        if (encryptedEmail != null) {
             Long emailCount = sysUserMapper.selectCount(
                     Wrappers.<SysUser>lambdaQuery()
                             .eq(SysUser::getTenantId, tenantId)
-                            .eq(SysUser::getEmail, normalizedEmail)
+                            .eq(SysUser::getEmail, encryptedEmail)
                             .ne(SysUser::getId, userId)
             );
             if (emailCount != null && emailCount > 0) {

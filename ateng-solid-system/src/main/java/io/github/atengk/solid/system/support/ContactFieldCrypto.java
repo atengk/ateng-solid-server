@@ -15,11 +15,12 @@ import java.util.function.UnaryOperator;
  * 统一收口手机号、电子邮箱的空白归一化（防空串触发联合唯一索引冲突）、邮箱小写归一化及
  * {@link EncryptTypeHandler#encryptDeterministic(String)} 确定性加密逻辑：
  * <ul>
- *   <li>实体落库（{@code insert}/{@code updateById}/{@code BatchUtil.insertBatch}）与
- *       MyBatis-Plus 3.5.17 {@code LambdaQueryWrapper}（自动注入列 {@code TypeHandler}）统一传入
+ *   <li>实体落库（{@code insert}/{@code updateById}/{@code BatchUtil.insertBatch}）与显式开启
+ *       {@code enableAutoMapping()} 的 {@code LambdaQueryWrapper} 传入
  *       {@link #normalizePhone(String)} / {@link #normalizeEmail(String)}；</li>
- *   <li>{@code QueryWrapper}（字符串列名）、{@code @Select}/XML 原生 SQL 与
- *       {@code LambdaUpdateWrapper#set}（无自动 {@code TypeHandler}）统一传入
+ *   <li>MyBatis-Plus {@code 3.5.19+} 中 {@code AbstractLambdaWrapper.autoMapping} 默认关闭（{@code false}），
+ *       故全仓所有默认条件构造器（{@code QueryWrapper}、{@code LambdaQueryWrapper}、{@code LambdaUpdateWrapper#set}）
+ *       以及 {@code @Select}/XML 原生 SQL 统一传入
  *       {@link #encryptPhoneForQuery(String)} / {@link #encryptEmailForQuery(String)} 及其批量方法；</li>
  *   <li>严禁对确定性加密列发起 {@code LIKE} 模糊检索或 {@code ORDER BY} 排序。</li>
  * </ul>

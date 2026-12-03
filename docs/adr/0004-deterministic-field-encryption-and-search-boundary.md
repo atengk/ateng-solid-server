@@ -15,7 +15,7 @@
 1. 底座不存在拦截所有 SQL 参数与结果集的 MyBatis 全局加解密插件，持久层加密由 **`BaseTypeHandler<String>` + `@TableName(autoResultMap = true)`** 驱动；`@FieldEncrypt` 本身作为元数据标记驱动慢 SQL 脱敏、排序拦截与 `DynamicQueryHelper`；
 2. 默认 `EncryptTypeHandler` 采用每次随机 IV，**无法支持数据库唯一索引或 `=`/`IN` 精确检索**；`DeterministicEncryptTypeHandler`（HMAC-SHA256 合成固定 IV，密文格式 `"v1:" + Base64(16B SIV || cipher)`）支持等值查询与唯一索引，但仍**绝对不支持 `LIKE` 模糊查询与 `ORDER BY`**；
 3. 确定性加密对明文长度与字符字节高度敏感：11 位手机号加密后为 `47` 字符，**64 字符邮箱加密后长达 `131` 字符**（传统 `VARCHAR(64)`/`VARCHAR(128)` 会触发 MySQL `Data too long`）；HMAC-SHA256 区分大小写且 `encryptDeterministic("")` 原样返回 `""`（会导致防软删唯一索引因多条空串冲突）；
-4. MyBatis-Plus `3.5.17` 实测分流：`QueryWrapper`（字符串列名）、`@Select`/XML 及 `LambdaUpdateWrapper#set(SFunction, Object)` **不会**自动触发 `TypeHandler`（需显式调 `ContactFieldCrypto.encrypt*ForQuery` 或 `.set(..., null)`）；而 `LambdaQueryWrapper`（`SFunction` 列引用）会通过 `ColumnCache.mapping` **自动注入** `@TableField(typeHandler = ...)`（须传 `ContactFieldCrypto.normalize*` 归一化明文，严禁传已加密密文导致二次加密）。
+4. MyBatis-Plus `3.5.19+` 实测行为收敛：`AbstractLambdaWrapper.autoMapping` 已改为默认关闭（`false`），因此默认 `QueryWrapper`、`LambdaQueryWrapper`、`LambdaUpdateWrapper#set(SFunction, Object)` 与 `@Select`/XML **均不会**自动注入列 `TypeHandler`，条件查询与列赋值统一显式调用 `ContactFieldCrypto.encrypt*ForQuery`（或 `.set(..., null)`）；仅实体持久化及显式调用 `.enableAutoMapping()` 的 `LambdaQueryWrapper` 会附带 `@TableField(typeHandler = ...)`（传 `ContactFieldCrypto.normalize*` 归一化明文，避免二次加密）。
 
 ---
 
@@ -26,7 +26,7 @@
    - 两张表的 DDL 列宽统一放宽为 `phone VARCHAR(128) NULL`、`email VARCHAR(255) NULL`，`sys_user` 建立联合唯一索引 `uk_user_tenant_phone_deleted` 与 `uk_user_tenant_email_deleted`（MySQL 8.4 与 H2 `MODE=MySQL` 均放行多个 `NULL` 并拦截重复非空密文）。
 2. **收口深模块 `ContactFieldCrypto` 防散落漏加密**：
    - 在 `ateng-solid-system` 下统一沉淀 `io.github.atengk.solid.system.support.ContactFieldCrypto`，收口空白转 `null`（`normalizePhone`）、小写+空白转 `null`（`normalizeEmail`）以及单值/批量确定性查重加密（`encryptPhoneForQuery`/`encryptEmailForQuery`/`encryptPhonesForQuery`/`encryptEmailsForQuery`）；
-   - 严禁在业务 Service 中直接向 `LambdaQueryWrapper` 传入裸明文手机号/邮箱，更新加密列统一经 `updateById(entity)` 执行。
+   - 所有默认条件构造器与原生 SQL 查询统一经 `ContactFieldCrypto.encrypt*ForQuery` 传入确定性密文，严禁向默认 `LambdaQueryWrapper` 传入裸明文手机号/邮箱，更新加密列优先经 `updateById(entity)` 执行。
 3. **搜索交互边界显式收敛**：
    - `/system/user` 列表搜索框 `phone` 明确收敛为**完整手机号精确匹配**（前端占位提示标注精确查询），仅 `username` 与 `nickname` 保留模糊检索。
 4. **种子与密钥治理**：

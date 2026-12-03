@@ -169,12 +169,25 @@ class ContactFieldEncryptPersistenceTest {
         assertThat(queriedByEmailIn).isNotNull();
         assertThat(queriedByEmailIn.getId()).isEqualTo(user.getId());
 
-        // 路径 B：MyBatis-Plus 3.5.17 LambdaQueryWrapper 会自动附加字段上的 DeterministicEncryptTypeHandler，须传归一化明文
-        SysUser queriedByLambdaPhone = sysUserMapper.selectOne(new LambdaQueryWrapper<SysUser>()
+        // 路径 B：MyBatis-Plus 3.5.19+ LambdaQueryWrapper 默认 autoMapping=false，须传确定性密文（传明文无法命中）
+        SysUser queriedByLambdaEncrypted = sysUserMapper.selectOne(new LambdaQueryWrapper<SysUser>()
+                .eq(SysUser::getPhone, ContactFieldCrypto.encryptPhoneForQuery(" 13800138002 "))
+                .eq(SysUser::getEmail, ContactFieldCrypto.encryptEmailForQuery("  " + email64.toUpperCase() + " ")));
+        assertThat(queriedByLambdaEncrypted).isNotNull();
+        assertThat(queriedByLambdaEncrypted.getId()).isEqualTo(user.getId());
+
+        SysUser queriedByLambdaPlainDefault = sysUserMapper.selectOne(new LambdaQueryWrapper<SysUser>()
                 .eq(SysUser::getPhone, ContactFieldCrypto.normalizePhone(" 13800138002 "))
                 .eq(SysUser::getEmail, ContactFieldCrypto.normalizeEmail("  " + email64.toUpperCase() + " ")));
-        assertThat(queriedByLambdaPhone).isNotNull();
-        assertThat(queriedByLambdaPhone.getId()).isEqualTo(user.getId());
+        assertThat(queriedByLambdaPlainDefault).isNull();
+
+        // 路径 C：显式开启 enableAutoMapping() 时会附加字段 DeterministicEncryptTypeHandler，须传归一化明文
+        SysUser queriedByLambdaAutoMapping = sysUserMapper.selectOne(new LambdaQueryWrapper<SysUser>()
+                .enableAutoMapping()
+                .eq(SysUser::getPhone, ContactFieldCrypto.normalizePhone(" 13800138002 "))
+                .eq(SysUser::getEmail, ContactFieldCrypto.normalizeEmail("  " + email64.toUpperCase() + " ")));
+        assertThat(queriedByLambdaAutoMapping).isNotNull();
+        assertThat(queriedByLambdaAutoMapping.getId()).isEqualTo(user.getId());
 
         assertThat(sysUserMapper.selectUsernameById(user.getId())).isEqualTo("sec_engineer");
     }

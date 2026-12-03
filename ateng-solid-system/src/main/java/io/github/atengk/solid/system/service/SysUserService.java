@@ -384,8 +384,10 @@ public class SysUserService {
     private void assertUniqueUserFields(Long tenantId, Long excludeId, String username, String phone, String email) {
         DataPermissionContextHolder.runWithoutPermission(() -> TenantContextHolder.runWithTenant(tenantId, () -> {
             assertUniqueField(tenantId, excludeId, SysUser::getUsername, username, "登录账号已被占用");
-            assertUniqueField(tenantId, excludeId, SysUser::getPhone, phone, "手机号码已被其他用户绑定");
-            assertUniqueField(tenantId, excludeId, SysUser::getEmail, email, "电子邮箱已被其他用户绑定");
+            assertUniqueField(tenantId, excludeId, SysUser::getPhone,
+                    ContactFieldCrypto.encryptPhoneForQuery(phone), "手机号码已被其他用户绑定");
+            assertUniqueField(tenantId, excludeId, SysUser::getEmail,
+                    ContactFieldCrypto.encryptEmailForQuery(email), "电子邮箱已被其他用户绑定");
         }));
     }
 
