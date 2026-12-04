@@ -25,6 +25,12 @@
             <groupId>io.github.atengk</groupId>
             <artifactId>ateng-solid-security</artifactId>
         </dependency>
+        <!-- === EXT:FILE_DEP:START === -->
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-solid-ext-file</artifactId>
+        </dependency>
+        <!-- === EXT:FILE_DEP:END === -->
 
         <!-- ateng-cloud 注册发现、配置与 Dubbo 3 Triple（显式补全 optional 的 Nacos 注册驱动） -->
         <dependency>

@@ -59,6 +59,11 @@ class GatewayYamlBaselineTest {
         assertThat(base.getProperty("spring.cloud.gateway.routes[2].uri")).isEqualTo("lb://ateng-solid-cloud-system");
         assertThat(base.getProperty("spring.cloud.gateway.routes[2].predicates[0]"))
                 .isEqualTo("Path=/storage/local/download");
+        assertThat(base.getProperty("spring.cloud.gateway.routes[3].id")).isEqualTo("solid-ext-file");
+        assertThat(base.getProperty("spring.cloud.gateway.routes[3].uri")).isEqualTo("lb://ateng-solid-cloud-system");
+        assertThat(base.getProperty("spring.cloud.gateway.routes[3].predicates[0]")).isEqualTo("Path=/admin/ext/file/**");
+        assertThat(base.getProperty("spring.cloud.gateway.routes[3].metadata.response-timeout")).isEqualTo(60000);
+        assertThat(base.getProperty("spring.cloud.gateway.routes[4].id")).isNull();
         assertThat(base.getProperty("ateng.cloud.gateway.dynamic-route.enabled"))
                 .isEqualTo("${SOLID_GATEWAY_DYNAMIC_ROUTE_ENABLED:true}");
     }
@@ -77,6 +82,7 @@ class GatewayYamlBaselineTest {
         assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[2]")).isEqualTo("/admin/auth/login");
         assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[3]"))
                 .isEqualTo("/storage/local/download");
+        assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[4]")).isNull();
         assertThat(base.getProperty("ateng.cloud.gateway.security.same-token-enabled")).isEqualTo(true);
         assertThat(base.getProperty("ateng.cloud.gateway.security.sa-token-redis-dao-enabled")).isEqualTo(true);
 

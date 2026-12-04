@@ -19,6 +19,27 @@ spring:
     gateway:
       default-filters:
         - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_FIRST
+      routes:
+        - id: solid-auth
+          uri: lb://ateng-solid-cloud-auth
+          predicates:
+            - Path=/admin/auth/**
+        - id: solid-system
+          uri: lb://ateng-solid-cloud-system
+          predicates:
+            - Path=/admin/system/**
+        - id: solid-storage-local
+          uri: lb://ateng-solid-cloud-system
+          predicates:
+            - Path=/storage/local/download
+        # === EXT:FILE_CFG:START ===
+        - id: solid-ext-file
+          uri: lb://ateng-solid-cloud-system
+          predicates:
+            - Path=/admin/ext/file/**
+          metadata:
+            response-timeout: 60000
+        # === EXT:FILE_CFG:END ===
       globalcors:
         add-to-simple-url-handler-mapping: ${SOLID_CORS_ENABLED:false}
         cors-configurations:

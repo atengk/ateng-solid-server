@@ -496,6 +496,12 @@ class CloudSystemFacadeAndGuardTest {
         assertThat(base.getProperty("ateng.boot.satoken.same-token.enabled")).isEqualTo(true);
         assertThat(base.getProperty("ateng.boot.satoken.same-token.global-check"))
                 .isEqualTo("${SOLID_SAME_TOKEN_GLOBAL_CHECK:true}");
+        assertThat(base.getProperty("ateng.boot.storage.s3.presign-endpoint"))
+                .isEqualTo("${SOLID_S3_PRESIGN_ENDPOINT:}");
+        assertThat(base.getProperty("ateng.solid.ext.file.enabled"))
+                .isEqualTo("${SOLID_EXT_FILE_ENABLED:false}");
+        assertThat(base.getProperty("ateng.solid.ext.file.public-base-url"))
+                .isEqualTo("${SOLID_EXT_FILE_PUBLIC_BASE_URL:}");
         assertThat(base.getProperty("ateng.cloud.dubbo.same-token.enabled")).isEqualTo(true);
         assertThat(base.getProperty("ateng.cloud.dubbo.same-token.check")).isEqualTo(true);
         assertThat(base.getProperty("ateng.cloud.dubbo.exception.translate-consumer-rpc-exception")).isEqualTo(true);
@@ -535,6 +541,8 @@ class CloudSystemFacadeAndGuardTest {
                 .isEqualTo("${SOLID_TENANT_ENABLED:false}");
         assertThat(prod.getProperty("ateng.solid.tenant.enabled")).isEqualTo("${SOLID_TENANT_ENABLED:false}");
         assertThat(prod.getProperty("ateng.boot.storage.s3.endpoint")).isEqualTo("${SOLID_S3_ENDPOINT}");
+        assertThat(prod.getProperty("ateng.boot.storage.s3.presign-endpoint"))
+                .isEqualTo("${SOLID_S3_PRESIGN_ENDPOINT:}");
         assertThat(prod.getProperty("ateng.boot.storage.s3.bucket")).isEqualTo("${SOLID_S3_BUCKET}");
         assertThat(prod.getProperty("ateng.boot.storage.s3.access-key")).isEqualTo("${SOLID_S3_ACCESS_KEY}");
         assertThat(prod.getProperty("ateng.boot.storage.s3.secret-key")).isEqualTo("${SOLID_S3_SECRET_KEY}");

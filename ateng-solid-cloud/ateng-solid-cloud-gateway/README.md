@@ -9,7 +9,7 @@
 | 能力域 | 路由 / 组件 / 端点 | 核心配置项 | 边界防御 | 锚定测试 (`*Test.java`) |
 | :--- | :--- | :--- | :--- | :--- |
 | 入口与架构隔离 | `SolidCloudGatewayApplication` | `spring.main.web-application-type: reactive` | 禁 Servlet/MVC/业务核/Dubbo/字段注入 | [`GatewayArchitectureGuardTest`](./src/test/java/io/github/atengk/solid/cloud/gateway/GatewayArchitectureGuardTest.java) |
-| 静态/动态路由 & CORS | `/admin/{auth,system}/**`、`/storage/local/download` | `ateng.cloud.gateway.dynamic-route`、`DedupeResponseHeader(..., RETAIN_FIRST)`、`GatewayTraceFilter` (`C12`) | 禁止 `StripPrefix`；`prod` `CORS` Fail-Closed；`X-Trace-Id` 在 `beforeCommit` 强制单值归一 | [`GatewayYamlBaselineTest`](./src/test/java/io/github/atengk/solid/cloud/gateway/GatewayYamlBaselineTest.java) · [`CloudConfigTemplatesContractTest`](./src/test/java/io/github/atengk/solid/cloud/gateway/CloudConfigTemplatesContractTest.java) |
+| 静态/动态路由 & CORS | `/admin/{auth,system}/**`、`/admin/ext/file/**`（`60s` 超时）、`/storage/local/download` | `ateng.cloud.gateway.dynamic-route`、`metadata.response-timeout: 60000`、`DedupeResponseHeader(..., RETAIN_FIRST)`、`GatewayTraceFilter` (`C12`) | 禁止 `/admin/ext/**` 通配与 `StripPrefix`；`prod` `CORS` Fail-Closed；`X-Trace-Id` 在 `beforeCommit` 强制单值归一 | [`GatewayYamlBaselineTest`](./src/test/java/io/github/atengk/solid/cloud/gateway/GatewayYamlBaselineTest.java) · [`CloudConfigTemplatesContractTest`](./src/test/java/io/github/atengk/solid/cloud/gateway/CloudConfigTemplatesContractTest.java) |
 | 边缘零信任鉴权 (`C9`) | `SaTokenGatewayFilter` | `sa-token.token-name: satoken`、`super-admin-roles: [super_admin]` | `allow-header: false`；注 `SA-SAME-TOKEN` | [`CloudGatewaySecurityAndObservabilityTest`](./src/test/java/io/github/atengk/solid/cloud/gateway/CloudGatewaySecurityAndObservabilityTest.java) |
 | 观测与双端口 (`B28`/`C10`) | `/actuator/{health,atengGateway,nacosService}` | `management.server.port: 29100`、`stealth-mode: true`、`hyphenated-path: false` | 无 Token 返 `404`；禁短横线旁路 | [`CloudGatewayProdObservabilityStealthTest`](./src/test/java/io/github/atengk/solid/cloud/gateway/CloudGatewayProdObservabilityStealthTest.java) |
 
@@ -36,7 +36,7 @@
 | 组件 / 配置切面 | 载体位置 | 核心行为与收口范围 |
 | :--- | :--- | :--- |
 | 启动入口 | [`SolidCloudGatewayApplication`](./src/main/java/io/github/atengk/solid/cloud/gateway/SolidCloudGatewayApplication.java) | `@SpringBootApplication` 启动 Netty 响应式容器（业务口 `28100` / `prod` 管理口 `29100`） |
-| 静态保底与动态路由 | [`application.yml`](./src/main/resources/application.yml) · [`gateway-routes.json`](../../deploy/nacos/gateway-routes.json) | 收敛 `solid-auth`（`/admin/auth/**` ➔ `lb://ateng-solid-cloud-auth`）、`solid-system`（`/admin/system/**` ➔ `lb://ateng-solid-cloud-system`）、`solid-storage-local`（`/storage/local/download` ➔ `lb://ateng-solid-cloud-system`） |
+| 静态保底与动态路由 | [`application.yml`](./src/main/resources/application.yml) · [`gateway-routes.json`](../../deploy/nacos/gateway-routes.json) | 收敛 `solid-auth`（`/admin/auth/**` ➔ `lb://ateng-solid-cloud-auth`）、`solid-system`（`/admin/system/**` ➔ `lb://ateng-solid-cloud-system`）、`solid-storage-local`（`/storage/local/download` ➔ `lb://ateng-solid-cloud-system`）与 `solid-ext-file`（`/admin/ext/file/**` ➔ `lb://ateng-solid-cloud-system`，单设 `response-timeout: 60000`） |
 | 集中鉴权与 `Same-Token` | [`application.yml`](./src/main/resources/application.yml) | 对齐 `sa-token.token-name: satoken`（绑定 `default-login-type: admin` 对应请求头 `satoken-admin`）、放行 `/admin/auth/captcha`、`/admin/auth/login` 与 `/storage/local/download`，并向下游全量注入 `SA-SAME-TOKEN` |
 | 超管切租户收敛与下沉复核 | [`application.yml`](./src/main/resources/application.yml) | 关闭普通租户请求头覆盖（`allow-header: false`），开启 `allow-super-admin-switch: true` 且严格锁定 `super-admin-roles: [super_admin]`（剔除 `"admin"`）；故意不实现 `GatewayTenantSwitchValidator`，由下游 `security` 权威校验 |
 
@@ -69,6 +69,12 @@ spring:
           uri: lb://ateng-solid-cloud-system
           predicates:
             - Path=/storage/local/download
+        - id: solid-ext-file
+          uri: lb://ateng-solid-cloud-system
+          predicates:
+            - Path=/admin/ext/file/**
+          metadata:
+            response-timeout: 60000
 ateng:
   cloud:
     gateway:

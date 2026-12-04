@@ -40,5 +40,22 @@
       }
     ],
     "filters": []
+  },
+  {
+    "id": "solid-ext-file",
+    "uri": "lb://ateng-solid-cloud-system",
+    "order": 0,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/admin/ext/file/**"
+        }
+      }
+    ],
+    "filters": [],
+    "metadata": {
+      "response-timeout": 60000
+    }
   }
 ]

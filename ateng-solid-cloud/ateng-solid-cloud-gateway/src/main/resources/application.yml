@@ -45,6 +45,14 @@ spring:
           uri: lb://ateng-solid-cloud-system
           predicates:
             - Path=/storage/local/download
+        # === EXT:FILE_CFG:START ===
+        - id: solid-ext-file
+          uri: lb://ateng-solid-cloud-system
+          predicates:
+            - Path=/admin/ext/file/**
+          metadata:
+            response-timeout: 60000
+        # === EXT:FILE_CFG:END ===
 
 sa-token:
   token-name: satoken

@@ -10,7 +10,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | 数据宿主与隔离 | `SolidCloudSystemApplication` | `@EnableDubbo` + `BeanFactoryPostProcessor` | 将 `facade.*` 设为 `autowireCandidate=false` 防注入冲突 | [`CloudSystemArchitectureGuardTest`](./src/test/java/io/github/atengk/solid/cloud/system/CloudSystemArchitectureGuardTest.java) |
 | 远程契约门面 | 4 个 `Remote*DubboFacade`（17 方法） | `@DubboService`、`protocol: tri`、`register-mode: interface` | Nacos 注册表剥离 `:30102` 防网关 HTTP 流量错投 | [`RemoteDubboFacadesUnitTest`](./src/test/java/io/github/atengk/solid/cloud/system/RemoteDubboFacadesUnitTest.java) |
-| HTTP 与本地下载防穿透 | `/admin/system/**`、`/storage/local/download` | `B27` `SameTokenGlobalFilter` + `db/migration/system/{vendor}` | 无 `SA-SAME-TOKEN` 返 `403`；`101005` 跨壳同样有效 | [`CloudSystemFacadeAndGuardTest`](./src/test/java/io/github/atengk/solid/cloud/system/CloudSystemFacadeAndGuardTest.java) |
+| HTTP 与本地下载防穿透 | `/admin/system/**`、`/admin/ext/file/**`（`ext-file.enabled=true`）、`/storage/local/download` | `B27` `SameTokenGlobalFilter` + `db/migration/{system,ext_file}/{vendor}` | 无 `SA-SAME-TOKEN` 返 `403`；`101005` 跨壳同样有效；`presign-endpoint` 独立签发公网直传链 | [`CloudSystemFacadeAndGuardTest`](./src/test/java/io/github/atengk/solid/cloud/system/CloudSystemFacadeAndGuardTest.java) |
 | 双端口与最后下线 | `:29102/actuator/**` | `readiness.include` 锁定 3 项 + `20s` 排空预算 | 主业务口隔断 Actuator；无 Token 返 `404`（`B25`） | [`CloudSystemFacadeAndGuardTest`](./src/test/java/io/github/atengk/solid/cloud/system/CloudSystemFacadeAndGuardTest.java) |
 
 ---

@@ -162,6 +162,7 @@ ateng:
       type: ${SOLID_STORAGE_TYPE:s3}
       s3:
         endpoint: ${SOLID_S3_ENDPOINT}
+        presign-endpoint: ${SOLID_S3_PRESIGN_ENDPOINT:}
         bucket: ${SOLID_S3_BUCKET}
         access-key: ${SOLID_S3_ACCESS_KEY}
         secret-key: ${SOLID_S3_SECRET_KEY}
@@ -199,3 +200,9 @@ ateng:
     cache:
       dict-ttl: 30m
       config-ttl: 30m
+    # === EXT:FILE_CFG:START ===
+    ext:
+      file:
+        enabled: ${SOLID_EXT_FILE_ENABLED:false}
+        public-base-url: ${SOLID_EXT_FILE_PUBLIC_BASE_URL:}
+    # === EXT:FILE_CFG:END ===

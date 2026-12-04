@@ -40,7 +40,7 @@ flowchart LR
 | :--- | :---: | :--- | :--- | :--- |
 | [`ateng-solid-cloud-gateway`](./ateng-solid-cloud-gateway/README.md) | `28100` (`29100`) | 无（不引入业务/安全核） | `ateng-cloud-gateway`、`ateng-cloud-nacos`、`spring-boot-starter-data-redis-reactive`、`ateng-boot-observability` | WebFlux 边缘零信任网关：静态保底与 Nacos 动态路由、`Sa-Token` 集中鉴权与 `SA-SAME-TOKEN` 签发、`CORS` 收口；**禁引入 Servlet/MVC/JDBC/Dubbo/业务核** |
 | [`ateng-solid-cloud-auth`](./ateng-solid-cloud-auth/README.md) | `28101` (`29101`) | `auth`、`security`（传递 `common`+`system-api`） | `ateng-cloud-nacos`、`ateng-cloud-dubbo`、`ateng-boot-observability`、`commons-pool2`、`caffeine` | 认证无库服务壳：装配 `/admin/auth/**`、4 个 `@DubboReference` Bean、`CloudDomainEventPublisher` 异步审计桥、`B27`/`B25` 收敛；**禁引入 `system` 与 JDBC/Flyway** |
-| [`ateng-solid-cloud-system`](./ateng-solid-cloud-system/README.md) | `28102` (`29102`) / Triple `30102` | `system`、`security`（传递 `common`+`system-api`） | `ateng-cloud-nacos`、`ateng-cloud-dubbo`、`ateng-boot-{flyway,observability}`、`commons-pool2`、`caffeine` | 系统数据服务壳：装配 `/admin/system/**` 与 `/storage/local/download`、4 个 `@DubboService` `Remote*DubboFacade`、Flyway 与数据库/S3；**禁引入 `auth` 与 WebFlux** |
+| [`ateng-solid-cloud-system`](./ateng-solid-cloud-system/README.md) | `28102` (`29102`) / Triple `30102` | `system`、`security`、`ext-file`（条件开关，默认 `false`） | `ateng-cloud-nacos`、`ateng-cloud-dubbo`、`ateng-boot-{flyway,observability}`、`commons-pool2`、`caffeine` | 系统数据服务壳：装配 `/admin/system/**`、`/admin/ext/file/**`（`ext-file.enabled=true`）与 `/storage/local/download`、5 个 `@DubboService` `Remote*DubboFacade`、Flyway 与数据库/S3；**禁引入 `auth` 与 WebFlux** |
 
 > 完整父子依赖管理与 BOM 排序铁律（`ateng-boot-bom` 必须置于 `ateng-cloud-bom` 之前）见 [`../pom.xml`](../pom.xml) 与 [`CONTEXT.md`](./CONTEXT.md)。
 

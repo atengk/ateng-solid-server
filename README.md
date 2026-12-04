@@ -110,6 +110,16 @@ docker build -f deploy/docker/Dockerfile \
 
 > 提示：开发联调期若 `pom.xml` 引用了本地 `-SNAPSHOT` 底座，容器内源码编译无法访问宿主机 `.m2` 仓库；本地容器源码构建请基于已锁版 `main` 分支，或直接使用已发布的 GHCR / 阿里云 ACR 镜像。GitHub 发版流水线（[`.github/workflows/release.yml`](./.github/workflows/release.yml)）在打 `v*` 标签后会自动推送 `ateng-solid-server`、`ateng-solid-cloud-gateway`、`ateng-solid-cloud-auth`、`ateng-solid-cloud-system` 四枚双架构镜像至 GHCR；配置仓库 Variables（`ACR_REGISTRY`、`ACR_NAMESPACE`）与 Secrets（`ACR_USERNAME`、`ACR_PASSWORD`）后将非阻断同步至阿里云 ACR，并可选触发服务器 SSH 自动更新。
 
+#### 对象存储（S3 / RustFS）浏览器直传与 `CORS` 最小运维基线
+
+- **内外网端点分离（`B40`）**：当服务端在容器内网通过 `SOLID_S3_ENDPOINT`（如 `http://rustfs:9000` 或 `http://host.docker.internal:9000`）访问对象存储时，必须填写公网/浏览器可达的 `SOLID_S3_PRESIGN_ENDPOINT`（保留在通用对象存储环境变量段，裁剪扩展后仍服务内核头像预签名），使预签名 URL 直接按浏览器入口地址完成 SigV4 计算；若仅内网隔离或采用 `local` 存储，请设置 `ateng.solid.ext.file.upload-mode=SERVER_PROXY`。
+- **S3 / RustFS 桶最小 CORS 规则基线**（仅放行浏览器直传与预览所需最小集合）：
+  - `AllowedOrigins`：精确枚举管理端来源域名（如 `https://admin.example.com` 或本地 `http://localhost:28000`），**严禁使用 `*` 通配来源**。
+  - `AllowedMethods`：仅允许 `GET`、`PUT`、`HEAD`（预检响应允许 `OPTIONS`）。
+  - `AllowedHeaders`：`Content-Type`（浏览器直传仅携带预签名 URL 与极简 `Content-Type`，不附加管理端 `satoken-admin` / `X-Tenant-Id` 等请求头；如对象存储网关要求，可按需追加 `x-amz-*`）。
+  - `ExposeHeaders`：**无需强行暴露 `ETag`**（`ext-file` 分片直传在 `/confirm` 阶段由服务端主动调用 `listParts` + `completeChunkedUpload` 完成合并，免除兼容对象存储 CORS 暴露 `ETag` 依赖）。
+  - `MaxAgeSeconds`：建议设为 `3600`。
+
 ### 方式二：本地源码启动与脚本运维
 
 - **单体启停与构建脚本（[`scripts/server.sh`](./scripts/server.sh)）**：支持源码仓内开发联调与独立 Fat JAR 生产部署两种形态（无子命令时默认输出 `--help`；所有带值选项兼容 `--opt=val` 写法，支持通过 `--jvm-opts`、`--app-args`、`SOLID_APP_ARGS` 及末尾 `--` 向 `SpringApplication` 透传参数）：
