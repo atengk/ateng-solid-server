@@ -498,10 +498,6 @@ class CloudSystemFacadeAndGuardTest {
                 .isEqualTo("${SOLID_SAME_TOKEN_GLOBAL_CHECK:true}");
         assertThat(base.getProperty("ateng.boot.storage.s3.presign-endpoint"))
                 .isEqualTo("${SOLID_S3_PRESIGN_ENDPOINT:}");
-        assertThat(base.getProperty("ateng.solid.ext.file.enabled"))
-                .isEqualTo("${SOLID_EXT_FILE_ENABLED:false}");
-        assertThat(base.getProperty("ateng.solid.ext.file.public-base-url"))
-                .isEqualTo("${SOLID_EXT_FILE_PUBLIC_BASE_URL:}");
         assertThat(base.getProperty("ateng.cloud.dubbo.same-token.enabled")).isEqualTo(true);
         assertThat(base.getProperty("ateng.cloud.dubbo.same-token.check")).isEqualTo(true);
         assertThat(base.getProperty("ateng.cloud.dubbo.exception.translate-consumer-rpc-exception")).isEqualTo(true);

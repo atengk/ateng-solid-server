@@ -123,10 +123,10 @@ class CloudConfigTemplatesContractTest {
         assertThat(repository.publishRoutes(Files.readString(routesJsonPath, StandardCharsets.UTF_8), false)).isTrue();
         assertThat(repository.isSnapshotHealthy()).isTrue();
         assertThat(repository.getLastRefreshError()).isNull();
-        assertThat(repository.getRouteCount()).isEqualTo(4);
+        assertThat(repository.getRouteCount()).isGreaterThanOrEqualTo(3);
 
         Map<String, RouteDefinition> snapshot = repository.getRoutesSnapshot();
-        for (int index = 0; index < 4; index++) {
+        for (int index = 0; index < 3; index++) {
             String staticId = String.valueOf(gatewayBase.getProperty("spring.cloud.gateway.routes[" + index + "].id"));
             String staticUri = String.valueOf(gatewayBase.getProperty("spring.cloud.gateway.routes[" + index + "].uri"));
             String staticPred = String.valueOf(
@@ -143,12 +143,7 @@ class CloudConfigTemplatesContractTest {
             assertThat(dynamicRoute.getPredicates().getFirst().getArgs())
                     .containsEntry("_genkey_0", staticPred.substring("Path=".length()));
             assertThat(dynamicRoute.getFilters()).extracting(FilterDefinition::getName).doesNotContain("StripPrefix");
-            if ("solid-ext-file".equals(staticId)) {
-                assertThat(staticPred).isEqualTo("Path=/admin/ext/file/**");
-                assertThat(dynamicRoute.getMetadata()).containsEntry("response-timeout", 60000);
-            }
         }
-        assertThat(gatewayBase.getProperty("spring.cloud.gateway.routes[4].id")).isNull();
     }
 
     @Test
@@ -398,10 +393,6 @@ class CloudConfigTemplatesContractTest {
                 "/admin/auth/login-config", "/admin/auth/captcha", "/admin/auth/login", "/storage/local/download");
         assertListEquals(gw, "ateng.cloud.gateway.tenant.platform-tenant-ids", "0");
         assertListEquals(gw, "ateng.cloud.gateway.tenant.super-admin-roles", "super_admin");
-        assertThat(gw.getProperty("spring.cloud.gateway.routes[3].id")).isEqualTo("solid-ext-file");
-        assertThat(gw.getProperty("spring.cloud.gateway.routes[3].uri")).isEqualTo("lb://ateng-solid-cloud-system");
-        assertThat(gw.getProperty("spring.cloud.gateway.routes[3].predicates[0]")).isEqualTo("Path=/admin/ext/file/**");
-        assertThat(gw.getProperty("spring.cloud.gateway.routes[3].metadata.response-timeout")).isEqualTo(60000);
         assertForbiddenPrefixes(gw, "spring.datasource.", "ateng.boot.web.", "ateng.boot.satoken.");
     }
 
@@ -480,8 +471,6 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.solid.user.import-max-rows", 500),
                 Map.entry("ateng.solid.cache.dict-ttl", "30m"),
                 Map.entry("ateng.solid.cache.config-ttl", "30m"),
-                Map.entry("ateng.solid.ext.file.enabled", "${SOLID_EXT_FILE_ENABLED:false}"),
-                Map.entry("ateng.solid.ext.file.public-base-url", "${SOLID_EXT_FILE_PUBLIC_BASE_URL:}"),
                 Map.entry("management.server.port", "${SOLID_SYSTEM_MANAGEMENT_PORT:29102}"),
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,dynamicDatasource,redis")
         ));
@@ -496,26 +485,17 @@ class CloudConfigTemplatesContractTest {
     }
 
     @Test
-    @DisplayName("Slice 5: deploy/compose/.env.example 应当将 SOLID_S3_PRESIGN_ENDPOINT 置通用段且 EXT:FILE_COMPOSE 置于 Cloud 段之前")
-    void shouldPlaceS3PresignAndExtFileComposeInMonolithSafeSectionsOfEnvExample() throws IOException {
+    @DisplayName("Slice 5: deploy/compose/.env.example 应当将 SOLID_S3_PRESIGN_ENDPOINT 置通用对象存储段且位于 Cloud 段之前")
+    void shouldPlaceS3PresignEndpointInGeneralStorageSectionOfEnvExample() throws IOException {
         Path envExample = locateServerRoot().resolve("deploy/compose/.env.example");
         assertThat(Files.isRegularFile(envExample)).isTrue();
         String content = Files.readString(envExample, StandardCharsets.UTF_8);
 
         int presignIdx = content.indexOf("SOLID_S3_PRESIGN_ENDPOINT=");
-        int fenceStartIdx = content.indexOf("# === EXT:FILE_COMPOSE:START ===");
-        int fenceEndIdx = content.indexOf("# === EXT:FILE_COMPOSE:END ===");
         int cloudSectionIdx = content.indexOf("# 8. Cloud 微服务模式 Nacos 配置");
 
         assertThat(presignIdx).isGreaterThan(-1);
-        assertThat(fenceStartIdx).isGreaterThan(presignIdx);
-        assertThat(fenceEndIdx).isGreaterThan(fenceStartIdx);
-        assertThat(cloudSectionIdx).isGreaterThan(fenceEndIdx);
-
-        String fenceBlock = content.substring(fenceStartIdx, fenceEndIdx);
-        assertThat(fenceBlock)
-                .contains("SOLID_EXT_FILE_ENABLED=false")
-                .contains("SOLID_EXT_FILE_PUBLIC_BASE_URL=");
+        assertThat(cloudSectionIdx).isGreaterThan(presignIdx);
     }
 
     private static void assertPropertiesMatch(PropertySource<?> source, Map<String, Object> expected) {

@@ -29,8 +29,6 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.runner.ReactiveWebApplicationContextRunner;
-import org.springframework.cloud.gateway.route.RouteDefinition;
-import org.springframework.cloud.gateway.route.RouteDefinitionLocator;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
@@ -100,9 +98,6 @@ class CloudGatewaySecurityAndObservabilityTest {
 
     @Autowired
     private ObjectMapper objectMapper;
-
-    @Autowired
-    private RouteDefinitionLocator routeDefinitionLocator;
 
     private final List<String> mintedLoginIds = new ArrayList<>();
 
@@ -213,29 +208,7 @@ class CloudGatewaySecurityAndObservabilityTest {
                 .uri("/admin/system/user/page")
                 .exchange()
                 .expectStatus().isEqualTo(HttpStatus.UNAUTHORIZED);
-        webTestClient.get()
-                .uri("/admin/ext/file/page")
-                .exchange()
-                .expectStatus().isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(DOWNSTREAM_HITS.get()).isEqualTo(hitsBeforeUnauth);
-
-        List<RouteDefinition> routeDefinitions = routeDefinitionLocator.getRouteDefinitions().collectList().block();
-        assertThat(routeDefinitions).isNotNull();
-        RouteDefinition extFileRoute = routeDefinitions.stream()
-                .filter(r -> "solid-ext-file".equals(r.getId()))
-                .findFirst()
-                .orElse(null);
-        assertThat(extFileRoute).isNotNull();
-        assertThat(extFileRoute.getUri().toString()).isEqualTo("lb://ateng-solid-cloud-system");
-        assertThat(extFileRoute.getMetadata()).containsEntry("response-timeout", 60000);
-
-        String adminToken = mintAdminToken("0_1", "1", "0", List.of("super_admin"));
-        JsonNode extFileEcho = exchangeAndParseEcho(webTestClient.get()
-                .uri("/admin/ext/file/page")
-                .header(ADMIN_TOKEN_HEADER, adminToken));
-        assertThat(extFileEcho.path("service").asText()).isEqualTo(SYSTEM_SERVICE_ID);
-        assertThat(extFileEcho.path("path").asText()).isEqualTo("/admin/ext/file/page");
-        assertThat(SaSameUtil.isValid(extFileEcho.path("sameToken").asText())).isTrue();
 
         JsonNode loginEcho = exchangeAndParseEcho(webTestClient.post().uri("/admin/auth/login"));
         assertThat(loginEcho.path("service").asText()).isEqualTo(AUTH_SERVICE_ID);
