@@ -125,13 +125,13 @@ class SysEnumControllerMockMvcTest {
     void shouldReturnRegisteredStaticEnumsAndSupportSingleAndBatchQueries() throws Exception {
         String token = Spec4TestFixtures.loginAsSuperAdmin(mockMvc, objectMapper);
 
-        // 校验全部 7 个首期静态枚举（含上游 ateng-boot#1175 修复后的 operateType）均已自动扫描注册
+        // 校验全部 7 个首期静态枚举（含上游 ateng-boot#1175 修复后的 operateType）均已自动扫描注册，同时兼容后续扩展叠加
         MvcResult allRes = mockMvc.perform(get("/admin/system/enums").header("satoken-admin", token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
                 .andReturn();
         JsonNode allData = objectMapper.readTree(allRes.getResponse().getContentAsString()).path("data");
-        assertThat(allData.size()).isEqualTo(7);
+        assertThat(allData.size()).isGreaterThanOrEqualTo(7);
         assertThat(allData.has("commonStatus")).isTrue();
         assertThat(allData.has("menuType")).isTrue();
         assertThat(allData.has("dataScopeType")).isTrue();

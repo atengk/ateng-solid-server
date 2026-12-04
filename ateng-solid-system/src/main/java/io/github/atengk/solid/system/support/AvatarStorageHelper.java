@@ -35,11 +35,13 @@ import java.util.UUID;
 public class AvatarStorageHelper {
 
     private static final Set<String> AVATAR_ALLOWED_EXTENSIONS = Set.of("jpg", "jpeg", "png", "webp");
-    private static final DataSize DEFAULT_AVATAR_MAX_SIZE = DataSize.ofMegabytes(2);
-    private static final StorageGuard FALLBACK_AVATAR_GUARD = createDefaultAvatarGuard();
+    private static final DataSize AVATAR_MAX_SIZE = DataSize.ofMegabytes(2);
+    /**
+     * 头像专用独立安全守卫，与容器全局 StorageGuard 彻底解耦，防止放宽附件白名单或大小后击穿头像防线。
+     */
+    private static final StorageGuard AVATAR_GUARD = createAvatarGuard();
 
     private final ObjectProvider<StorageOperations> storageOperationsProvider;
-    private final ObjectProvider<StorageGuard> storageGuardProvider;
     private final AvatarUrlResolver avatarUrlResolver;
 
     /**
@@ -53,10 +55,9 @@ public class AvatarStorageHelper {
             throw new BusinessException(CommonBizResultCode.FILE_GUARD_REJECTED, "头像文件不能为空");
         }
         String extension = extractSafeExtension(cmd.getOriginalFilename());
-        StorageGuard guard = resolveGuard();
         try {
-            guard.validateFileSize(cmd.getContent().length);
-            StorageGuard.GuardResult result = guard.inspect(
+            AVATAR_GUARD.validateFileSize(cmd.getContent().length);
+            StorageGuard.GuardResult result = AVATAR_GUARD.inspect(
                     "avatar." + extension,
                     new ByteArrayInputStream(cmd.getContent()),
                     cmd.getContentType()
@@ -203,11 +204,6 @@ public class AvatarStorageHelper {
         return avatarUrlResolver.resolve(objectPath);
     }
 
-    private StorageGuard resolveGuard() {
-        StorageGuard configured = storageGuardProvider != null ? storageGuardProvider.getIfAvailable() : null;
-        return configured != null && configured.isEnabled() ? configured : FALLBACK_AVATAR_GUARD;
-    }
-
     private static String extractSafeExtension(String originalFilename) {
         if (!StringUtils.hasText(originalFilename)) {
             throw new BusinessException(CommonBizResultCode.FILE_GUARD_REJECTED, "头像文件名不能为空");
@@ -235,12 +231,12 @@ public class AvatarStorageHelper {
                 || ex.getResultCode() == StorageResultCode.INVALID_PATH;
     }
 
-    private static StorageGuard createDefaultAvatarGuard() {
+    private static StorageGuard createAvatarGuard() {
         StorageGuardProperties props = new StorageGuardProperties();
         props.setEnabled(true);
         props.setStrictMagicCheck(true);
         props.setAllowedExtensions(AVATAR_ALLOWED_EXTENSIONS);
-        props.setMaxFileSize(DEFAULT_AVATAR_MAX_SIZE);
+        props.setMaxFileSize(AVATAR_MAX_SIZE);
         return new StorageGuard(props);
     }
 

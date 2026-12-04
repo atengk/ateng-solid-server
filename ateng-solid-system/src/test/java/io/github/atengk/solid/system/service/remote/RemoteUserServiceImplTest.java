@@ -94,7 +94,7 @@ class RemoteUserServiceImplTest {
 
         AvatarUrlResolver urlResolver = mock(AvatarUrlResolver.class);
         AvatarStorageHelper avatarHelper = new AvatarStorageHelper(
-                providerOf(storage), providerOf(null), urlResolver
+                providerOf(storage), urlResolver
         );
 
         TransactionTemplate txTemplate = mock(TransactionTemplate.class);
@@ -150,7 +150,7 @@ class RemoteUserServiceImplTest {
         AvatarUrlResolver urlResolver = mock(AvatarUrlResolver.class);
         when(urlResolver.resolve(anyString())).thenAnswer(inv -> "https://cdn.example.com/" + inv.getArgument(0));
         AvatarStorageHelper avatarHelper = new AvatarStorageHelper(
-                providerOf(storage), providerOf(null), urlResolver
+                providerOf(storage), urlResolver
         );
 
         TransactionTemplate txTemplate = mock(TransactionTemplate.class);

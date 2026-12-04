@@ -51,7 +51,6 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -106,8 +105,7 @@ class AuthSecurityEdgeMockMvcTest {
             StorageGuardProperties props = new StorageGuardProperties();
             props.setEnabled(true);
             props.setStrictMagicCheck(true);
-            props.setAllowedExtensions(Set.of("jpg", "jpeg", "png", "webp"));
-            props.setMaxFileSize(DataSize.ofMegabytes(2));
+            props.setMaxFileSize(DataSize.ofMegabytes(500));
             return new StorageGuard(props);
         }
 
@@ -458,11 +456,21 @@ class AuthSecurityEdgeMockMvcTest {
         assertThat(updatedSessionUser).isNotNull();
         assertThat(updatedSessionUser.getUserName()).isEqualTo("爱丽丝-已变更");
 
-        // 4. 头像上传：伪造 PNG 魔数拦截 100004；真实 PNG 成功上传返回 objectPath 与 inline URL
+        // 4. 头像上传：伪造 PNG 魔数或全局放宽至 500MB 后超 2MB 仍拦截 100004；真实 PNG 成功上传返回 objectPath 与 inline URL
         MockMultipartFile fakePng = new MockMultipartFile(
                 "file", "fake.png", "image/png", "not-real-png".getBytes(StandardCharsets.UTF_8));
         mockMvc.perform(multipart("/admin/auth/profile/avatar")
                         .file(fakePng)
+                        .header("satoken-admin", aliceToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(100004));
+
+        byte[] oversizePng = new byte[2 * 1024 * 1024 + 1024];
+        System.arraycopy(VALID_PNG_BYTES, 0, oversizePng, 0, VALID_PNG_BYTES.length);
+        MockMultipartFile oversizeAvatar = new MockMultipartFile(
+                "file", "oversize.png", "image/png", oversizePng);
+        mockMvc.perform(multipart("/admin/auth/profile/avatar")
+                        .file(oversizeAvatar)
                         .header("satoken-admin", aliceToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(100004));

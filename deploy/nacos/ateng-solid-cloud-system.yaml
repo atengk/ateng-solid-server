@@ -180,12 +180,7 @@ ateng:
       guard:
         enabled: true
         strict-magic-check: true
-        allowed-extensions:
-          - jpg
-          - jpeg
-          - png
-          - webp
-        max-file-size: 2MB
+        max-file-size: 500MB
   solid:
     tenant:
       enabled: ${SOLID_TENANT_ENABLED:false}

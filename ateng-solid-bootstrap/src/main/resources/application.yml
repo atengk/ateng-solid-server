@@ -264,12 +264,7 @@ ateng:
       guard:
         enabled: true
         strict-magic-check: true
-        allowed-extensions:
-          - jpg
-          - jpeg
-          - png
-          - webp
-        max-file-size: 2MB
+        max-file-size: 500MB
     observability:
       health:
         cache-ttl: 15s

@@ -202,7 +202,8 @@ class LocalStorageIntegrationTest extends LocalMiddlewareTestSupport {
         assertThat(storageProperties.getType()).isEqualTo("s3");
         assertThat(storageProperties.getS3().isPathStyle()).isTrue();
         assertThat(storageProperties.getGuard().isStrictMagicCheck()).isTrue();
-        assertThat(storageProperties.getGuard().getMaxFileSize()).isEqualTo(DataSize.ofMegabytes(2));
+        assertThat(storageProperties.getGuard().getAllowedExtensions()).isEmpty();
+        assertThat(storageProperties.getGuard().getMaxFileSize()).isEqualTo(DataSize.ofMegabytes(500));
     }
 
     @Test

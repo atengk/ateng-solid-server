@@ -459,6 +459,7 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.boot.storage.local.upload-endpoint-enabled", false),
                 Map.entry("ateng.boot.storage.guard.enabled", true),
                 Map.entry("ateng.boot.storage.guard.strict-magic-check", true),
+                Map.entry("ateng.boot.storage.guard.max-file-size", "500MB"),
                 Map.entry("ateng.solid.tenant.enabled", "${SOLID_TENANT_ENABLED:false}"),
                 Map.entry("ateng.solid.init.enabled", "${SOLID_INIT_ENABLED:true}"),
                 Map.entry("ateng.solid.init.super-admin-username", "superadmin"),

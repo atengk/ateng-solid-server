@@ -23,6 +23,7 @@ import io.github.atengk.solid.common.ArchGuardValidCommonSample;
 import io.github.atengk.solid.ext.sample.ArchGuardExtForbiddenToBootstrapSample;
 import io.github.atengk.solid.ext.sample.ArchGuardExtForbiddenToCloudSample;
 import io.github.atengk.solid.ext.sample.ArchGuardExtForbiddenUnannotatedController;
+import io.github.atengk.solid.ext.sample.ArchGuardExtViolationSamples;
 import io.github.atengk.solid.ext.sample.ArchGuardValidExtSample;
 import io.github.atengk.solid.security.ArchGuardSecurityViolationSamples;
 import io.github.atengk.solid.security.ArchGuardValidSecuritySample;
@@ -221,6 +222,18 @@ class ArchitectureGuardTest {
             )
             .allowEmptyShould(true);
 
+    private static final ArchRule EXTENSION_MODULE_ISOLATION_RULE = noClasses()
+            .that().resideInAPackage("io.github.atengk.solid.ext..")
+            .should().dependOnClassesThat(
+                    (resideInAPackage("io.github.atengk.solid.system..")
+                            .and(resideOutsideOfPackage("io.github.atengk.solid.system.api..")))
+                            .or(resideInAnyPackage(
+                                    "io.github.atengk.solid.auth..",
+                                    "io.github.atengk.solid.security.."
+                            ))
+            )
+            .allowEmptyShould(true);
+
     private static JavaClasses importedClasses;
 
     @BeforeAll
@@ -395,7 +408,13 @@ class ArchitectureGuardTest {
     }
 
     @Test
-    @DisplayName("守卫自检：规则 5、9、12~17 对正负单点样本必须精确触发或放行（防逻辑空洞与假阳性）")
+    @DisplayName("18. ext 扩展包严禁反向依赖 system 实现、auth 与 security 模块")
+    void extensionModulesMustRemainIsolatedFromCoreImplementations() {
+        EXTENSION_MODULE_ISOLATION_RULE.check(importedClasses);
+    }
+
+    @Test
+    @DisplayName("守卫自检：规则 5、9、12~18 对正负单点样本必须精确触发或放行（防逻辑空洞与假阳性）")
     void shouldCatchSingleViolationSamplesOnSelfCheck() {
         JavaClasses bootstrapControllerSample = new ClassFileImporter().importClasses(ForbiddenBootstrapController.class);
         assertThatThrownBy(() -> BOOTSTRAP_PURITY_RULE.check(bootstrapControllerSample))
@@ -501,9 +520,32 @@ class ArchitectureGuardTest {
                 .isInstanceOf(AssertionError.class);
 
         JavaClasses validExtSample = new ClassFileImporter()
-                .importClasses(ArchGuardValidExtSample.class, io.github.atengk.solid.common.constant.SolidConstants.class);
+                .importClasses(
+                        ArchGuardValidExtSample.class,
+                        io.github.atengk.solid.common.constant.SolidConstants.class,
+                        io.github.atengk.solid.system.api.dto.TenantAuthDTO.class
+                );
         SHARED_CORE_ISOLATION_RULE.check(validExtSample);
         CONTROLLER_HTTP_MAPPINGS_AUTH_RULE.check(validExtSample);
+        EXTENSION_MODULE_ISOLATION_RULE.check(validExtSample);
+
+        JavaClasses forbiddenExtToSystemImplSample = new ClassFileImporter()
+                .importClasses(ArchGuardExtViolationSamples.ToSystemImpl.class,
+                        io.github.atengk.solid.system.entity.SysUser.class);
+        assertThatThrownBy(() -> EXTENSION_MODULE_ISOLATION_RULE.check(forbiddenExtToSystemImplSample))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses forbiddenExtToAuthSample = new ClassFileImporter()
+                .importClasses(ArchGuardExtViolationSamples.ToAuth.class,
+                        io.github.atengk.solid.auth.result.AuthResultCode.class);
+        assertThatThrownBy(() -> EXTENSION_MODULE_ISOLATION_RULE.check(forbiddenExtToAuthSample))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses forbiddenExtToSecuritySample = new ClassFileImporter()
+                .importClasses(ArchGuardExtViolationSamples.ToSecurity.class,
+                        TenantAvailabilityInterceptor.class);
+        assertThatThrownBy(() -> EXTENSION_MODULE_ISOLATION_RULE.check(forbiddenExtToSecuritySample))
+                .isInstanceOf(AssertionError.class);
 
         JavaClasses extUnannotatedSample = new ClassFileImporter()
                 .importClasses(ArchGuardExtForbiddenUnannotatedController.class);

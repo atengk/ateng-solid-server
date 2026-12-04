@@ -91,7 +91,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -149,12 +148,11 @@ class RemoteServicesIntegrationTest {
     static class MockStorageConfig {
 
         @Bean
-        StorageGuard avatarTestStorageGuard() {
+        StorageGuard globalTestStorageGuard() {
             StorageGuardProperties props = new StorageGuardProperties();
             props.setEnabled(true);
             props.setStrictMagicCheck(true);
-            props.setAllowedExtensions(Set.of("jpg", "jpeg", "png", "webp"));
-            props.setMaxFileSize(DataSize.ofMegabytes(2));
+            props.setMaxFileSize(DataSize.ofMegabytes(500));
             return new StorageGuard(props);
         }
 
@@ -627,7 +625,22 @@ class RemoteServicesIntegrationTest {
         assertThat(clearedProfile.getEmail()).isNull();
         assertThat(clearedProfile.getGender()).isEqualTo("0");
 
-        // 4. uploadAvatar 守卫拦截 100004（伪造 PNG 魔数 / 非法扩展名 / 空字节）
+        // 4. uploadAvatar 守卫拦截 100004（伪造 PNG 魔数 / 非法扩展名 / 全局放宽 500MB 后超 2MB 合法 PNG）
+        byte[] oversizePng = new byte[2 * 1024 * 1024 + 1024];
+        System.arraycopy(VALID_PNG_BYTES, 0, oversizePng, 0, VALID_PNG_BYTES.length);
+        assertThatThrownBy(() -> remoteUserService.uploadAvatar(
+                TENANT_A_ID,
+                USER_ALICE_ID,
+                UploadAvatarCommand.builder()
+                        .originalFilename("oversize.png")
+                        .contentType("image/png")
+                        .content(oversizePng)
+                        .build()
+        ))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(CommonBizResultCode.FILE_GUARD_REJECTED.getCode());
+
         assertThatThrownBy(() -> remoteUserService.uploadAvatar(
                 TENANT_A_ID,
                 USER_ALICE_ID,

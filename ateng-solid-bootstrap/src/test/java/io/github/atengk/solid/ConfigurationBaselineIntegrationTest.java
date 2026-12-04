@@ -155,9 +155,8 @@ class ConfigurationBaselineIntegrationTest {
         assertThat(storageProperties.getLocal().isWhitelistPresignedUpload()).isFalse();
         assertThat(storageProperties.getGuard().isEnabled()).isTrue();
         assertThat(storageProperties.getGuard().isStrictMagicCheck()).isTrue();
-        assertThat(storageProperties.getGuard().getAllowedExtensions())
-                .containsExactlyInAnyOrder("jpg", "jpeg", "png", "webp");
-        assertThat(storageProperties.getGuard().getMaxFileSize()).isEqualTo(DataSize.ofMegabytes(2));
+        assertThat(storageProperties.getGuard().getAllowedExtensions()).isEmpty();
+        assertThat(storageProperties.getGuard().getMaxFileSize()).isEqualTo(DataSize.ofMegabytes(500));
     }
 
     @Test
