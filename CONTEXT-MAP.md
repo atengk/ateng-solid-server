@@ -11,7 +11,8 @@
 - **[Security 共享安全护栏](./ateng-solid-security/CONTEXT.md)**（`ateng-solid-security`）：跨启动壳共用的零持久层 MVC 运行时安全装配上下文，单源承载权限回源加载器、超管切租户权威校验器、租户运行时可用性守卫与 `@OperateLog` 跨壳审计桥接；仅由 MVC 启动壳引入。
 - **[System 系统管理域](./ateng-solid-system/CONTEXT.md)**（`ateng-solid-system`）：租户与套餐、用户、角色、菜单、部门、岗位、动态字典、系统参数、枚举管控与登录/操作日志的完整后端实现，挂载 `/admin/system/**` 接口、持有 `db/migration/system/` 迁移脚本并实现 `system-api` 全部 17 个契约方法。
 - **[Auth 认证与会话中心](./ateng-solid-auth/CONTEXT.md)**（`ateng-solid-auth`）：管理端认证登录、图形验证码、防爆破锁定、密码校验、个人中心与在线会话强退（`/admin/auth/**`、`loginType="admin"`、`satoken-admin`），错误码段 `101000~101999`；只消费 `system-api` 与 `common`。
-- **[Bootstrap 单体装配中心](./ateng-solid-bootstrap/CONTEXT.md)**（`ateng-solid-bootstrap`）：单体聚合主启动宿主、五档配置文件（`application*.yml`）、本地事件桥接及 17 条共享核 ArchUnit 架构守卫集成点，与同仓 `ateng-solid-cloud/*` 微服务启动壳长期并存。
+- **[Ext File 文件与附件中心](./ateng-solid-ext-file/CONTEXT.md)**（`ateng-solid-ext-file`）：Wave 1 标杆可插拔业务扩展（`/admin/ext/file/**`、错误码段 `110000~110999`、独立 Flyway `ext_file` 与种子 `51000~51004`），承载不可变附件台账、三态自适应上传、四步闭环安全闸与公开直链降级；受 `ArchitectureGuardTest` 规则 18 强制仅依赖 `common` 与 `system-api`。
+- **[Bootstrap 单体装配中心](./ateng-solid-bootstrap/CONTEXT.md)**（`ateng-solid-bootstrap`）：单体聚合主启动宿主、五档配置文件（`application*.yml`）、本地事件桥接及 18 条共享核 ArchUnit 架构守卫集成点，与同仓 `ateng-solid-cloud/*` 微服务启动壳长期并存。
 - **[Cloud 微服务启动壳群](./ateng-solid-cloud/CONTEXT.md)**（`ateng-solid-cloud/{gateway,auth,system}`）：基于 `ateng-cloud` 极简三件套（`gateway` + `nacos` + `dubbo`）的分布式启动壳群，仅承载边缘网关鉴权/路由、薄 `@DubboService` 门面（`autowireCandidate=false`）、跨服异步审计桥接、3 套壳边界 ArchUnit 守卫、`dubbo.application.register-mode: interface` 多协议注册隔离与停机/双端口隐身装配。
 
 ---
@@ -26,12 +27,14 @@ flowchart TD
     CSYS["ateng-solid-cloud-system<br/>(MVC 系统壳 · 28102/29102)"]
 
     AUTH["ateng-solid-auth<br/>(/admin/auth/** · 101xxx)"]
+    EXT_FILE["ateng-solid-ext-file<br/>(/admin/ext/file/** · 110xxx)"]
     SYS["ateng-solid-system<br/>(/admin/system/** · sys_*)"]
     SEC["ateng-solid-security<br/>(跨壳安全护栏 · 零持久层)"]
     SYS_API["ateng-solid-system-api<br/>(Remote*Service · DTO/Command · 102xxx)"]
     COMMON["ateng-solid-common<br/>(常量 · 公共枚举 · 100xxx)"]
 
     BOOT --> AUTH
+    BOOT --> EXT_FILE
     BOOT --> SYS
     BOOT --> SEC
 
@@ -41,9 +44,11 @@ flowchart TD
     CSYS --> SEC
 
     AUTH -->|仅依赖纯契约| SYS_API
+    EXT_FILE -->|仅依赖纯契约| SYS_API
     SYS -->|实现契约| SYS_API
     SEC -->|仅依赖纯契约| SYS_API
     AUTH --> COMMON
+    EXT_FILE --> COMMON
     SYS --> COMMON
     SEC --> COMMON
     SYS_API --> COMMON

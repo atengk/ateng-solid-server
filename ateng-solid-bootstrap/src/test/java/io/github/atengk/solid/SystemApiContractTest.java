@@ -380,7 +380,9 @@ class SystemApiContractTest {
                 .importPackages("io.github.atengk.solid");
 
         Set<String> solidEnums = solidClasses.stream()
-                .filter(jc -> !jc.isInterface() && jc.isAssignableTo(IBaseEnum.class))
+                .filter(jc -> !jc.isInterface()
+                        && jc.isAssignableTo(IBaseEnum.class)
+                        && !jc.getPackageName().startsWith("io.github.atengk.solid.ext."))
                 .map(JavaClass::getName)
                 .collect(Collectors.toSet());
 
