@@ -129,6 +129,7 @@ ateng:
       type: ${SOLID_STORAGE_TYPE:s3}
       s3:
         endpoint: ${SOLID_S3_ENDPOINT}
+        presign-endpoint: ${SOLID_S3_PRESIGN_ENDPOINT:}
         bucket: ${SOLID_S3_BUCKET}
         access-key: ${SOLID_S3_ACCESS_KEY}
         secret-key: ${SOLID_S3_SECRET_KEY}

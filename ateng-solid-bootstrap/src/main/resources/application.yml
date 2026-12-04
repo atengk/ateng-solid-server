@@ -254,6 +254,7 @@ ateng:
     storage:
       type: s3
       s3:
+        presign-endpoint: ${SOLID_S3_PRESIGN_ENDPOINT:}
         path-style: true
         auto-create-bucket: true
       local:

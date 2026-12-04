@@ -349,6 +349,7 @@ class ConfigurationBaselineIntegrationTest {
                 .isEqualTo("${SOLID_SATOKEN_ACTIVE_TIMEOUT:30m}");
         assertThat(prod.getProperty("ateng.boot.web.cors.allow-credentials"))
                 .isEqualTo("${SOLID_CORS_ALLOW_CREDENTIALS:false}");
+        assertThat(prod.getProperty("ateng.boot.storage.s3.presign-endpoint")).isEqualTo("${SOLID_S3_PRESIGN_ENDPOINT:}");
         assertThat(prod.getProperty("ateng.boot.storage.s3.region")).isEqualTo("${SOLID_S3_REGION:us-east-1}");
         assertThat(prod.getProperty("ateng.boot.storage.s3.domain")).isEqualTo("${SOLID_S3_DOMAIN:}");
         assertThat(prod.getProperty("ateng.boot.storage.local.base-path"))

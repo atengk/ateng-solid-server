@@ -115,6 +115,16 @@ public class SolidExtFileProperties implements InitializingBean {
     }
 
     /**
+     * 返回服务端代理模式下单分片实际采用的字节上限（强制不超过 8MB）。
+     *
+     * @return 代理模式分片字节数
+     */
+    public long resolveEffectiveProxyPartSizeBytes() {
+        long configured = partSize != null ? partSize.toBytes() : MIN_PART_SIZE.toBytes();
+        return Math.min(configured, MAX_SERVER_PROXY_PART_SIZE.toBytes());
+    }
+
+    /**
      * 返回规范化小写（不含前导点）的允许扩展名集合。
      *
      * @return 不可变安全扩展名集合
