@@ -18,12 +18,14 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.slf4j.MDC;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.test.autoconfigure.web.servlet.SpringBootMockMvcBuilderCustomizer;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.setup.DefaultMockMvcBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
@@ -75,19 +77,23 @@ class ExtFileUploadProtocolIntegrationTest {
                 + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
 
         try (ConfigurableApplicationContext ctx = new SpringApplicationBuilder(SolidApplication.class, FakeStorageConfig.class)
-                .profiles("test")
-                .properties(
-                        "server.port=0",
-                        "spring.datasource.url=" + dbUrl,
-                        "ateng.solid.init.enabled=true",
-                        "ateng.solid.init.super-admin-password=Ateng@Test2026",
-                        "ateng.solid.auth.captcha-enabled=false",
-                        "ateng.solid.ext.file.enabled=true",
-                        "ateng.solid.ext.file.upload-mode=SERVER_PROXY",
-                        "ateng.boot.storage.type=s3"
-                )
-                .run()) {
-            MockMvc mockMvc = MockMvcBuilders.webAppContextSetup((WebApplicationContext) ctx).build();
+                .run(
+                        "--spring.profiles.active=test",
+                        "--server.port=0",
+                        "--spring.main.banner-mode=off",
+                        "--spring.flyway.enabled=true",
+                        "--spring.datasource.url=" + dbUrl,
+                        "--ateng.solid.init.enabled=true",
+                        "--ateng.solid.init.super-admin-password=Ateng@Test2026",
+                        "--ateng.solid.auth.captcha-enabled=false",
+                        "--ateng.solid.ext.file.enabled=true",
+                        "--ateng.solid.ext.file.upload-mode=SERVER_PROXY",
+                        "--ateng.boot.storage.type=s3"
+                )) {
+            WebApplicationContext wac = (WebApplicationContext) ctx;
+            DefaultMockMvcBuilder builder = MockMvcBuilders.webAppContextSetup(wac);
+            new SpringBootMockMvcBuilderCustomizer(wac).customize(builder);
+            MockMvc mockMvc = builder.build();
             ObjectMapper mapper = ctx.getBean(ObjectMapper.class);
             String token = loginAndGetToken(mockMvc, mapper, "000000", "superadmin", "Ateng@Test2026");
 

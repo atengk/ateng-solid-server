@@ -67,7 +67,9 @@ public class AvatarStorageHelper {
                     : cmd.getContentType();
             return new ValidatedAvatar(extension, StringUtils.hasText(mimeType) ? mimeType : "image/" + extension);
         } catch (StorageException ex) {
-            throw new BusinessException(CommonBizResultCode.FILE_GUARD_REJECTED, ex.getMsg(), ex);
+            // 不将 StorageException 作为 Dubbo 跨进程异常 cause 传出，防止消费端 Fastjson2 严格白名单反序列化阻断
+            log.warn("头像文件安全校验未通过: msg={}", ex.getMsg());
+            throw new BusinessException(CommonBizResultCode.FILE_GUARD_REJECTED, ex.getMsg());
         }
     }
 
@@ -173,7 +175,8 @@ public class AvatarStorageHelper {
                     : objectPath;
         } catch (StorageException ex) {
             if (isFileGuardError(ex)) {
-                throw new BusinessException(CommonBizResultCode.FILE_GUARD_REJECTED, ex.getMsg(), ex);
+                log.warn("头像对象上传触发存储守卫拦截: objectPath={}, msg={}", objectPath, ex.getMsg());
+                throw new BusinessException(CommonBizResultCode.FILE_GUARD_REJECTED, ex.getMsg());
             }
             throw ex;
         }

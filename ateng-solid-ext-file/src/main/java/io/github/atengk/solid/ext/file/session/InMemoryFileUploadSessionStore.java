@@ -47,10 +47,10 @@ public class InMemoryFileUploadSessionStore implements FileUploadSessionStore {
         long now = System.currentTimeMillis();
         long expireAt = now + Math.max(1L, ttl.toMillis());
         evictExpiredAndOverflow(now);
+        session.setCreatedAtEpochMs(now);
+        session.setExpireAtEpochMs(expireAt);
+        session.setStatus(FileUploadSessionStatus.UPLOADING);
         FileUploadSession copy = copySession(session);
-        copy.setCreatedAtEpochMs(now);
-        copy.setExpireAtEpochMs(expireAt);
-        copy.setStatus(FileUploadSessionStatus.UPLOADING);
         sessions.put(copy.getUploadToken(), copy);
     }
 

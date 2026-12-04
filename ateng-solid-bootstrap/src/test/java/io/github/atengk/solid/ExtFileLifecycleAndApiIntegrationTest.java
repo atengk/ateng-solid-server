@@ -20,12 +20,14 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.slf4j.MDC;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.test.autoconfigure.web.servlet.SpringBootMockMvcBuilderCustomizer;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.setup.DefaultMockMvcBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
@@ -142,37 +144,42 @@ class ExtFileLifecycleAndApiIntegrationTest {
         String mysqlUrl = "jdbc:h2:mem:ext_file_fail_" + System.nanoTime()
                 + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
         assertThatThrownBy(() -> new SpringApplicationBuilder(SolidApplication.class)
-                .profiles("test")
-                .properties(
-                        "server.port=0",
-                        "spring.datasource.url=" + mysqlUrl,
-                        "ateng.solid.init.enabled=false",
-                        "ateng.solid.ext.file.enabled=true",
-                        "ateng.solid.ext.file.allowed-extensions[0]=svg"
-                )
-                .run())
+                .run(
+                        "--spring.profiles.active=test",
+                        "--server.port=0",
+                        "--spring.main.banner-mode=off",
+                        "--spring.datasource.url=" + mysqlUrl,
+                        "--ateng.solid.init.enabled=false",
+                        "--ateng.solid.ext.file.enabled=true",
+                        "--ateng.solid.ext.file.allowed-extensions[0]=svg"
+                ))
                 .isInstanceOf(Exception.class);
     }
 
     private static ConfigurableApplicationContext startContext(String dbUrl, boolean enabled, String publicBaseUrl) {
-        return new SpringApplicationBuilder(SolidApplication.class, MockStorageConfig.class)
-                .profiles("test")
-                .properties(
-                        "server.port=0",
-                        "spring.datasource.url=" + dbUrl,
-                        "ateng.solid.init.enabled=true",
-                        "ateng.solid.init.super-admin-password=Ateng@Test2026",
-                        "ateng.solid.auth.captcha-enabled=false",
-                        "ateng.solid.ext.file.enabled=" + enabled,
-                        "ateng.solid.ext.file.public-base-url=" + publicBaseUrl,
-                        "ateng.boot.storage.type=s3"
-                )
-                .run();
+        ConfigurableApplicationContext ctx = new SpringApplicationBuilder(SolidApplication.class, MockStorageConfig.class)
+                .run(
+                        "--spring.profiles.active=test",
+                        "--server.port=0",
+                        "--spring.main.banner-mode=off",
+                        "--spring.flyway.enabled=true",
+                        "--spring.datasource.url=" + dbUrl,
+                        "--ateng.solid.init.enabled=true",
+                        "--ateng.solid.init.super-admin-password=Ateng@Test2026",
+                        "--ateng.solid.auth.captcha-enabled=false",
+                        "--ateng.solid.ext.file.enabled=" + enabled,
+                        "--ateng.solid.ext.file.public-base-url=" + publicBaseUrl,
+                        "--ateng.boot.storage.type=s3"
+                );
+        assertThat(ctx.getEnvironment().getActiveProfiles()).containsExactly("test");
+        return ctx;
     }
 
     private static MockMvc buildMockMvc(ConfigurableApplicationContext ctx) {
         WebApplicationContext wac = (WebApplicationContext) ctx;
-        return MockMvcBuilders.webAppContextSetup(wac).build();
+        DefaultMockMvcBuilder builder = MockMvcBuilders.webAppContextSetup(wac);
+        new SpringBootMockMvcBuilderCustomizer(wac).customize(builder);
+        return builder.build();
     }
 
     @TestConfiguration(proxyBeanMethods = false)

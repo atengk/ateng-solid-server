@@ -177,7 +177,8 @@ public class RemoteUserServiceImpl implements RemoteUserService {
                 sysUserMapper.update(new SysUser(), updateWrapper);
             }));
         } catch (DuplicateKeyException ex) {
-            throw new BusinessException(SystemResultCode.DUPLICATE_RESOURCE, "手机号码或电子邮箱已被同一租户下其他用户使用", ex);
+            // 不将底层 DuplicateKeyException 作为 Dubbo 异常 cause 传出，防止跨节点 STRICT 序列化白名单阻断
+            throw new BusinessException(SystemResultCode.DUPLICATE_RESOURCE, "手机号码或电子邮箱已被同一租户下其他用户使用");
         }
     }
 

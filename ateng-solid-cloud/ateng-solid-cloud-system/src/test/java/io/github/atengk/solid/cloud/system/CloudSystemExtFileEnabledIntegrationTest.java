@@ -15,7 +15,9 @@ import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -59,6 +61,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 )
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class CloudSystemExtFileEnabledIntegrationTest {
 
@@ -90,7 +93,7 @@ class CloudSystemExtFileEnabledIntegrationTest {
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
-    private RemoteExtensionDubboFacade remoteExtensionDubboFacade;
+    private ApplicationContext applicationContext;
 
     @AfterAll
     void cleanupLocalStorageTempDir() throws IOException {
@@ -111,6 +114,8 @@ class CloudSystemExtFileEnabledIntegrationTest {
     @Test
     @DisplayName("开启 ext-file 时 Cloud 系统壳应当导出 file 扩展描述符、迁移独立台账表并受 Same-Token 防护")
     void shouldExposeExtFileDescriptorAndProtectedEndpointsInCloudSystem() throws Exception {
+        RemoteExtensionDubboFacade remoteExtensionDubboFacade =
+                applicationContext.getBean(RemoteExtensionDubboFacade.class);
         List<ExtensionDescriptorDTO> systemExtensions = remoteExtensionDubboFacade.listSystemExtensions();
         assertThat(systemExtensions)
                 .anySatisfy(descriptor -> {
