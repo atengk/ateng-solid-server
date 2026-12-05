@@ -3,6 +3,7 @@ package io.github.atengk.solid.cloud.system;
 import io.github.atengk.solid.cloud.system.facade.RemoteAuditLogDubboFacade;
 import io.github.atengk.solid.cloud.system.facade.RemoteExtensionDubboFacade;
 import io.github.atengk.solid.cloud.system.facade.RemotePermissionDubboFacade;
+import io.github.atengk.solid.cloud.system.facade.RemoteRecipientDubboFacade;
 import io.github.atengk.solid.cloud.system.facade.RemoteTenantDubboFacade;
 import io.github.atengk.solid.cloud.system.facade.RemoteUserDubboFacade;
 import io.github.atengk.solid.system.api.command.LoginAuditCommand;
@@ -14,11 +15,15 @@ import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
 import io.github.atengk.solid.system.api.dto.AvatarUploadDTO;
 import io.github.atengk.solid.system.api.dto.ExtensionDescriptorDTO;
 import io.github.atengk.solid.system.api.dto.PersonalProfileDTO;
+import io.github.atengk.solid.system.api.dto.RecipientDeptOptionDTO;
+import io.github.atengk.solid.system.api.dto.RecipientRoleOptionDTO;
+import io.github.atengk.solid.system.api.dto.RecipientUserDTO;
 import io.github.atengk.solid.system.api.dto.RouteMenuDTO;
 import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
 import io.github.atengk.solid.system.api.service.RemoteAuditLogService;
 import io.github.atengk.solid.system.api.service.RemoteExtensionService;
 import io.github.atengk.solid.system.api.service.RemotePermissionService;
+import io.github.atengk.solid.system.api.service.RemoteRecipientService;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
 import org.apache.dubbo.config.annotation.DubboService;
@@ -177,6 +182,50 @@ class RemoteDubboFacadesUnitTest {
         when(delegate.resolveTenantGrantedExtensions(2001L, List.of("notice"))).thenReturn(granted);
         assertThat(facade.resolveTenantGrantedExtensions(2001L, List.of("notice"))).isSameAs(granted);
         verify(delegate).resolveTenantGrantedExtensions(2001L, List.of("notice"));
+
+        verifyNoMoreInteractions(delegate);
+    }
+
+    @Test
+    @DisplayName("RemoteRecipientDubboFacade 应当标注 @DubboService 并 1:1 透传全部 7 个方法")
+    void shouldDelegateAll7MethodsOnRemoteRecipientDubboFacade() {
+        assertThat(RemoteRecipientDubboFacade.class.isAnnotationPresent(DubboService.class)).isTrue();
+        RemoteRecipientService delegate = mock(RemoteRecipientService.class);
+        RemoteRecipientDubboFacade facade = new RemoteRecipientDubboFacade(delegate);
+
+        List<RecipientDeptOptionDTO> depts = List.of(RecipientDeptOptionDTO.builder().id(100L).deptName("总部").build());
+        when(delegate.listActiveDeptOptions(2001L)).thenReturn(depts);
+        assertThat(facade.listActiveDeptOptions(2001L)).isSameAs(depts);
+        verify(delegate).listActiveDeptOptions(2001L);
+
+        List<RecipientRoleOptionDTO> roles = List.of(RecipientRoleOptionDTO.builder().id(10L).roleKey("ops").build());
+        when(delegate.listActiveRoleOptions(2001L)).thenReturn(roles);
+        assertThat(facade.listActiveRoleOptions(2001L)).isSameAs(roles);
+        verify(delegate).listActiveRoleOptions(2001L);
+
+        List<RecipientUserDTO> users = List.of(RecipientUserDTO.builder().userId(2401L).username("alice").build());
+        when(delegate.listActiveUserOptions(2001L, "ali", 20)).thenReturn(users);
+        assertThat(facade.listActiveUserOptions(2001L, "ali", 20)).isSameAs(users);
+        verify(delegate).listActiveUserOptions(2001L, "ali", 20);
+
+        when(delegate.listUsersByIds(2001L, List.of(2401L))).thenReturn(users);
+        assertThat(facade.listUsersByIds(2001L, List.of(2401L))).isSameAs(users);
+        verify(delegate).listUsersByIds(2001L, List.of(2401L));
+
+        List<Long> deptUsers = List.of(2401L, 2402L);
+        when(delegate.resolveActiveUserIdsByDeptIds(2001L, List.of(100L), 5001)).thenReturn(deptUsers);
+        assertThat(facade.resolveActiveUserIdsByDeptIds(2001L, List.of(100L), 5001)).isSameAs(deptUsers);
+        verify(delegate).resolveActiveUserIdsByDeptIds(2001L, List.of(100L), 5001);
+
+        List<Long> roleUsers = List.of(2401L);
+        when(delegate.resolveActiveUserIdsByRoleIds(2001L, List.of(10L), 5001)).thenReturn(roleUsers);
+        assertThat(facade.resolveActiveUserIdsByRoleIds(2001L, List.of(10L), 5001)).isSameAs(roleUsers);
+        verify(delegate).resolveActiveUserIdsByRoleIds(2001L, List.of(10L), 5001);
+
+        List<Long> explicitUsers = List.of(2402L);
+        when(delegate.resolveActiveUserIdsByUserIds(2001L, List.of(2402L), 5001)).thenReturn(explicitUsers);
+        assertThat(facade.resolveActiveUserIdsByUserIds(2001L, List.of(2402L), 5001)).isSameAs(explicitUsers);
+        verify(delegate).resolveActiveUserIdsByUserIds(2001L, List.of(2402L), 5001);
 
         verifyNoMoreInteractions(delegate);
     }

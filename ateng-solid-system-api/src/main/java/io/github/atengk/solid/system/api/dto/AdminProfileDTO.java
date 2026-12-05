@@ -68,4 +68,9 @@ public class AdminProfileDTO implements Serializable {
      * 最近登录时间
      */
     private LocalDateTime loginDate;
+
+    /**
+     * 账号创建时间（供全员通知等按入职时间过滤历史记录场景消费）
+     */
+    private LocalDateTime createTime;
 }

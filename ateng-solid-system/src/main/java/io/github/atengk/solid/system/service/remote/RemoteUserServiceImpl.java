@@ -103,6 +103,7 @@ public class RemoteUserServiceImpl implements RemoteUserService {
                 .pwdUpdateTime(user.getPwdUpdateTime())
                 .loginIp(user.getLoginIp())
                 .loginDate(user.getLoginDate())
+                .createTime(user.getCreateTime())
                 .build();
     }
 

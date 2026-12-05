@@ -20,6 +20,9 @@ import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
 import io.github.atengk.solid.system.api.dto.AvatarUploadDTO;
 import io.github.atengk.solid.system.api.dto.ExtensionDescriptorDTO;
 import io.github.atengk.solid.system.api.dto.PersonalProfileDTO;
+import io.github.atengk.solid.system.api.dto.RecipientDeptOptionDTO;
+import io.github.atengk.solid.system.api.dto.RecipientRoleOptionDTO;
+import io.github.atengk.solid.system.api.dto.RecipientUserDTO;
 import io.github.atengk.solid.system.api.dto.RouteMenuDTO;
 import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
 import io.github.atengk.solid.system.api.enums.ConfigTypeEnum;
@@ -29,6 +32,7 @@ import io.github.atengk.solid.system.api.enums.VisibleStatusEnum;
 import io.github.atengk.solid.system.api.service.RemoteAuditLogService;
 import io.github.atengk.solid.system.api.service.RemoteExtensionService;
 import io.github.atengk.solid.system.api.service.RemotePermissionService;
+import io.github.atengk.solid.system.api.service.RemoteRecipientService;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
 import org.junit.jupiter.api.DisplayName;
@@ -112,6 +116,22 @@ class SystemApiContractTest {
                 "resolveTenantGrantedExtensions", Long.class, List.class
         ).getParameterTypes()[0]).isEqualTo(Long.class);
 
+        assertThat(declaredMethodNames(RemoteRecipientService.class)).containsExactlyInAnyOrder(
+                "listActiveDeptOptions",
+                "listActiveRoleOptions",
+                "listActiveUserOptions",
+                "listUsersByIds",
+                "resolveActiveUserIdsByDeptIds",
+                "resolveActiveUserIdsByRoleIds",
+                "resolveActiveUserIdsByUserIds"
+        );
+        for (Method method : RemoteRecipientService.class.getDeclaredMethods()) {
+            if (!method.isSynthetic()) {
+                assertThat(method.getParameterCount()).isGreaterThanOrEqualTo(1);
+                assertThat(method.getParameterTypes()[0]).isEqualTo(Long.class);
+            }
+        }
+
         for (Method method : RemoteUserService.class.getDeclaredMethods()) {
             if (!method.isSynthetic()) {
                 assertThat(method.getParameterCount()).isGreaterThanOrEqualTo(1);
@@ -130,7 +150,8 @@ class SystemApiContractTest {
                 RemoteTenantService.class,
                 RemotePermissionService.class,
                 RemoteAuditLogService.class,
-                RemoteExtensionService.class
+                RemoteExtensionService.class,
+                RemoteRecipientService.class
         )) {
             for (Method method : serviceInterface.getDeclaredMethods()) {
                 if (method.isSynthetic()) {
@@ -168,6 +189,9 @@ class SystemApiContractTest {
                 AvatarUploadDTO.class.getName(),
                 ExtensionDescriptorDTO.class.getName(),
                 PersonalProfileDTO.class.getName(),
+                RecipientDeptOptionDTO.class.getName(),
+                RecipientRoleOptionDTO.class.getName(),
+                RecipientUserDTO.class.getName(),
                 RouteMenuDTO.class.getName(),
                 TenantAuthDTO.class.getName(),
                 LoginAuditCommand.class.getName(),
@@ -212,8 +236,41 @@ class SystemApiContractTest {
                 .pwdUpdateTime(baseTime)
                 .loginIp("10.0.0.1")
                 .loginDate(baseTime)
+                .createTime(baseTime.minusDays(2))
                 .build();
         assertThat(roundTrip(adminProfile)).isEqualTo(adminProfile);
+
+        RecipientDeptOptionDTO childDept = RecipientDeptOptionDTO.builder()
+                .id(101L)
+                .parentId(100L)
+                .deptName("研发部")
+                .sort(1)
+                .build();
+        RecipientDeptOptionDTO rootDept = RecipientDeptOptionDTO.builder()
+                .id(100L)
+                .parentId(0L)
+                .deptName("总公司")
+                .sort(0)
+                .children(List.of(childDept))
+                .build();
+        assertThat(roundTrip(rootDept)).isEqualTo(rootDept);
+
+        RecipientRoleOptionDTO roleOption = RecipientRoleOptionDTO.builder()
+                .id(10L)
+                .roleName("运维主管")
+                .roleKey("ops_mgr")
+                .sort(1)
+                .build();
+        assertThat(roundTrip(roleOption)).isEqualTo(roleOption);
+
+        RecipientUserDTO recipientUser = RecipientUserDTO.builder()
+                .userId(1001L)
+                .username("contract_user")
+                .nickname("契约用户")
+                .deptId(101L)
+                .deptName("研发部")
+                .build();
+        assertThat(roundTrip(recipientUser)).isEqualTo(recipientUser);
 
         AvatarUploadDTO avatarUpload = AvatarUploadDTO.builder()
                 .avatarUrl("https://cdn.example.com/inline.png")

@@ -1,5 +1,6 @@
 package io.github.atengk.solid.system.mapper;
 
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import io.github.atengk.boot.mybatisplus.mapper.AtengBaseMapper;
 import io.github.atengk.solid.system.entity.SysRole;
 import io.github.atengk.solid.system.entity.SysUserRole;
@@ -7,6 +8,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -134,4 +136,50 @@ public interface SysUserRoleMapper extends AtengBaseMapper<SysUserRole> {
             </script>
             """)
     List<Long> selectSuperAdminUserIds(@Param("tenantId") Long tenantId, @Param("userIds") java.util.Collection<Long> userIds);
+
+    /**
+     * 按角色主键集合游标分批展开指定租户内正常启用且未删除角色关联的有效启用用户主键。
+     *
+     * @param page     MyBatis-Plus 分页对象（单批上限受全局 max-limit 约束）
+     * @param tenantId 租户主键
+     * @param status   启用状态编码
+     * @param roleIds  角色主键集合
+     * @param afterId  游标起始用户主键（为空从头扫描）
+     * @return 去重且有序的有效用户主键分页切片
+     */
+    @Select("""
+            <script>
+            SELECT DISTINCT u.id
+            FROM sys_user_role ur
+            INNER JOIN sys_role r ON r.id = ur.role_id AND r.tenant_id = ur.tenant_id
+            INNER JOIN sys_user u ON u.id = ur.user_id AND u.tenant_id = ur.tenant_id
+            WHERE ur.tenant_id = #{tenantId}
+              AND r.deleted = 0
+              AND r.status = #{status}
+              AND u.deleted = 0
+              AND u.status = #{status}
+              <choose>
+                <when test="roleIds != null and !roleIds.isEmpty()">
+                  AND ur.role_id IN
+                  <foreach collection="roleIds" item="roleId" open="(" separator="," close=")">
+                    #{roleId}
+                  </foreach>
+                </when>
+                <otherwise>
+                  AND 1 = 0
+                </otherwise>
+              </choose>
+              <if test="afterId != null">
+                AND u.id &gt; #{afterId}
+              </if>
+            ORDER BY u.id ASC
+            </script>
+            """)
+    Page<Long> selectActiveUserIdsByRoleIdsAfter(
+            Page<Long> page,
+            @Param("tenantId") Long tenantId,
+            @Param("status") Integer status,
+            @Param("roleIds") Collection<Long> roleIds,
+            @Param("afterId") Long afterId
+    );
 }

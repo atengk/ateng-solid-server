@@ -93,4 +93,9 @@ public class AdminProfileVO implements Serializable {
      * 最近一次登录时间
      */
     private LocalDateTime loginDate;
+
+    /**
+     * 账号创建时间（供全员通知等按入职时间过滤场景消费）
+     */
+    private LocalDateTime createTime;
 }

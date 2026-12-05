@@ -37,11 +37,15 @@ import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
 import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
 import io.github.atengk.solid.system.api.dto.AvatarUploadDTO;
 import io.github.atengk.solid.system.api.dto.PersonalProfileDTO;
+import io.github.atengk.solid.system.api.dto.RecipientDeptOptionDTO;
+import io.github.atengk.solid.system.api.dto.RecipientRoleOptionDTO;
+import io.github.atengk.solid.system.api.dto.RecipientUserDTO;
 import io.github.atengk.solid.system.api.dto.RouteMenuDTO;
 import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
 import io.github.atengk.solid.system.api.result.SystemResultCode;
 import io.github.atengk.solid.system.api.service.RemoteAuditLogService;
 import io.github.atengk.solid.system.api.service.RemotePermissionService;
+import io.github.atengk.solid.system.api.service.RemoteRecipientService;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
 import io.github.atengk.solid.system.entity.SysDept;
@@ -197,6 +201,8 @@ class RemoteServicesIntegrationTest {
     private RemotePermissionService remotePermissionService;
     @Autowired
     private RemoteAuditLogService remoteAuditLogService;
+    @Autowired
+    private RemoteRecipientService remoteRecipientService;
     @Autowired
     private TenantHeaderSwitchValidator tenantHeaderSwitchValidator;
     @Autowired
@@ -564,6 +570,7 @@ class RemoteServicesIntegrationTest {
         AdminProfileDTO switchedProfile = remoteUserService.getAdminProfile(TENANT_A_ID, superAdminUserId);
         assertThat(switchedProfile.getTenantId()).isEqualTo(TENANT_A_ID);
         assertThat(switchedProfile.getTenantName()).isEqualTo("测试租户A");
+        assertThat(switchedProfile.getCreateTime()).isNotNull();
         assertThatThrownBy(() -> remoteUserService.getAdminProfile(TENANT_A_ID, USER_PLATFORM_CLERK_ID))
                 .isInstanceOf(BusinessException.class)
                 .extracting(ex -> ((BusinessException) ex).getCode())
@@ -852,6 +859,104 @@ class RemoteServicesIntegrationTest {
         SysOperLog saved = operLogs.getFirst();
         assertThat(saved.getUserName()).isEqualTo("superadmin");
         assertThat(saved.getErrorMsg()).isEqualTo("系统内部处理异常，详情请检索服务端日志");
+    }
+
+    @Test
+    @DisplayName("RemoteRecipientService 应当支持跨租户隔离选项、多级部门子树展开、停用过滤与数据库上限截断")
+    void shouldResolveRecipientsAndOptionsWithoutSensitiveContactLeak() {
+        long childDeptId = 2101L;
+        long disabledDeptId = 2102L;
+        long disabledUserId = 2499L;
+
+        TenantContextHolder.runWithTenant(TENANT_A_ID, () -> {
+            SysDept childDept = new SysDept();
+            childDept.setId(childDeptId);
+            childDept.setTenantId(TENANT_A_ID);
+            childDept.setParentId(DEPT_A_ID);
+            childDept.setAncestors("0," + DEPT_A_ID);
+            childDept.setDeptName("研发一组");
+            childDept.setSort(1);
+            childDept.setStatus(CommonStatusEnum.NORMAL.getCode());
+            sysDeptMapper.insert(childDept);
+
+            SysDept disabledDept = new SysDept();
+            disabledDept.setId(disabledDeptId);
+            disabledDept.setTenantId(TENANT_A_ID);
+            disabledDept.setParentId(DEPT_A_ID);
+            disabledDept.setAncestors("0," + DEPT_A_ID);
+            disabledDept.setDeptName("停用小组");
+            disabledDept.setSort(2);
+            disabledDept.setStatus(CommonStatusEnum.DISABLED.getCode());
+            sysDeptMapper.insert(disabledDept);
+
+            SysUser disabledUser = new SysUser();
+            disabledUser.setId(disabledUserId);
+            disabledUser.setTenantId(TENANT_A_ID);
+            disabledUser.setDeptId(childDeptId);
+            disabledUser.setUsername("disabled_dev");
+            disabledUser.setNickname("停用员工");
+            disabledUser.setPassword(PasswordUtil.hash("Ateng@Disabled1"));
+            disabledUser.setStatus(CommonStatusEnum.DISABLED.getCode());
+            sysUserMapper.insert(disabledUser);
+            bindUserRole(TENANT_A_ID, disabledUserId, ROLE_OPS_ID);
+        });
+
+        try {
+            // 1. 部门选项树（过滤停用部门）
+            List<RecipientDeptOptionDTO> deptOptions = remoteRecipientService.listActiveDeptOptions(TENANT_A_ID);
+            assertThat(deptOptions).hasSize(1);
+            assertThat(deptOptions.getFirst().getId()).isEqualTo(DEPT_A_ID);
+            assertThat(deptOptions.getFirst().getChildren())
+                    .extracting(RecipientDeptOptionDTO::getId)
+                    .containsExactly(childDeptId);
+
+            // 2. 角色选项（平台租户保留 super_admin，普通租户仅保留正常非超管角色）
+            assertThat(remoteRecipientService.listActiveRoleOptions(SolidConstants.PLATFORM_TENANT_ID))
+                    .extracting(RecipientRoleOptionDTO::getRoleKey)
+                    .contains(SolidConstants.SUPER_ADMIN_ROLE);
+            assertThat(remoteRecipientService.listActiveRoleOptions(TENANT_A_ID))
+                    .extracting(RecipientRoleOptionDTO::getRoleKey)
+                    .containsExactly("ops_mgr");
+
+            // 3. 用户选项与摘要（仅非敏感字段且隔离他租户）
+            List<RecipientUserDTO> keywordUsers = remoteRecipientService.listActiveUserOptions(TENANT_A_ID, "ali", 10);
+            assertThat(keywordUsers).singleElement().satisfies(u -> {
+                assertThat(u.getUserId()).isEqualTo(USER_ALICE_ID);
+                assertThat(u.getUsername()).isEqualTo("alice");
+                assertThat(u.getDeptName()).isEqualTo("研发一部");
+            });
+            assertThat(remoteRecipientService.listUsersByIds(
+                    TENANT_A_ID, List.of(USER_BOB_ID, USER_CAROL_ID, USER_ALICE_ID)
+            ))
+                    .extracting(RecipientUserDTO::getUserId)
+                    .containsExactly(USER_BOB_ID, USER_ALICE_ID);
+
+            // 4. 按部门（含子部门）、角色、指定用户有界展开（过滤停用、跨租户与超上限截断）
+            assertThat(remoteRecipientService.resolveActiveUserIdsByDeptIds(TENANT_A_ID, List.of(DEPT_A_ID), 10))
+                    .containsExactlyInAnyOrder(USER_ALICE_ID, USER_BOB_ID);
+            assertThat(remoteRecipientService.resolveActiveUserIdsByDeptIds(TENANT_A_ID, List.of(DEPT_A_ID), 1))
+                    .hasSize(1);
+            assertThat(remoteRecipientService.resolveActiveUserIdsByDeptIds(TENANT_A_ID, List.of(disabledDeptId), 10))
+                    .isEmpty();
+
+            assertThat(remoteRecipientService.resolveActiveUserIdsByRoleIds(
+                    TENANT_A_ID, List.of(ROLE_OPS_ID, ROLE_DISABLED_ID), 10
+            )).containsExactly(USER_ALICE_ID);
+            assertThat(remoteRecipientService.resolveActiveUserIdsByRoleIds(TENANT_A_ID, List.of(ROLE_DISABLED_ID), 10))
+                    .isEmpty();
+
+            assertThat(remoteRecipientService.resolveActiveUserIdsByUserIds(
+                    TENANT_A_ID,
+                    List.of(USER_BOB_ID, disabledUserId, USER_CAROL_ID, USER_ALICE_ID, USER_BOB_ID),
+                    2
+            )).containsExactly(USER_BOB_ID, USER_ALICE_ID);
+        } finally {
+            TenantContextHolder.runWithTenant(TENANT_A_ID, () -> {
+                jdbcTemplate.update("DELETE FROM sys_user_role WHERE tenant_id = ? AND user_id = ?", TENANT_A_ID, disabledUserId);
+                jdbcTemplate.update("DELETE FROM sys_user WHERE tenant_id = ? AND id = ?", TENANT_A_ID, disabledUserId);
+                jdbcTemplate.update("DELETE FROM sys_dept WHERE tenant_id = ? AND id IN (?, ?)", TENANT_A_ID, childDeptId, disabledDeptId);
+            });
+        }
     }
 
     private static List<Long> flattenMenuIds(List<RouteMenuDTO> nodes) {

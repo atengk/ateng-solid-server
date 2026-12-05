@@ -337,4 +337,142 @@ public interface SysUserMapper extends AtengBaseMapper<SysUser> {
             </script>
             """)
     List<GroupCountRow> selectUserCountsByTenantIds(@Param("tenantIds") Collection<Long> tenantIds);
+
+    /**
+     * 跨模块收件人选择器分页检索指定租户下正常启用且未删除用户的非敏感列（不施加 {@link DataScope}）。
+     *
+     * @param page     MyBatis-Plus 分页对象
+     * @param tenantId 租户主键
+     * @param status   启用状态编码
+     * @param keyword  账号或昵称模糊关键字（可为空）
+     * @return 用户非敏感列分页结果
+     */
+    @Select("""
+            <script>
+            SELECT u.id, u.username, u.nickname, u.dept_id
+            FROM sys_user u
+            WHERE u.tenant_id = #{tenantId}
+              AND u.deleted = 0
+              AND u.status = #{status}
+              <if test="keyword != null and keyword != ''">
+                AND (u.username LIKE #{keyword} ESCAPE '!'
+                     OR u.nickname LIKE #{keyword} ESCAPE '!')
+              </if>
+            ORDER BY u.id ASC
+            </script>
+            """)
+    Page<SysUser> selectActiveRecipientUserOptions(
+            Page<SysUser> page,
+            @Param("tenantId") Long tenantId,
+            @Param("status") Integer status,
+            @Param("keyword") String keyword
+    );
+
+    /**
+     * 按主键集合批量查询指定租户下用户的非敏感展示摘要列（供历史回执与草稿回显，含已停用或软删历史用户）。
+     *
+     * @param tenantId 租户主键
+     * @param ids      用户主键集合
+     * @return 用户非敏感展示摘要列表
+     */
+    @Select("""
+            <script>
+            SELECT id, username, nickname, dept_id
+            FROM sys_user
+            WHERE tenant_id = #{tenantId}
+              <choose>
+                <when test="ids != null and !ids.isEmpty()">
+                  AND id IN
+                  <foreach collection="ids" item="id" open="(" separator="," close=")">
+                    #{id}
+                  </foreach>
+                </when>
+                <otherwise>
+                  AND 1 = 0
+                </otherwise>
+              </choose>
+            ORDER BY id ASC
+            </script>
+            """)
+    List<SysUser> selectRecipientUserSummariesByIds(
+            @Param("tenantId") Long tenantId,
+            @Param("ids") Collection<Long> ids
+    );
+
+    /**
+     * 按部门主键集合游标分批查询指定租户内正常启用且未删除用户的主键（不施加 {@link DataScope}）。
+     *
+     * @param page     MyBatis-Plus 分页对象（单批上限受全局 max-limit 约束）
+     * @param tenantId 租户主键
+     * @param status   启用状态编码
+     * @param deptIds  部门主键集合
+     * @param afterId  游标起始用户主键（为空从头扫描）
+     * @return 有序用户主键分页切片
+     */
+    @Select("""
+            <script>
+            SELECT u.id
+            FROM sys_user u
+            WHERE u.tenant_id = #{tenantId}
+              AND u.deleted = 0
+              AND u.status = #{status}
+              <choose>
+                <when test="deptIds != null and !deptIds.isEmpty()">
+                  AND u.dept_id IN
+                  <foreach collection="deptIds" item="deptId" open="(" separator="," close=")">
+                    #{deptId}
+                  </foreach>
+                </when>
+                <otherwise>
+                  AND 1 = 0
+                </otherwise>
+              </choose>
+              <if test="afterId != null">
+                AND u.id &gt; #{afterId}
+              </if>
+            ORDER BY u.id ASC
+            </script>
+            """)
+    Page<Long> selectActiveUserIdsByDeptIdsAfter(
+            Page<Long> page,
+            @Param("tenantId") Long tenantId,
+            @Param("status") Integer status,
+            @Param("deptIds") Collection<Long> deptIds,
+            @Param("afterId") Long afterId
+    );
+
+    /**
+     * 批量校验并过滤指定租户内正常启用且未删除的用户主键集合（不施加 {@link DataScope}）。
+     *
+     * @param tenantId 租户主键
+     * @param status   启用状态编码
+     * @param ids      候选用户主键集合
+     * @return 有效启用态用户主键列表
+     */
+    @Select("""
+            <script>
+            SELECT u.id
+            FROM sys_user u
+            WHERE u.tenant_id = #{tenantId}
+              AND u.deleted = 0
+              AND u.status = #{status}
+              <choose>
+                <when test="ids != null and !ids.isEmpty()">
+                  AND u.id IN
+                  <foreach collection="ids" item="id" open="(" separator="," close=")">
+                    #{id}
+                  </foreach>
+                </when>
+                <otherwise>
+                  AND 1 = 0
+                </otherwise>
+              </choose>
+            ORDER BY u.id ASC
+            </script>
+            """)
+    List<Long> selectActiveUserIdsByIds(
+            @Param("tenantId") Long tenantId,
+            @Param("status") Integer status,
+            @Param("ids") Collection<Long> ids
+    );
 }

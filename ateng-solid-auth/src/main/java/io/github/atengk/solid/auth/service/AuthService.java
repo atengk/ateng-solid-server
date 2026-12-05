@@ -256,6 +256,7 @@ public class AuthService {
                 .passwordNeedsChange(profile.getPwdUpdateTime() == null)
                 .loginIp(profile.getLoginIp())
                 .loginDate(profile.getLoginDate())
+                .createTime(profile.getCreateTime())
                 .build();
     }
 

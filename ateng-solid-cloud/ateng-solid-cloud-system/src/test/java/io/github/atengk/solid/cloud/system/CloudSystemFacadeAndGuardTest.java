@@ -18,6 +18,7 @@ import io.github.atengk.boot.web.audit.OperateLogStorageProvider;
 import io.github.atengk.solid.cloud.system.facade.RemoteAuditLogDubboFacade;
 import io.github.atengk.solid.cloud.system.facade.RemoteExtensionDubboFacade;
 import io.github.atengk.solid.cloud.system.facade.RemotePermissionDubboFacade;
+import io.github.atengk.solid.cloud.system.facade.RemoteRecipientDubboFacade;
 import io.github.atengk.solid.cloud.system.facade.RemoteTenantDubboFacade;
 import io.github.atengk.solid.cloud.system.facade.RemoteUserDubboFacade;
 import io.github.atengk.solid.common.constant.SolidConstants;
@@ -33,6 +34,7 @@ import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
 import io.github.atengk.solid.system.api.service.RemoteAuditLogService;
 import io.github.atengk.solid.system.api.service.RemoteExtensionService;
 import io.github.atengk.solid.system.api.service.RemotePermissionService;
+import io.github.atengk.solid.system.api.service.RemoteRecipientService;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
 import io.github.atengk.solid.system.entity.SysOperLog;
@@ -163,6 +165,8 @@ class CloudSystemFacadeAndGuardTest {
     private RemoteAuditLogService remoteAuditLogService;
     @Autowired
     private RemoteExtensionService remoteExtensionService;
+    @Autowired
+    private RemoteRecipientService remoteRecipientService;
 
     @Autowired
     private UserRolePermissionLoader userRolePermissionLoader;
@@ -242,8 +246,8 @@ class CloudSystemFacadeAndGuardTest {
     }
 
     @Test
-    @DisplayName("应当注册 5 个 DubboService 门面并由共享安全护栏接管 SPI，全链路透传 H2 数据")
-    void shouldExposeFiveDubboFacadesAndWireSharedSecurityGuardrails() {
+    @DisplayName("应当注册 6 个 DubboService 门面并由共享安全护栏接管 SPI，全链路透传 H2 数据")
+    void shouldExposeSixDubboFacadesAndWireSharedSecurityGuardrails() {
         RemoteUserDubboFacade remoteUserDubboFacade = applicationContext.getBean(RemoteUserDubboFacade.class);
         RemoteTenantDubboFacade remoteTenantDubboFacade = applicationContext.getBean(RemoteTenantDubboFacade.class);
         RemotePermissionDubboFacade remotePermissionDubboFacade =
@@ -252,13 +256,16 @@ class CloudSystemFacadeAndGuardTest {
                 applicationContext.getBean(RemoteAuditLogDubboFacade.class);
         RemoteExtensionDubboFacade remoteExtensionDubboFacade =
                 applicationContext.getBean(RemoteExtensionDubboFacade.class);
+        RemoteRecipientDubboFacade remoteRecipientDubboFacade =
+                applicationContext.getBean(RemoteRecipientDubboFacade.class);
 
         assertServiceBeansExposed(
                 remoteUserDubboFacade,
                 remoteTenantDubboFacade,
                 remotePermissionDubboFacade,
                 remoteAuditLogDubboFacade,
-                remoteExtensionDubboFacade
+                remoteExtensionDubboFacade,
+                remoteRecipientDubboFacade
         );
         assertSharedSecuritySpiWired();
         assertDubboFacadesRoundTripAgainstH2(
@@ -266,13 +273,14 @@ class CloudSystemFacadeAndGuardTest {
                 remoteTenantDubboFacade,
                 remotePermissionDubboFacade,
                 remoteAuditLogDubboFacade,
-                remoteExtensionDubboFacade
+                remoteExtensionDubboFacade,
+                remoteRecipientDubboFacade
         );
     }
 
     private void assertServiceBeansExposed(Object... expectedFacades) {
         var serviceBeans = applicationContext.getBeansOfType(ServiceBean.class).values();
-        assertThat(serviceBeans).hasSize(5);
+        assertThat(serviceBeans).hasSize(6);
         assertThat(serviceBeans)
                 .extracting(ServiceBean::getRef)
                 .containsExactlyInAnyOrder(expectedFacades);
@@ -282,6 +290,7 @@ class CloudSystemFacadeAndGuardTest {
         assertThat(remotePermissionService).isNotInstanceOf(RemotePermissionDubboFacade.class);
         assertThat(remoteAuditLogService).isNotInstanceOf(RemoteAuditLogDubboFacade.class);
         assertThat(remoteExtensionService).isNotInstanceOf(RemoteExtensionDubboFacade.class);
+        assertThat(remoteRecipientService).isNotInstanceOf(RemoteRecipientDubboFacade.class);
     }
 
     private void assertSharedSecuritySpiWired() {
@@ -295,7 +304,8 @@ class CloudSystemFacadeAndGuardTest {
             RemoteTenantDubboFacade tenantFacade,
             RemotePermissionDubboFacade permissionFacade,
             RemoteAuditLogDubboFacade auditLogFacade,
-            RemoteExtensionDubboFacade extensionFacade
+            RemoteExtensionDubboFacade extensionFacade,
+            RemoteRecipientDubboFacade recipientFacade
     ) {
         TenantAuthDTO platform = tenantFacade.getTenantByCode(SolidConstants.PLATFORM_TENANT_CODE);
         assertThat(platform).isNotNull();
@@ -332,6 +342,12 @@ class CloudSystemFacadeAndGuardTest {
                 SolidConstants.PLATFORM_TENANT_ID, List.of("notice")))
                 .containsExactly("notice");
         assertThat(extensionFacade.resolveTenantGrantedExtensions(TENANT_ACTIVE_ID, List.of("notice"))).isEmpty();
+
+        assertThat(recipientFacade.listActiveRoleOptions(SolidConstants.PLATFORM_TENANT_ID))
+                .anySatisfy(role -> assertThat(role.getRoleKey()).isEqualTo(SolidConstants.SUPER_ADMIN_ROLE));
+        assertThat(recipientFacade.listUsersByIds(SolidConstants.PLATFORM_TENANT_ID, List.of(superAdminUserId)))
+                .singleElement()
+                .satisfies(user -> assertThat(user.getUsername()).isEqualTo("superadmin"));
     }
 
     @Test
