@@ -70,8 +70,8 @@ ateng:
   solid:
     tenant:
       enabled: ${SOLID_TENANT_ENABLED:false}
-    # === EXT:FILE_CFG:START ===
     ext:
+      # === EXT:FILE_CFG:START ===
       file:
         # 文件与附件管理中心总开关（默认关闭；本地开发启用时改为 true 或注入 SOLID_EXT_FILE_ENABLED=true）
         enabled: ${SOLID_EXT_FILE_ENABLED:false}
@@ -114,7 +114,18 @@ ateng:
           - gz
           - tar
           - 7z
-    # === EXT:FILE_CFG:END ===
+      # === EXT:FILE_CFG:END ===
+      # === EXT:NOTICE_CFG:START ===
+      notice:
+        # 通知公告与站内信扩展总开关（默认关闭；本地开发启用时改为 true 或注入 SOLID_EXT_NOTICE_ENABLED=true）
+        enabled: ${SOLID_EXT_NOTICE_ENABLED:false}
+        # SSE 实时触达子开关（默认关闭；需先开启 enabled=true 才生效）
+        realtime-enabled: ${SOLID_EXT_NOTICE_REALTIME_ENABLED:false}
+        max-target-users: 5000
+        schedule-poll-interval: 30s
+        receipt-batch-size: 500
+        inbox-recent-limit: 8
+      # === EXT:NOTICE_CFG:END ===
     auth:
       # 是否开启登录图形验证码（本地调试可设为 false 免输验证码）
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}

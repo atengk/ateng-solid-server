@@ -294,12 +294,17 @@ ateng:
     cache:
       dict-ttl: 30m
       config-ttl: 30m
-    # === EXT:FILE_CFG:START ===
     ext:
+      # === EXT:FILE_CFG:START ===
       file:
         enabled: ${SOLID_EXT_FILE_ENABLED:false}
         public-base-url: ${SOLID_EXT_FILE_PUBLIC_BASE_URL:}
-    # === EXT:FILE_CFG:END ===
+      # === EXT:FILE_CFG:END ===
+      # === EXT:NOTICE_CFG:START ===
+      notice:
+        enabled: ${SOLID_EXT_NOTICE_ENABLED:false}
+        realtime-enabled: ${SOLID_EXT_NOTICE_REALTIME_ENABLED:false}
+      # === EXT:NOTICE_CFG:END ===
 
 logging:
   charset:

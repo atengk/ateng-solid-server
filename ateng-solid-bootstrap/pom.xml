@@ -35,6 +35,12 @@
             <artifactId>ateng-solid-ext-file</artifactId>
         </dependency>
         <!-- === EXT:FILE_DEP:END === -->
+        <!-- === EXT:NOTICE_DEP:START === -->
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-solid-ext-notice</artifactId>
+        </dependency>
+        <!-- === EXT:NOTICE_DEP:END === -->
 
         <!-- 迁移底座（已随 ateng-boot:1.2.0 正式发布并锁版启用） -->
         <dependency>

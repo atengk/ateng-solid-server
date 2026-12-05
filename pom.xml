@@ -27,6 +27,7 @@
         <module>ateng-solid-system</module>
         <module>ateng-solid-auth</module>
         <module>ateng-solid-ext-file</module>
+        <module>ateng-solid-ext-notice</module>
         <module>ateng-solid-bootstrap</module>
         <module>ateng-solid-cloud</module>
     </modules>
@@ -107,6 +108,11 @@
             <dependency>
                 <groupId>io.github.atengk</groupId>
                 <artifactId>ateng-solid-ext-file</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.atengk</groupId>
+                <artifactId>ateng-solid-ext-notice</artifactId>
                 <version>${project.version}</version>
             </dependency>
 
