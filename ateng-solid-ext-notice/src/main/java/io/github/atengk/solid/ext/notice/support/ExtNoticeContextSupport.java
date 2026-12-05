@@ -415,12 +415,23 @@ public final class ExtNoticeContextSupport {
             SFunction<T, ?> column,
             String rawValue
     ) {
-        String escaped = escapeLikePattern(rawValue);
-        if (wrapper == null || column == null || escaped == null) {
+        String pattern = buildContainsLikePattern(rawValue);
+        if (wrapper == null || column == null || pattern == null) {
             return;
         }
         String columnName = resolveColumnName(column);
-        wrapper.apply(columnName + " LIKE {0} ESCAPE '" + LIKE_ESCAPE_CHAR + "'", "%" + escaped + "%");
+        wrapper.apply(columnName + " LIKE {0} ESCAPE '" + LIKE_ESCAPE_CHAR + "'", pattern);
+    }
+
+    /**
+     * 构造跨数据库一致的 {@code %escaped%} LIKE 模式串（为空或纯空白时返回 {@code null}）。
+     *
+     * @param rawValue 原始模糊关键字
+     * @return 转义后的包含匹配模式串或 {@code null}
+     */
+    public static String buildContainsLikePattern(String rawValue) {
+        String escaped = escapeLikePattern(rawValue);
+        return escaped != null ? "%" + escaped + "%" : null;
     }
 
     /**

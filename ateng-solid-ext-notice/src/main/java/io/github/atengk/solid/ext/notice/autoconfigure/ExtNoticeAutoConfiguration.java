@@ -1,22 +1,34 @@
 package io.github.atengk.solid.ext.notice.autoconfigure;
 
 import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
+import io.github.atengk.boot.realtime.properties.RealtimeProperties;
+import io.github.atengk.boot.realtime.sse.AtengSseController;
+import io.github.atengk.boot.realtime.template.RealtimeTemplate;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
 import io.github.atengk.solid.common.spi.extension.ExtensionFlywayConventions;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
 import io.github.atengk.solid.ext.notice.controller.ExtNoticeController;
+import io.github.atengk.solid.ext.notice.controller.ExtNoticeInboxController;
+import io.github.atengk.solid.ext.notice.interceptor.ExtNoticeSseGuardInterceptor;
 import io.github.atengk.solid.ext.notice.job.ExtNoticeScheduleJob;
 import io.github.atengk.solid.ext.notice.mapper.ExtNoticeMapper;
 import io.github.atengk.solid.ext.notice.mapper.ExtNoticeReceiptMapper;
 import io.github.atengk.solid.ext.notice.properties.SolidExtNoticeProperties;
+import io.github.atengk.solid.ext.notice.service.ExtNoticeInboxService;
 import io.github.atengk.solid.ext.notice.service.ExtNoticeManageService;
 import io.github.atengk.solid.ext.notice.spi.NoticeChannelSender;
+import io.github.atengk.solid.ext.notice.spi.SseNoticeChannelSender;
+import io.github.atengk.solid.ext.notice.support.ExtNoticePersonalAccessSupport;
 import io.github.atengk.solid.ext.notice.support.ExtNoticeReceiptBatchWriter;
+import io.github.atengk.solid.system.api.service.RemoteExtensionService;
 import io.github.atengk.solid.system.api.service.RemoteRecipientService;
+import io.github.atengk.solid.system.api.service.RemoteUserService;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.AutoConfigureAfter;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -27,16 +39,23 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.SchedulingConfigurer;
-import org.springframework.scheduling.config.ScheduledTaskRegistrar;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.scheduling.config.ScheduledTaskRegistrar;
+import org.springframework.util.StringUtils;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 /**
- * 通知公告与站内信扩展模块自动装配（双层可选开关与独立 Flyway 迁移，默认 {@code enabled=false} 零加载）。
+ * 通知公告与站内信扩展模块自动装配（双层可选开关、独立 Flyway 迁移与可选 SSE 实时通道）。
  *
  * @author Ateng
  * @since 2026-12-05
  */
 @AutoConfiguration
+@AutoConfigureAfter(name = "io.github.atengk.boot.realtime.autoconfigure.AtengRealtimeAutoConfiguration")
 @EnableConfigurationProperties(SolidExtNoticeProperties.class)
 public class ExtNoticeAutoConfiguration {
 
@@ -51,13 +70,74 @@ public class ExtNoticeAutoConfiguration {
     public static final int NOTICE_FLYWAY_ORDER = ExtensionFlywayConventions.DEFAULT_MODULE_ORDER + 10;
 
     /**
-     * 仅在 {@code ateng.solid.ext.notice.enabled=true} 时装配扩展能力与定时扫描任务。
+     * 默认独占 SSE 流路径
+     */
+    public static final String DEFAULT_SSE_STREAM_PATH = "/admin/ext/notice/stream";
+
+    private static final int SSE_GUARD_INTERCEPTOR_ORDER = 15;
+
+    /**
+     * 注册个人侧与 SSE 守卫共用的登录人归属租户访问裁决支持。
+     *
+     * @param tenantPropertiesProvider       多租户全局配置提供器
+     * @param remoteExtensionServiceProvider 扩展套餐授权裁决契约提供器
+     * @return 个人侧访问裁决支持
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public ExtNoticePersonalAccessSupport extNoticePersonalAccessSupport(
+            ObjectProvider<SolidTenantProperties> tenantPropertiesProvider,
+            ObjectProvider<RemoteExtensionService> remoteExtensionServiceProvider
+    ) {
+        return new ExtNoticePersonalAccessSupport(tenantPropertiesProvider, remoteExtensionServiceProvider);
+    }
+
+    /**
+     * 当 {@code AtengSseController} 已装配到容器时（无论 {@code ext.notice.enabled} 是否误配），
+     * 始终挂载前置 SSE 守卫拦截器以防止身份参数伪造、未授权租户接入或只开子开关裸露端点。
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(AtengSseController.class)
+    @ConditionalOnBean(AtengSseController.class)
+    static class SseGuardWebMvcConfiguration implements WebMvcConfigurer {
+
+        private final SolidExtNoticeProperties noticeProperties;
+        private final ExtNoticePersonalAccessSupport personalAccessSupport;
+        private final ObjectProvider<RealtimeProperties> realtimePropertiesProvider;
+
+        SseGuardWebMvcConfiguration(
+                SolidExtNoticeProperties noticeProperties,
+                ExtNoticePersonalAccessSupport personalAccessSupport,
+                ObjectProvider<RealtimeProperties> realtimePropertiesProvider
+        ) {
+            this.noticeProperties = noticeProperties;
+            this.personalAccessSupport = personalAccessSupport;
+            this.realtimePropertiesProvider = realtimePropertiesProvider;
+        }
+
+        @Override
+        public void addInterceptors(InterceptorRegistry registry) {
+            Set<String> patterns = new LinkedHashSet<>();
+            patterns.add(DEFAULT_SSE_STREAM_PATH);
+            RealtimeProperties realtimeProps = realtimePropertiesProvider.getIfAvailable();
+            if (realtimeProps != null && realtimeProps.getSse() != null
+                    && StringUtils.hasText(realtimeProps.getSse().getPath())) {
+                patterns.add(realtimeProps.getSse().getPath().trim());
+            }
+            registry.addInterceptor(new ExtNoticeSseGuardInterceptor(noticeProperties, personalAccessSupport))
+                    .addPathPatterns(patterns.toArray(String[]::new))
+                    .order(SSE_GUARD_INTERCEPTOR_ORDER);
+        }
+    }
+
+    /**
+     * 仅在 {@code ateng.solid.ext.notice.enabled=true} 时装配扩展能力、个人收件箱与定时扫描任务。
      */
     @Configuration(proxyBeanMethods = false)
     @EnableScheduling
     @ConditionalOnProperty(prefix = "ateng.solid.ext.notice", name = "enabled", havingValue = "true")
     @MapperScan("io.github.atengk.solid.ext.notice.mapper")
-    @Import(ExtNoticeController.class)
+    @Import({ExtNoticeController.class, ExtNoticeInboxController.class})
     static class EnabledNoticeConfiguration implements SchedulingConfigurer {
 
         private final ObjectProvider<ExtNoticeScheduleJob> scheduleJobProvider;
@@ -200,6 +280,37 @@ public class ExtNoticeAutoConfiguration {
         }
 
         /**
+         * 注册终端用户个人收件箱与未读聚合服务。
+         *
+         * @param extNoticeMapper        通知主表持久层
+         * @param extNoticeReceiptMapper 通知回执持久层
+         * @param receiptBatchWriter     回执批写器
+         * @param personalAccessSupport  归属租户访问裁决支持
+         * @param remoteUserService      用户基础档案远程契约
+         * @param noticeProperties       扩展强类型配置
+         * @return 个人收件箱服务
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public ExtNoticeInboxService extNoticeInboxService(
+                ExtNoticeMapper extNoticeMapper,
+                ExtNoticeReceiptMapper extNoticeReceiptMapper,
+                ExtNoticeReceiptBatchWriter receiptBatchWriter,
+                ExtNoticePersonalAccessSupport personalAccessSupport,
+                RemoteUserService remoteUserService,
+                SolidExtNoticeProperties noticeProperties
+        ) {
+            return new ExtNoticeInboxService(
+                    extNoticeMapper,
+                    extNoticeReceiptMapper,
+                    receiptBatchWriter,
+                    personalAccessSupport,
+                    remoteUserService,
+                    noticeProperties
+            );
+        }
+
+        /**
          * 注册定时发布跨租户扫描调度任务。
          *
          * @param extNoticeMapper        通知主表持久层
@@ -213,6 +324,32 @@ public class ExtNoticeAutoConfiguration {
                 ExtNoticeManageService extNoticeManageService
         ) {
             return new ExtNoticeScheduleJob(extNoticeMapper, extNoticeManageService);
+        }
+
+        /**
+         * 仅在主开关与实时子开关同时启用且 {@link RealtimeTemplate} 就绪时挂载 SSE 通道实现。
+         */
+        @Configuration(proxyBeanMethods = false)
+        @ConditionalOnClass(RealtimeTemplate.class)
+        @ConditionalOnBean(RealtimeTemplate.class)
+        @ConditionalOnProperty(prefix = "ateng.solid.ext.notice", name = "realtime-enabled", havingValue = "true")
+        static class SseChannelConfiguration {
+
+            /**
+             * 注册事务后 SSE 通知轻量信封通道实现。
+             *
+             * @param realtimeTemplate 实时通信模板
+             * @param noticeProperties 通知扩展强类型配置
+             * @return {@link SseNoticeChannelSender}
+             */
+            @Bean
+            @ConditionalOnMissingBean(SseNoticeChannelSender.class)
+            public SseNoticeChannelSender sseNoticeChannelSender(
+                    RealtimeTemplate realtimeTemplate,
+                    SolidExtNoticeProperties noticeProperties
+            ) {
+                return new SseNoticeChannelSender(realtimeTemplate, noticeProperties);
+            }
         }
     }
 }
