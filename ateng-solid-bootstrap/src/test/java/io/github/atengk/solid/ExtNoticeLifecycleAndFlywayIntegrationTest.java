@@ -223,6 +223,15 @@ class ExtNoticeLifecycleAndFlywayIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200));
 
+            SysUser superAdmin = TenantContextHolder.runWithTenant(0L, () ->
+                    ctx.getBean(SysUserMapper.class).selectOne(
+                            com.baomidou.mybatisplus.core.toolkit.Wrappers.<SysUser>lambdaQuery()
+                                    .eq(SysUser::getTenantId, 0L)
+                                    .eq(SysUser::getUsername, "superadmin")
+                    )
+            );
+            assertThat(superAdmin).isNotNull();
+
             mockMvc.perform(put("/admin/ext/notice/" + noticeId)
                             .header("satoken-admin", superToken)
                             .contentType(MediaType.APPLICATION_JSON)
@@ -232,7 +241,7 @@ class ExtNoticeLifecycleAndFlywayIntegrationTest {
                                     "noticeType", "MESSAGE",
                                     "level", "URGENT",
                                     "targetType", "USER",
-                                    "targetIds", List.of(1L),
+                                    "targetIds", List.of(superAdmin.getId()),
                                     "bizUrl", "/system/user",
                                     "publishAction", "PUBLISH"
                             ))))

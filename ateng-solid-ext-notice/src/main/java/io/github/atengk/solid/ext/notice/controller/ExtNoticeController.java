@@ -65,7 +65,7 @@ public class ExtNoticeController {
      * @return 通知详情视图
      */
     @SaCheckPermission("ext:notice:list")
-    @GetMapping("/{id}")
+    @GetMapping("/{id:\\d+}")
     public Result<ExtNoticeVO> detail(@PathVariable Long id) {
         return Result.success(extNoticeManageService.getNoticeDetail(id));
     }
@@ -92,7 +92,7 @@ public class ExtNoticeController {
      */
     @SaCheckPermission("ext:notice:update")
     @OperateLog(module = "通知公告", type = OperateTypeEnum.UPDATE, description = "修改通知")
-    @PutMapping("/{id}")
+    @PutMapping("/{id:\\d+}")
     public Result<Void> update(@PathVariable Long id, @Valid @RequestBody NoticeSaveRequest request) {
         extNoticeManageService.updateNotice(id, request);
         return Result.success();
@@ -107,7 +107,7 @@ public class ExtNoticeController {
      */
     @SaCheckPermission("ext:notice:publish")
     @OperateLog(module = "通知公告", type = OperateTypeEnum.UPDATE, description = "发布通知")
-    @PutMapping("/{id}/publish")
+    @PutMapping("/{id:\\d+}/publish")
     public Result<Void> publish(
             @PathVariable Long id,
             @RequestBody(required = false) NoticePublishRequest request
@@ -124,7 +124,7 @@ public class ExtNoticeController {
      */
     @SaCheckPermission("ext:notice:publish")
     @OperateLog(module = "通知公告", type = OperateTypeEnum.UPDATE, description = "取消定时发布")
-    @PutMapping("/{id}/cancel-schedule")
+    @PutMapping("/{id:\\d+}/cancel-schedule")
     public Result<Void> cancelSchedule(@PathVariable Long id) {
         extNoticeManageService.cancelSchedule(id);
         return Result.success();
@@ -138,7 +138,7 @@ public class ExtNoticeController {
      */
     @SaCheckPermission("ext:notice:revoke")
     @OperateLog(module = "通知公告", type = OperateTypeEnum.UPDATE, description = "撤回通知")
-    @PutMapping("/{id}/revoke")
+    @PutMapping("/{id:\\d+}/revoke")
     public Result<Void> revoke(@PathVariable Long id) {
         extNoticeManageService.revokeNotice(id);
         return Result.success();
@@ -152,7 +152,7 @@ public class ExtNoticeController {
      */
     @SaCheckPermission("ext:notice:delete")
     @OperateLog(module = "通知公告", type = OperateTypeEnum.DELETE, description = "删除通知")
-    @DeleteMapping("/{ids}")
+    @DeleteMapping("/{ids:[0-9,]+}")
     public Result<Void> delete(@PathVariable String ids) {
         extNoticeManageService.deleteNotices(ids);
         return Result.success();
@@ -166,7 +166,7 @@ public class ExtNoticeController {
      * @return 阅读回执分页列表
      */
     @SaCheckPermission("ext:notice:list")
-    @GetMapping("/{id}/receipts/page")
+    @GetMapping("/{id:\\d+}/receipts/page")
     public Result<PageResult<NoticeReceiptVO>> receiptsPage(
             @PathVariable Long id,
             @Valid NoticeReceiptQueryRequest query

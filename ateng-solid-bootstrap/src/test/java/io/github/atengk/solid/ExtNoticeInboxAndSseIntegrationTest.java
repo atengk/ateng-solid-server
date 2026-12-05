@@ -131,7 +131,8 @@ class ExtNoticeInboxAndSseIntegrationTest {
             assertThat(rtProps.getCors().isAllowCredentials()).isFalse();
             assertThat(rtProps.getAuth().getLoginType()).isEqualTo("admin");
             assertThat(rtProps.getAuth().getTokenName()).isEqualTo("satoken-admin");
-            assertThat(rtProps.getHeartbeat().getIdleTimeout()).isEqualTo(Duration.ofMinutes(35));
+            assertThat(rtProps.getHeartbeat().getInterval()).isEqualTo(Duration.ofSeconds(25));
+            assertThat(rtProps.getHeartbeat().getIdleTimeout()).isEqualTo(Duration.ofSeconds(60));
 
             MockMvc mockMvc = buildMockMvc(ctx);
             ObjectMapper mapper = ctx.getBean(ObjectMapper.class);

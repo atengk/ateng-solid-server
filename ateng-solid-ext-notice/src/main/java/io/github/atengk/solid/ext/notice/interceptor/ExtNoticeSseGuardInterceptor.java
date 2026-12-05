@@ -33,7 +33,7 @@ public class ExtNoticeSseGuardInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-        // 1. 优先拦截 ?userId / ?tenantId 查询参数覆盖伪造（规避 B41 底座参数优先信任缺陷）
+        // 1. 严格禁收任何 ?userId / ?tenantId 查询覆盖参数（底座 #1202 已拦截冲突参数，应用层进一步零容忍透传）
         if (hasIdentityOverrideQueryParam(request)) {
             throw new BusinessException(
                     ExtNoticeResultCode.NOTICE_REALTIME_FORBIDDEN,

@@ -24,6 +24,7 @@ import io.github.atengk.solid.system.api.service.RemoteExtensionService;
 import io.github.atengk.solid.system.api.service.RemoteRecipientService;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
 import org.mybatis.spring.annotation.MapperScan;
+import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -98,18 +99,20 @@ public class ExtNoticeAutoConfiguration {
      */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(AtengSseController.class)
-    @ConditionalOnBean(AtengSseController.class)
     static class SseGuardWebMvcConfiguration implements WebMvcConfigurer {
 
+        private final ListableBeanFactory beanFactory;
         private final SolidExtNoticeProperties noticeProperties;
         private final ExtNoticePersonalAccessSupport personalAccessSupport;
         private final ObjectProvider<RealtimeProperties> realtimePropertiesProvider;
 
         SseGuardWebMvcConfiguration(
+                ListableBeanFactory beanFactory,
                 SolidExtNoticeProperties noticeProperties,
                 ExtNoticePersonalAccessSupport personalAccessSupport,
                 ObjectProvider<RealtimeProperties> realtimePropertiesProvider
         ) {
+            this.beanFactory = beanFactory;
             this.noticeProperties = noticeProperties;
             this.personalAccessSupport = personalAccessSupport;
             this.realtimePropertiesProvider = realtimePropertiesProvider;
@@ -117,6 +120,10 @@ public class ExtNoticeAutoConfiguration {
 
         @Override
         public void addInterceptors(InterceptorRegistry registry) {
+            // 避免主启动类 @ComponentScan 提前解析 @ConditionalOnBean(AtengSseController.class) 漏挂守卫拦截器
+            if (beanFactory.getBeanNamesForType(AtengSseController.class, false, false).length == 0) {
+                return;
+            }
             Set<String> patterns = new LinkedHashSet<>();
             patterns.add(DEFAULT_SSE_STREAM_PATH);
             RealtimeProperties realtimeProps = realtimePropertiesProvider.getIfAvailable();
@@ -327,11 +334,10 @@ public class ExtNoticeAutoConfiguration {
         }
 
         /**
-         * 仅在主开关与实时子开关同时启用且 {@link RealtimeTemplate} 就绪时挂载 SSE 通道实现。
+         * 仅在主开关与实时子开关同时启用且底座实时能力开启时挂载 SSE 通道实现。
          */
         @Configuration(proxyBeanMethods = false)
         @ConditionalOnClass(RealtimeTemplate.class)
-        @ConditionalOnBean(RealtimeTemplate.class)
         @ConditionalOnProperty(prefix = "ateng.solid.ext.notice", name = "realtime-enabled", havingValue = "true")
         static class SseChannelConfiguration {
 
@@ -344,6 +350,7 @@ public class ExtNoticeAutoConfiguration {
              */
             @Bean
             @ConditionalOnMissingBean(SseNoticeChannelSender.class)
+            @ConditionalOnProperty(prefix = "ateng.boot.realtime", name = "enabled", havingValue = "true", matchIfMissing = true)
             public SseNoticeChannelSender sseNoticeChannelSender(
                     RealtimeTemplate realtimeTemplate,
                     SolidExtNoticeProperties noticeProperties

@@ -85,7 +85,6 @@ ateng:
         allow-anonymous: false
       heartbeat:
         interval: 25s
-        idle-timeout: 35m
     # === EXT:NOTICE_CFG:END ===
 
   solid:

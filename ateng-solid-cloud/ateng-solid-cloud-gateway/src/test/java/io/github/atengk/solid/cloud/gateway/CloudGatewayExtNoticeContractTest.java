@@ -82,7 +82,8 @@ class CloudGatewayExtNoticeContractTest {
         assertThat(nacosSystem.getProperty("ateng.boot.realtime.sse.path")).isEqualTo("/admin/ext/notice/stream");
         assertThat(nacosSystem.getProperty("ateng.boot.realtime.auth.login-type")).isEqualTo("admin");
         assertThat(nacosSystem.getProperty("ateng.boot.realtime.auth.token-name")).isEqualTo("satoken-admin");
-        assertThat(nacosSystem.getProperty("ateng.boot.realtime.heartbeat.idle-timeout")).isEqualTo("35m");
+        assertThat(nacosSystem.getProperty("ateng.boot.realtime.heartbeat.interval")).isEqualTo("25s");
+        assertThat(nacosSystem.getProperty("ateng.boot.realtime.heartbeat.idle-timeout")).isNull();
     }
 
     @Test

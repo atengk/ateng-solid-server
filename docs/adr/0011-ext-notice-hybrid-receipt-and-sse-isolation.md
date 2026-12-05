@@ -36,7 +36,7 @@
 
 ### 2.3 `B36` SSE 独占收口与超管观察态不断连防线
 - **决策**：
-  1. **配置锁定与前置安全守卫**：显式设置 `ateng.boot.realtime.enabled=${SOLID_EXT_NOTICE_REALTIME_ENABLED:false}`、`websocket.enabled=false`、`sse.path=/admin/ext/notice/stream`、`cors.allowed-origins=[]`、`auth.login-type=admin`、`auth.token-name=satoken-admin`，并将 `heartbeat.idle-timeout=35m`（高于 `sse.default-timeout=30m`）以规避底座单向 SSE `60s` 误杀，依托 `25s` `:keepalive` 写异常感知断线；同时在 `ext-notice` 注册前置 `HandlerInterceptor` 守卫 `/admin/ext/notice/stream`：强制核验双开关、归属租户套餐权限并拒收任何 `?userId`/`?tenantId` 参数伪造（同步向 `ateng-boot` 登记通用修复 Issue）；
+  1. **配置锁定与前置安全守卫**：显式设置 `ateng.boot.realtime.enabled=${SOLID_EXT_NOTICE_REALTIME_ENABLED:false}`、`websocket.enabled=false`、`sse.path=/admin/ext/notice/stream`、`cors.allowed-origins=[]`、`auth.login-type=admin`、`auth.token-name=satoken-admin` 与 `heartbeat.interval=25s`（`B41`/`#1202` 在底座 `8a770c88` 闭环后，单向 SSE 已豁免 `60s idleTimeout` 误杀，上层已移除临时 `heartbeat.idle-timeout=35m` 兜底）；同时在 `ext-notice` 保留前置 `HandlerInterceptor` 守卫 `/admin/ext/notice/stream`，强制核验双开关、`ownerTenantId` 租户套餐权限并零容忍拒收任何 `?userId`/`?tenantId` 参数；
   2. **轻量信封与防瞬态断连**：`event: notice` 仅广播轻量信封（不含长正文），`ALL` 公告走单条 `sendToTenantAfterCommit`；前端采用模块级会话作用域单例管理 `fetch + ReadableStream` SSE（忽略 `tenantStore.switching` 瞬态抖动，仅消费 `event === 'notice'` 为未来多事件复用留界），未启用实时开关或降级态下结合聚焦同步与 `60s` 间隔校准未读数；Cloud 网关增设 `solid-ext-notice` 与长超时 `solid-ext-notice-stream` 独立路由。
 
 ---
@@ -55,6 +55,6 @@
 
 ## 4. 关联后果与约束
 
-1. **对 `ateng-boot` 底座演进**：需同步向 `ateng-boot` 提报 `ateng-boot-realtime` 的 SSE `lastActiveTime` 心跳保活与 `AtengSseController` 非匿名模式下禁信 `?userId`/`?tenantId` 参数的通用修复 Issue；修复发布前由上层 `idle-timeout=35m` 与前置拦截器稳定护航。
+1. **对 `ateng-boot` 底座演进**：`B41`（[`atengk/ateng-boot#1202`](https://github.com/atengk/ateng-boot/issues/1202)）已于 `2026-12-05` 在底座 `dev`（`8a770c88`）闭环，`ext-notice` 已清除临时 `idle-timeout=35m` 抬高配置并刷新 `1.2.2-SNAPSHOT` 联调；`main` 合入与正式发版前随 `v1.2.2` 锁回正式版本号。
 2. **对脚手架裁剪（`customize.sh --mode full`）**：`ext-notice` 在 `extensions-manifest.mjs` 中同时纳管 `ateng-solid-ext-notice`、`ateng-boot-realtime` 配置围栏、双网关路由 `solid-ext-notice` / `solid-ext-notice-stream`、双端 `src/modules/ext-notice` 及 `SOLID_EXT_NOTICE_*` 环境变量，确保裁剪时零实时依赖残留。
 3. **对模块架构守卫**：扩展包受 `ArchitectureGuardTest` 规则 16 与规则 18 约束，禁止反向依赖 `system` 实现、`auth`、`security` 与 Cloud/Reactive API；`system-api` 新增 `RemoteRecipientService` 须在 `cloud-system` 补齐 1:1 `RemoteRecipientDubboFacade`。
