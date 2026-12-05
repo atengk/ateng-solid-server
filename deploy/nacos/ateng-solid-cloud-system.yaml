@@ -182,6 +182,26 @@ ateng:
         enabled: true
         strict-magic-check: true
         max-file-size: 500MB
+    # === EXT:NOTICE_CFG:START ===
+    realtime:
+      enabled: ${SOLID_EXT_NOTICE_REALTIME_ENABLED:false}
+      websocket:
+        enabled: false
+      sse:
+        enabled: true
+        path: /admin/ext/notice/stream
+        default-timeout: 30m
+      cors:
+        allowed-origins: []
+        allow-credentials: false
+      auth:
+        login-type: admin
+        token-name: satoken-admin
+        allow-anonymous: false
+      heartbeat:
+        interval: 25s
+        idle-timeout: 35m
+    # === EXT:NOTICE_CFG:END ===
   solid:
     tenant:
       enabled: ${SOLID_TENANT_ENABLED:false}
@@ -200,9 +220,14 @@ ateng:
     cache:
       dict-ttl: 30m
       config-ttl: 30m
-    # === EXT:FILE_CFG:START ===
     ext:
+      # === EXT:FILE_CFG:START ===
       file:
         enabled: ${SOLID_EXT_FILE_ENABLED:false}
         public-base-url: ${SOLID_EXT_FILE_PUBLIC_BASE_URL:}
-    # === EXT:FILE_CFG:END ===
+      # === EXT:FILE_CFG:END ===
+      # === EXT:NOTICE_CFG:START ===
+      notice:
+        enabled: ${SOLID_EXT_NOTICE_ENABLED:false}
+        realtime-enabled: ${SOLID_EXT_NOTICE_REALTIME_ENABLED:false}
+      # === EXT:NOTICE_CFG:END ===

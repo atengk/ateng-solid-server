@@ -57,5 +57,36 @@
     "metadata": {
       "response-timeout": 60000
     }
+  },
+  {
+    "id": "solid-ext-notice-stream",
+    "uri": "lb://ateng-solid-cloud-system",
+    "order": -10,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/admin/ext/notice/stream"
+        }
+      }
+    ],
+    "filters": [],
+    "metadata": {
+      "response-timeout": 1800000
+    }
+  },
+  {
+    "id": "solid-ext-notice",
+    "uri": "lb://ateng-solid-cloud-system",
+    "order": 0,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/admin/ext/notice/**"
+        }
+      }
+    ],
+    "filters": []
   }
 ]

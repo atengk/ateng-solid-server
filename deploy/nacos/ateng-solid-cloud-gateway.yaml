@@ -40,6 +40,20 @@ spring:
           metadata:
             response-timeout: 60000
         # === EXT:FILE_CFG:END ===
+        # === EXT:NOTICE_CFG:START ===
+        - id: solid-ext-notice-stream
+          uri: lb://ateng-solid-cloud-system
+          order: -10
+          predicates:
+            - Path=/admin/ext/notice/stream
+          metadata:
+            response-timeout: 1800000
+        - id: solid-ext-notice
+          uri: lb://ateng-solid-cloud-system
+          order: 0
+          predicates:
+            - Path=/admin/ext/notice/**
+        # === EXT:NOTICE_CFG:END ===
       globalcors:
         add-to-simple-url-handler-mapping: ${SOLID_CORS_ENABLED:false}
         cors-configurations:
