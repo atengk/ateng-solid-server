@@ -41,6 +41,7 @@
 - [ateng-solid-system 文档](./ateng-solid-system/README.md) | [词汇表](./ateng-solid-system/CONTEXT.md): 系统管理域业务实现（`/admin/system/**`）、双审计幂等落库与 `db/migration/system/{vendor}/` 多方言各自完整迁移脚本
 - [ateng-solid-auth 文档](./ateng-solid-auth/README.md) | [词汇表](./ateng-solid-auth/CONTEXT.md): 管理端认证与会话治理（`/admin/auth/**`，`101xxx`），零自建持久化表
 - [ateng-solid-bootstrap 文档](./ateng-solid-bootstrap/README.md) | [词汇表](./ateng-solid-bootstrap/CONTEXT.md): 单体聚合启动宿主、双模配置基线与 17 条共享 ArchUnit 架构守卫入口
+- [ateng-solid-ext-file 文档](./ateng-solid-ext-file/README.md) | [词汇表](./ateng-solid-ext-file/CONTEXT.md): Wave 1 文件与附件管理中心扩展（`/admin/ext/file/**`、三态上传、8KB 魔数安全闸、`110xxx`、独立 Flyway `ext_file`）
 - [ateng-solid-cloud 文档](./ateng-solid-cloud/README.md) | [词汇表](./ateng-solid-cloud/CONTEXT.md): 微服务三壳聚合入口、本地共享模板与 Nacos 配置集模板（[routes](./deploy/nacos/gateway-routes.json) · [common](./deploy/nacos/ateng-solid-common.yaml) · [gateway](./deploy/nacos/ateng-solid-cloud-gateway.yaml) · [auth](./deploy/nacos/ateng-solid-cloud-auth.yaml) · [system](./deploy/nacos/ateng-solid-cloud-system.yaml)）
   - [ateng-solid-cloud-gateway 文档](./ateng-solid-cloud/ateng-solid-cloud-gateway/README.md): WebFlux 边缘零信任网关（静态/动态路由、`SA-SAME-TOKEN`、`C9`/`C10`/`C12`/`B28`、CORS 收口）
   - [ateng-solid-cloud-auth 文档](./ateng-solid-cloud/ateng-solid-cloud-auth/README.md): 无库认证中心壳（4 个 `@DubboReference`、零 MQ 异步审计桥、`B27`/`B25` 收敛）

@@ -1,6 +1,8 @@
 package io.github.atengk.solid.cloud.system;
 
 import org.apache.dubbo.config.spring.context.annotation.EnableDubbo;
+import org.apache.ibatis.annotations.Mapper;
+import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.boot.SpringApplication;
@@ -18,6 +20,7 @@ import org.springframework.context.annotation.Bean;
  */
 @SpringBootApplication(scanBasePackages = "io.github.atengk.solid")
 @AutoConfigurationPackage(basePackages = "io.github.atengk.solid")
+@MapperScan(basePackages = "io.github.atengk.solid", annotationClass = Mapper.class)
 @ConfigurationPropertiesScan("io.github.atengk.solid")
 @EnableDubbo(scanBasePackages = "io.github.atengk.solid.cloud.system.facade")
 public class SolidCloudSystemApplication {

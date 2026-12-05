@@ -1,5 +1,7 @@
 package io.github.atengk.solid;
 
+import org.apache.ibatis.annotations.Mapper;
+import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
@@ -11,6 +13,7 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
  * @since 2026-11-19
  */
 @SpringBootApplication
+@MapperScan(basePackages = "io.github.atengk.solid", annotationClass = Mapper.class)
 @ConfigurationPropertiesScan("io.github.atengk.solid")
 public class SolidApplication {
 

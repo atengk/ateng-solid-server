@@ -30,7 +30,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
  * @author Ateng
  * @since 2026-12-04
  */
-@AutoConfiguration
+@AutoConfiguration(afterName = "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration")
 @ConditionalOnProperty(prefix = "ateng.solid.ext.file", name = "enabled", havingValue = "true")
 @EnableConfigurationProperties(SolidExtFileProperties.class)
 @MapperScan("io.github.atengk.solid.ext.file.mapper")

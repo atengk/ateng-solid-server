@@ -73,13 +73,16 @@ ateng:
         secret-key: ${SOLID_CRYPTO_SECRET_KEY:YOUR_CRYPTO_SECRET_KEY}
     storage:
       # 默认使用 S3 兼容对象存储（RustFS / MinIO / 阿里云 OSS 等）
+      # 若启用浏览器直传（ext.file.upload-mode=AUTO），需在对象存储控制台为 Bucket 配置 CORS（放行 PUT/GET/HEAD/OPTIONS）
       type: ${SOLID_STORAGE_TYPE:s3}
       s3:
         endpoint: ${SOLID_S3_ENDPOINT:http://YOUR_S3_HOST:9000}
+        # 浏览器可达的预签名外部基址（容器/内网穿透分流时必填；同源直连留空即可复用 endpoint）
         presign-endpoint: ${SOLID_S3_PRESIGN_ENDPOINT:}
         bucket: ${SOLID_S3_BUCKET:YOUR_S3_BUCKET}
         access-key: ${SOLID_S3_ACCESS_KEY:YOUR_S3_ACCESS_KEY}
         secret-key: ${SOLID_S3_SECRET_KEY:YOUR_S3_SECRET_KEY}
+        region: ${SOLID_S3_REGION:us-east-1}
         path-style: ${SOLID_S3_PATH_STYLE:true}
         auto-create-bucket: ${SOLID_S3_AUTO_CREATE_BUCKET:true}
       # 如需临时回退本地文件存储模式，可将 type 改为 local 并启用下方目录配置：
@@ -91,6 +94,51 @@ ateng:
   solid:
     tenant:
       enabled: ${SOLID_TENANT_ENABLED:false}
+    # === EXT:FILE_CFG:START ===
+    ext:
+      file:
+        # 文件与附件管理中心总开关（默认关闭；本地联调启用时改为 true 或注入 SOLID_EXT_FILE_ENABLED=true）
+        enabled: ${SOLID_EXT_FILE_ENABLED:false}
+        # 上传模式策略：AUTO（S3 按阈值直传 / local 降级代理）| SERVER_PROXY（全走服务端代理，免配置对象存储 CORS）
+        upload-mode: ${SOLID_EXT_FILE_UPLOAD_MODE:AUTO}
+        # 公开附件直链访问基址（示例 http://YOUR_S3_HOST:9000/YOUR_S3_BUCKET 或 CDN 域名，末尾不带 / 与 /public；
+        # 需先在对象存储对 public/* 前缀配置匿名只读 Bucket Policy，留空则自动安全降级为短效预签名链接）
+        public-base-url: ${SOLID_EXT_FILE_PUBLIC_BASE_URL:}
+        # 单文件上限 / S3 单片直传切换阈值 / 分片大小（须 >= 5MB；SERVER_PROXY 模式下 <= 8MB）
+        max-file-size: 500MB
+        presigned-single-threshold: 20MB
+        part-size: 5MB
+        # 上传会话有效期 / S3 预签名上传 URL 有效期（<= session-ttl）/ 预签名访问下载链接有效期
+        session-ttl: 2h
+        presigned-upload-ttl: 1h
+        access-url-ttl: 15m
+        # 纯文本预览上限（<= 10MB）/ 单次批量删除上限（1~100）
+        text-preview-max-size: 2MB
+        batch-delete-max-size: 50
+        # 允许上传的白名单扩展名（严禁包含 svg/html/js/sh/exe 等高危可执行/脚本扩展名）
+        allowed-extensions:
+          - jpg
+          - jpeg
+          - png
+          - gif
+          - webp
+          - bmp
+          - pdf
+          - doc
+          - docx
+          - xls
+          - xlsx
+          - ppt
+          - pptx
+          - txt
+          - csv
+          - md
+          - json
+          - zip
+          - gz
+          - tar
+          - 7z
+    # === EXT:FILE_CFG:END ===
     auth:
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}
       # 在线会话不透明句柄 AES-256-GCM 签名密钥（认证与系统壳集群部署必须固定一致）
