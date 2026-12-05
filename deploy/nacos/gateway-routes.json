@@ -88,5 +88,22 @@
       }
     ],
     "filters": []
+  },
+  {
+    "id": "solid-auth-online",
+    "uri": "lb://ateng-solid-cloud-auth",
+    "order": -10,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/admin/auth/online/**"
+        }
+      }
+    ],
+    "filters": [],
+    "metadata": {
+      "response-timeout": 30000
+    }
   }
 ]

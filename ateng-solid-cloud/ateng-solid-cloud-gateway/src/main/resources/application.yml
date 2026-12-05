@@ -67,6 +67,13 @@ spring:
           predicates:
             - Path=/admin/ext/notice/**
         # === EXT:NOTICE_CFG:END ===
+        - id: solid-auth-online
+          uri: lb://ateng-solid-cloud-auth
+          order: -10
+          predicates:
+            - Path=/admin/auth/online/**
+          metadata:
+            response-timeout: 30000
 
 sa-token:
   token-name: satoken
