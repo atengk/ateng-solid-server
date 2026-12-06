@@ -95,9 +95,9 @@ class CloudSystemExtOpenApiIntegrationTest {
         mockMvc.perform(get("/v3/api-docs/03-extensions"))
                 .andExpect(status().isOk());
 
-        // 2. /admin/** 无 SA-SAME-TOKEN 直连仍被拦截
+        // 2. /admin/** 无 SA-SAME-TOKEN 直连仍被拦截返回 403
         mockMvc.perform(get("/admin/system/user/page"))
-                .andExpect(jsonPath("$.code").value(401));
+                .andExpect(jsonPath("$.code").value(403));
     }
 
     @Test

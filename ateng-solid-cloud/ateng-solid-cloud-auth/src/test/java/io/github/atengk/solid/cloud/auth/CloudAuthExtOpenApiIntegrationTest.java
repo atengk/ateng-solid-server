@@ -220,9 +220,9 @@ class CloudAuthExtOpenApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.components.securitySchemes.satoken-admin").exists());
 
-        // 2. /admin/** 未携带 SA-SAME-TOKEN 仍被 SameTokenGlobalFilter 阻断
+        // 2. /admin/** 未携带 SA-SAME-TOKEN 仍被 SameTokenGlobalFilter 阻断返回 403
         mockMvc.perform(get("/admin/auth/info"))
-                .andExpect(jsonPath("$.code").value(401));
+                .andExpect(jsonPath("$.code").value(403));
 
         // 3. 经网关/Same-Token 正常登录并获取 /admin/auth/info：enabledExtensions 始终剔除 "openapi"
         String sameToken = SaSameUtil.getToken();

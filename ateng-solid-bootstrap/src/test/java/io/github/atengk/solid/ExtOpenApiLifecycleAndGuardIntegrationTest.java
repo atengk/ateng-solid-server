@@ -191,6 +191,7 @@ class ExtOpenApiLifecycleAndGuardIntegrationTest {
         return new SpringApplicationBuilder(SolidApplication.class)
                 .profiles("test")
                 .run(
+                        "--server.port=0",
                         "--spring.flyway.enabled=true",
                         "--spring.datasource.url=" + dbUrl,
                         "--ateng.solid.init.enabled=true",
