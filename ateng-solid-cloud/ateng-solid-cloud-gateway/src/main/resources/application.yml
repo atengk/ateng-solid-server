@@ -128,6 +128,9 @@ ateng:
         enabled: true
         # C10: 禁用短横线路径重映射，防止主端口产生无保护 /actuator/ateng-gateway 旁路
         hyphenated-path: false
+      openapi:
+        enabled: false
+        guard-mode: DISABLED
       security-headers:
         enabled: true
         content-type-options: nosniff

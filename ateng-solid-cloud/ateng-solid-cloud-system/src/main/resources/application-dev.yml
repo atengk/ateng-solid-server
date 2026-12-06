@@ -49,6 +49,20 @@ ateng:
     satoken:
       token:
         active-timeout: 2h
+      # === EXT:OPENAPI_CFG:START ===
+      same-token:
+        excludes:
+          - /actuator/**
+          - /error
+          - /favicon.ico
+          - /docs
+          - /doc
+          - /swagger-ui.html
+          - /swagger-ui/**
+          - /v3/api-docs/**
+          - /webjars/**
+          - /swagger-resources/**
+      # === EXT:OPENAPI_CFG:END ===
     web:
       log:
         enabled: true
@@ -68,6 +82,12 @@ ateng:
       metrics:
         common-tags:
           env: dev
+  solid:
+    ext:
+      # === EXT:OPENAPI_CFG:START ===
+      openapi:
+        enabled: ${SOLID_EXT_OPENAPI_ENABLED:true}
+      # === EXT:OPENAPI_CFG:END ===
 
 logging:
   level:

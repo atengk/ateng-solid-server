@@ -107,12 +107,21 @@ ateng:
         token: ${SOLID_ACTUATOR_TOKEN:}
         allowed-ip-ranges: ${SOLID_ACTUATOR_ALLOWED_IPS:127.0.0.1,::1}
         trusted-proxies: ${SOLID_TRUSTED_PROXIES:}
+    # === EXT:OPENAPI_CFG:START ===
+    openapi:
+      enabled: false
+    # === EXT:OPENAPI_CFG:END ===
   solid:
     tenant:
       enabled: ${SOLID_TENANT_ENABLED:false}
     auth:
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}
       session-handle-secret: ${SOLID_AUTH_SESSION_HANDLE_SECRET}
+    ext:
+      # === EXT:OPENAPI_CFG:START ===
+      openapi:
+        enabled: false
+      # === EXT:OPENAPI_CFG:END ===
 
 logging:
   level:

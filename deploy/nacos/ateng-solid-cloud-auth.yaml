@@ -96,6 +96,11 @@ ateng:
     auth:
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}
       session-handle-secret: ${SOLID_AUTH_SESSION_HANDLE_SECRET}
+    ext:
+      # === EXT:OPENAPI_CFG:START ===
+      openapi:
+        enabled: ${SOLID_EXT_OPENAPI_ENABLED:false}
+      # === EXT:OPENAPI_CFG:END ===
     cloud:
       dubbo:
         consumer-enabled: true

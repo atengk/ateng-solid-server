@@ -1,6 +1,6 @@
 # ateng-solid-server
 
-> **ateng-solid 全端企业级上层应用框架的后端核心服务** —— 基于独立通用的 [`ateng-boot`](https://github.com/atengk/ateng-boot) 与 [`ateng-cloud`](https://github.com/atengk/ateng-cloud) 基础设施底座构建，采用 **“5 模块共享业务与安全核 + Wave 1 可插拔扩展（`ext-file` / `ext-notice`） + `bootstrap` 单体壳 + `ateng-solid-cloud/*` 微服务三壳”同源双装配架构**（共 11 个源码模块 / 13 个 Maven Reactor 单元），对外提供完全对称的 `/admin/**` 强类型契约与双模容器化交付。
+> **ateng-solid 全端企业级上层应用框架的后端核心服务** —— 基于独立通用的 [`ateng-boot`](https://github.com/atengk/ateng-boot) 与 [`ateng-cloud`](https://github.com/atengk/ateng-cloud) 基础设施底座构建，采用 **“5 模块共享业务与安全核 + Wave 1 可插拔扩展（`ext-file` / `ext-notice` / `ext-openapi`） + `bootstrap` 单体壳 + `ateng-solid-cloud/*` 微服务三壳”同源双装配架构**（共 12 个源码模块 / 14 个 Maven Reactor 单元），对外提供完全对称的 `/admin/**` 强类型契约与双模容器化交付。
 
 [![Java CI](https://github.com/atengk/ateng-solid-server/actions/workflows/ci.yml/badge.svg)](https://github.com/atengk/ateng-solid-server/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/atengk/ateng-solid-server?style=flat-square&color=blue)](https://github.com/atengk/ateng-solid-server/releases)
@@ -53,6 +53,7 @@ flowchart TD
 | `ateng-solid-auth` | 认证与会话中心 | `/admin/auth/**`、`satoken-admin`、可开关验证码、防爆破 `101004`、个人中心、不透明句柄强退 | [README](./ateng-solid-auth/README.md) · [CONTEXT](./ateng-solid-auth/CONTEXT.md) |
 | `ateng-solid-ext-file` | Wave 1 文件与附件扩展 | `/admin/ext/file/**`、不可变台账、三态自适应上传、8KB 魔数闸、公开直链降级、独立 Flyway `ext_file`、`110xxx` | [README](./ateng-solid-ext-file/README.md) · [CONTEXT](./ateng-solid-ext-file/CONTEXT.md) |
 | `ateng-solid-ext-notice` | Wave 1 通知与站内信扩展 | `/admin/ext/notice/**`、全员零扇出、惰性回执、双视角隔离、`NoticeSendService`、受控 SSE、独立 Flyway `ext_notice`、`111xxx` | [README](./ateng-solid-ext-notice/README.md) · [CONTEXT](./ateng-solid-ext-notice/CONTEXT.md) |
+| `ateng-solid-ext-openapi` | Wave 1 开发期接口文档扩展 | 零库零表、`ateng.solid.ext.openapi.enabled` 单开关联动、`prod` 三重物理熔断、非空三分组、`satoken-admin` 对齐 | [README](./ateng-solid-ext-openapi/README.md) · [CONTEXT](./ateng-solid-ext-openapi/CONTEXT.md) |
 | `ateng-solid-bootstrap` | 单体聚合启动宿主 | 业务 `:28100` / 管理 `:29100`、五档分层配置、`ateng-boot-observability` 与 17 条 ArchUnit 守卫 | [README](./ateng-solid-bootstrap/README.md) · [CONTEXT](./ateng-solid-bootstrap/CONTEXT.md) |
 | `ateng-solid-cloud` | 微服务三壳聚合目录 | `gateway + nacos + dubbo` 标准装配、Nacos 配置模板与多协议注册隔离 | [README](./ateng-solid-cloud/README.md) · [CONTEXT](./ateng-solid-cloud/CONTEXT.md) |
 | ├─ `ateng-solid-cloud-gateway` | 边缘零信任网关壳 | WebFlux `:28100` / `:29100`、`SaTokenGatewayFilter`、`SA-SAME-TOKEN`、单值 `X-Trace-Id` | [README](./ateng-solid-cloud/ateng-solid-cloud-gateway/README.md) |

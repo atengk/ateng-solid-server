@@ -157,12 +157,21 @@ ateng:
         token: ${SOLID_ACTUATOR_TOKEN:}
         allowed-ip-ranges: ${SOLID_ACTUATOR_ALLOWED_IPS:127.0.0.1,::1}
         trusted-proxies: ${SOLID_TRUSTED_PROXIES:}
+    # === EXT:OPENAPI_CFG:START ===
+    openapi:
+      enabled: false
+    # === EXT:OPENAPI_CFG:END ===
   solid:
     tenant:
       enabled: ${SOLID_TENANT_ENABLED:false}
     init:
       enabled: ${SOLID_INIT_ENABLED:true}
       super-admin-password: ${SOLID_INIT_SUPER_ADMIN_PASSWORD:}
+    ext:
+      # === EXT:OPENAPI_CFG:START ===
+      openapi:
+        enabled: false
+      # === EXT:OPENAPI_CFG:END ===
 
 logging:
   level:

@@ -70,3 +70,8 @@ ateng:
     auth:
       captcha-enabled: false
       session-handle-secret: ateng-solid-test-session-handle-secret-key
+    ext:
+      # === EXT:OPENAPI_CFG:START ===
+      openapi:
+        enabled: false
+      # === EXT:OPENAPI_CFG:END ===
