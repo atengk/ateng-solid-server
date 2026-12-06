@@ -499,8 +499,9 @@ find_jar() {
       case "$f" in
         *.jar.original|*-sources.jar|*-javadoc.jar) continue ;;
       esac
-      found="$f"
-      break
+      if [[ -z "$found" || "$f" -nt "$found" ]]; then
+        found="$f"
+      fi
     done
     if [[ -n "$found" ]]; then
       break

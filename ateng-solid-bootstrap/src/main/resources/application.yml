@@ -323,6 +323,11 @@ ateng:
       notice:
         enabled: ${SOLID_EXT_NOTICE_ENABLED:false}
         realtime-enabled: ${SOLID_EXT_NOTICE_REALTIME_ENABLED:false}
+        max-target-users: 5000
+        schedule-poll-interval: 30s
+        receipt-batch-size: 500
+        inbox-recent-limit: 8
+        batch-delete-max-size: 50
       # === EXT:NOTICE_CFG:END ===
 
 logging:

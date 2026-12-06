@@ -10,7 +10,7 @@
 | :--- | :---: | :--- | :--- | :--- |
 | [`ateng-solid-cloud-gateway`](./ateng-solid-cloud-gateway/README.md) | `28100` (`29100`) | `ateng-cloud-gateway` + `nacos` + `reactive redis` | 独占 WebFlux；集中鉴权、`CORS` 收口、`C9`/`C10`/`B28`、`SA-SAME-TOKEN` | [`GatewayYamlBaselineTest`](./ateng-solid-cloud-gateway/src/test/java/io/github/atengk/solid/cloud/gateway/GatewayYamlBaselineTest.java) |
 | [`ateng-solid-cloud-auth`](./ateng-solid-cloud-auth/README.md) | `28101` (`29101`) | `ateng-cloud-{nacos,dubbo}` + `auth` + `security` | 绝对无库/无 `system`；4 个 `ReferenceBean` + `CloudDomainEventPublisher` + `B25`/`B27` | [`CloudAuthRuntimeAndAuditTest`](./ateng-solid-cloud-auth/src/test/java/io/github/atengk/solid/cloud/auth/CloudAuthRuntimeAndAuditTest.java) |
-| [`ateng-solid-cloud-system`](./ateng-solid-cloud-system/README.md) | `28102` (`29102`) / Triple `30102` | `ateng-cloud-{nacos,dubbo}` + `system` + `security` | 4 个 `@DubboService` `DubboFacade` 隔离开箱；`register-mode: interface`；MySQL/PostgreSQL + Flyway `{vendor}`/S3 | [`CloudSystemFacadeAndGuardTest`](./ateng-solid-cloud-system/src/test/java/io/github/atengk/solid/cloud/system/CloudSystemFacadeAndGuardTest.java) |
+| [`ateng-solid-cloud-system`](./ateng-solid-cloud-system/README.md) | `28102` (`29102`) / Triple `30102` | `ateng-cloud-{nacos,dubbo}` + `system` + `security` + `ext-{file,notice}` | 6 个 `@DubboService` `DubboFacade` 隔离开箱；`register-mode: interface`；MySQL/PostgreSQL + Flyway `{system,ext_file,ext_notice}`/S3 | [`CloudSystemFacadeAndGuardTest`](./ateng-solid-cloud-system/src/test/java/io/github/atengk/solid/cloud/system/CloudSystemFacadeAndGuardTest.java) |
 | 本地共享与 Nacos 模板 | `nacos DEFAULT_GROUP` | `application-cloud-local.example.yml` + `deploy/nacos/*` | 零明文占位符；`optional:` 本地直联与 Nacos 配置集同源对齐 | [`CloudConfigTemplatesContractTest`](./ateng-solid-cloud-gateway/src/test/java/io/github/atengk/solid/cloud/gateway/CloudConfigTemplatesContractTest.java) |
 
 ---
@@ -25,8 +25,8 @@
 flowchart LR
     WEB["ateng-solid-admin-web<br/>(:28000 /Admin UI · 零修改契约)"] --> GW["ateng-solid-cloud-gateway<br/>(WebFlux · :28100 / prod :29100)"]
     GW -->|"lb://ateng-solid-cloud-auth<br/>/admin/auth/** + SA-SAME-TOKEN"| AUTH["ateng-solid-cloud-auth<br/>(MVC 无库壳 · :28101 / prod :29101)"]
-    GW -->|"lb://ateng-solid-cloud-system<br/>/admin/system/** + /storage/local/download"| SYS["ateng-solid-cloud-system<br/>(MVC 数据壳 · :28102 / prod :29102 / Triple :30102)"]
-    AUTH <-->|"Dubbo 3 Triple + Fastjson2 + SA-SAME-TOKEN<br/>(4 个 Remote*Service · register-mode: interface)"| SYS
+    GW -->|"lb://ateng-solid-cloud-system<br/>/admin/{system,ext}/** + /storage/local/download"| SYS["ateng-solid-cloud-system<br/>(MVC 数据壳 · :28102 / prod :29102 / Triple :30102)"]
+    AUTH <-->|"Dubbo 3 Triple + Fastjson2 + SA-SAME-TOKEN<br/>(Remote*Service · register-mode: interface)"| SYS
     NACOS[("Nacos 注册/配置中心")] -.-> GW & AUTH & SYS
     REDIS[("Redis 共享令牌/路由/限流/幂等")] -.-> GW & AUTH & SYS
     MYSQL[("MySQL 8 / PostgreSQL<br/>ateng_solid + Flyway")] -.-> SYS
@@ -40,7 +40,7 @@ flowchart LR
 | :--- | :---: | :--- | :--- | :--- |
 | [`ateng-solid-cloud-gateway`](./ateng-solid-cloud-gateway/README.md) | `28100` (`29100`) | 无（不引入业务/安全核） | `ateng-cloud-gateway`、`ateng-cloud-nacos`、`spring-boot-starter-data-redis-reactive`、`ateng-boot-observability` | WebFlux 边缘零信任网关：静态保底与 Nacos 动态路由、`Sa-Token` 集中鉴权与 `SA-SAME-TOKEN` 签发、`CORS` 收口；**禁引入 Servlet/MVC/JDBC/Dubbo/业务核** |
 | [`ateng-solid-cloud-auth`](./ateng-solid-cloud-auth/README.md) | `28101` (`29101`) | `auth`、`security`（传递 `common`+`system-api`） | `ateng-cloud-nacos`、`ateng-cloud-dubbo`、`ateng-boot-observability`、`commons-pool2`、`caffeine` | 认证无库服务壳：装配 `/admin/auth/**`、4 个 `@DubboReference` Bean、`CloudDomainEventPublisher` 异步审计桥、`B27`/`B25` 收敛；**禁引入 `system` 与 JDBC/Flyway** |
-| [`ateng-solid-cloud-system`](./ateng-solid-cloud-system/README.md) | `28102` (`29102`) / Triple `30102` | `system`、`security`、`ext-file`（条件开关，默认 `false`） | `ateng-cloud-nacos`、`ateng-cloud-dubbo`、`ateng-boot-{flyway,observability}`、`commons-pool2`、`caffeine` | 系统数据服务壳：装配 `/admin/system/**`、`/admin/ext/file/**`（`ext-file.enabled=true`）与 `/storage/local/download`、5 个 `@DubboService` `Remote*DubboFacade`、Flyway 与数据库/S3；**禁引入 `auth` 与 WebFlux** |
+| [`ateng-solid-cloud-system`](./ateng-solid-cloud-system/README.md) | `28102` (`29102`) / Triple `30102` | `system`、`security`、`ext-file`、`ext-notice`（条件开关，默认 `false`） | `ateng-cloud-nacos`、`ateng-cloud-dubbo`、`ateng-boot-{flyway,observability,realtime}`、`commons-pool2`、`caffeine` | 系统数据服务壳：装配 `/admin/system/**`、`/admin/ext/file/**`、`/admin/ext/notice/**`（含 SSE `/admin/ext/notice/stream`）与 `/storage/local/download`、6 个 `@DubboService` `Remote*DubboFacade`、Flyway 与数据库/S3；**禁引入 `auth` 与 WebFlux** |
 
 > 完整父子依赖管理与 BOM 排序铁律（`ateng-boot-bom` 必须置于 `ateng-cloud-bom` 之前）见 [`../pom.xml`](../pom.xml) 与 [`CONTEXT.md`](./CONTEXT.md)。
 

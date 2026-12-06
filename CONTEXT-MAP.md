@@ -7,7 +7,7 @@
 ## Contexts
 
 - **[Common 公共基础底座](./ateng-solid-common/CONTEXT.md)**（`ateng-solid-common`）：全局常量、公共错误码（`100000~100999` 及跨壳共享 `101005`）、基础通用枚举（`IBaseEnum`）、上下文辅助工具与领域事件端口，零业务逻辑与持久层依赖。
-- **[System API 系统域契约层](./ateng-solid-system-api/CONTEXT.md)**（`ateng-solid-system-api`）：系统管理域对外纯 Java 契约接口（`RemoteUserService`、`RemoteTenantService`、`RemotePermissionService`、`RemoteAuditLogService`，共 17 方法）、10 个跨模块 DTO/Command 与系统域错误码（`102000~102999`）；严禁引入 Web/MyBatis/Entity/RPC 注解。
+- **[System API 系统域契约层](./ateng-solid-system-api/CONTEXT.md)**（`ateng-solid-system-api`）：系统管理域对外纯 Java 契约接口（`RemoteUserService`、`RemoteTenantService`、`RemotePermissionService`、`RemoteAuditLogService`、`RemoteExtensionService`、`RemoteRecipientService`，共 26 方法）、跨模块 DTO/Command 与系统域错误码（`102000~102999`）；严禁引入 Web/MyBatis/Entity/RPC 注解。
 - **[Security 共享安全护栏](./ateng-solid-security/CONTEXT.md)**（`ateng-solid-security`）：跨启动壳共用的零持久层 MVC 运行时安全装配上下文，单源承载权限回源加载器、超管切租户权威校验器、租户运行时可用性守卫与 `@OperateLog` 跨壳审计桥接；仅由 MVC 启动壳引入。
 - **[System 系统管理域](./ateng-solid-system/CONTEXT.md)**（`ateng-solid-system`）：租户与套餐、用户、角色、菜单、部门、岗位、动态字典、系统参数、枚举管控与登录/操作日志的完整后端实现，挂载 `/admin/system/**` 接口、持有 `db/migration/system/` 迁移脚本并实现 `system-api` 全部 17 个契约方法。
 - **[Auth 认证与会话中心](./ateng-solid-auth/CONTEXT.md)**（`ateng-solid-auth`）：管理端认证登录、图形验证码、防爆破锁定、密码校验、个人中心与在线会话强退（`/admin/auth/**`、`loginType="admin"`、`satoken-admin`），错误码段 `101000~101999`；只消费 `system-api` 与 `common`。
@@ -61,7 +61,7 @@ flowchart TD
     SYS_API --> COMMON
 
     GW -.->|"HTTP /admin/auth/** + SA-SAME-TOKEN"| CAUTH
-    GW -.->|"HTTP /admin/system/** & /storage/local/download"| CSYS
+    GW -.->|"HTTP /admin/{system,ext}/** & /storage/local/download"| CSYS
     CAUTH -.->|"Dubbo 3 Triple + 异步审计 RPC"| CSYS
 ```
 

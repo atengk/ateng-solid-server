@@ -165,6 +165,11 @@ ateng:
         enabled: ${SOLID_EXT_NOTICE_ENABLED:false}
         # SSE 实时触达子开关（默认关闭；需先开启 enabled=true 才生效）
         realtime-enabled: ${SOLID_EXT_NOTICE_REALTIME_ENABLED:false}
+        max-target-users: 5000
+        schedule-poll-interval: 30s
+        receipt-batch-size: 500
+        inbox-recent-limit: 8
+        batch-delete-max-size: 50
       # === EXT:NOTICE_CFG:END ===
     auth:
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}

@@ -1,6 +1,6 @@
 # ateng-solid-server
 
-> **ateng-solid 全端企业级上层应用框架的后端核心服务** —— 基于独立通用的 [`ateng-boot`](https://github.com/atengk/ateng-boot) 与 [`ateng-cloud`](https://github.com/atengk/ateng-cloud) 基础设施底座构建，采用 **“5 模块共享业务与安全核 + `bootstrap` 单体壳 + `ateng-solid-cloud/*` 微服务三壳”同源双装配架构**（共 9 个源码模块 / 11 个 Maven Reactor 单元），对外提供完全对称的 `/admin/**` 强类型契约与双模容器化交付。
+> **ateng-solid 全端企业级上层应用框架的后端核心服务** —— 基于独立通用的 [`ateng-boot`](https://github.com/atengk/ateng-boot) 与 [`ateng-cloud`](https://github.com/atengk/ateng-cloud) 基础设施底座构建，采用 **“5 模块共享业务与安全核 + Wave 1 可插拔扩展（`ext-file` / `ext-notice`） + `bootstrap` 单体壳 + `ateng-solid-cloud/*` 微服务三壳”同源双装配架构**（共 11 个源码模块 / 13 个 Maven Reactor 单元），对外提供完全对称的 `/admin/**` 强类型契约与双模容器化交付。
 
 [![Java CI](https://github.com/atengk/ateng-solid-server/actions/workflows/ci.yml/badge.svg)](https://github.com/atengk/ateng-solid-server/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/atengk/ateng-solid-server?style=flat-square&color=blue)](https://github.com/atengk/ateng-solid-server/releases)
@@ -25,7 +25,7 @@ flowchart TD
     CHOICE -->|"Cloud 微服务三壳"| GW["ateng-solid-cloud-gateway<br/>WebFlux 网关 :28100 · prod :29100"]
 
     GW -->|"/admin/auth/** + SA-SAME-TOKEN"| CAUTH["ateng-solid-cloud-auth<br/>无库认证壳 :28101 · prod :29101"]
-    GW -->|"/admin/system/** + /storage/local/download"| CSYS["ateng-solid-cloud-system<br/>系统数据壳 :28102 · prod :29102 · Triple :30102"]
+    GW -->|"/admin/system/** + /admin/ext/** + /storage/local/download"| CSYS["ateng-solid-cloud-system<br/>系统数据壳 :28102 · prod :29102 · Triple :30102"]
     CAUTH <-->|"Dubbo 3 Triple + 异步审计 RPC"| CSYS
 
     BOOT --> CORE
@@ -47,15 +47,17 @@ flowchart TD
 | 模块名称 | 定位与职责 | 核心产出 / 端口 | 详细文档 |
 | :--- | :--- | :--- | :--- |
 | `ateng-solid-common` | 共享原语与事件端口 | 全局常量（含 `101005`）、`100xxx` 错误码、强口令校验、`ClientAgentFormatUtil`、领域事件端口 | [README](./ateng-solid-common/README.md) · [CONTEXT](./ateng-solid-common/CONTEXT.md) |
-| `ateng-solid-system-api` | 纯 Java 系统域契约 | 4 个 `Remote*Service`（17 方法）、10 个 DTO/Command 与 `102xxx` 错误码 | [README](./ateng-solid-system-api/README.md) · [CONTEXT](./ateng-solid-system-api/CONTEXT.md) |
+| `ateng-solid-system-api` | 纯 Java 系统域契约 | 6 个 `Remote*Service`（26 方法）、跨模块 DTO/Command 与 `102xxx` 错误码 | [README](./ateng-solid-system-api/README.md) · [CONTEXT](./ateng-solid-system-api/CONTEXT.md) |
 | `ateng-solid-security` | 跨壳共享安全护栏 | 零持久层 MVC 装配：权限加载、`100002` 切租户、`101005` 运行时拦截、`@OperateLog` 跨壳桥接 | [README](./ateng-solid-security/README.md) · [CONTEXT](./ateng-solid-security/CONTEXT.md) |
 | `ateng-solid-system` | 系统管理域实现 | `/admin/system/**`、组织与 RBAC + 5 级 `@DataScope`、可开关多租户/套餐、500 行 Fesod 导入导出、MySQL/PostgreSQL 双方言 Flyway | [README](./ateng-solid-system/README.md) · [CONTEXT](./ateng-solid-system/CONTEXT.md) |
 | `ateng-solid-auth` | 认证与会话中心 | `/admin/auth/**`、`satoken-admin`、可开关验证码、防爆破 `101004`、个人中心、不透明句柄强退 | [README](./ateng-solid-auth/README.md) · [CONTEXT](./ateng-solid-auth/CONTEXT.md) |
+| `ateng-solid-ext-file` | Wave 1 文件与附件扩展 | `/admin/ext/file/**`、不可变台账、三态自适应上传、8KB 魔数闸、公开直链降级、独立 Flyway `ext_file`、`110xxx` | [README](./ateng-solid-ext-file/README.md) · [CONTEXT](./ateng-solid-ext-file/CONTEXT.md) |
+| `ateng-solid-ext-notice` | Wave 1 通知与站内信扩展 | `/admin/ext/notice/**`、全员零扇出、惰性回执、双视角隔离、`NoticeSendService`、受控 SSE、独立 Flyway `ext_notice`、`111xxx` | [README](./ateng-solid-ext-notice/README.md) · [CONTEXT](./ateng-solid-ext-notice/CONTEXT.md) |
 | `ateng-solid-bootstrap` | 单体聚合启动宿主 | 业务 `:28100` / 管理 `:29100`、五档分层配置、`ateng-boot-observability` 与 17 条 ArchUnit 守卫 | [README](./ateng-solid-bootstrap/README.md) · [CONTEXT](./ateng-solid-bootstrap/CONTEXT.md) |
 | `ateng-solid-cloud` | 微服务三壳聚合目录 | `gateway + nacos + dubbo` 标准装配、Nacos 配置模板与多协议注册隔离 | [README](./ateng-solid-cloud/README.md) · [CONTEXT](./ateng-solid-cloud/CONTEXT.md) |
 | ├─ `ateng-solid-cloud-gateway` | 边缘零信任网关壳 | WebFlux `:28100` / `:29100`、`SaTokenGatewayFilter`、`SA-SAME-TOKEN`、单值 `X-Trace-Id` | [README](./ateng-solid-cloud/ateng-solid-cloud-gateway/README.md) |
 | ├─ `ateng-solid-cloud-auth` | 无数据库认证壳 | MVC `:28101` / `:29101`、4 个 `@DubboReference`、零 MQ Dubbo 异步审计桥、`B27` 零信任防穿透 | [README](./ateng-solid-cloud/ateng-solid-cloud-auth/README.md) |
-| └─ `ateng-solid-cloud-system` | 系统数据宿主壳 | MVC `:28102` / `:29102` + Triple `:30102`、4 个 `@DubboService` 门面、Flyway 与存储 | [README](./ateng-solid-cloud/ateng-solid-cloud-system/README.md) |
+| └─ `ateng-solid-cloud-system` | 系统数据宿主壳 | MVC `:28102` / `:29102` + Triple `:30102`、6 个 `@DubboService` 门面、Flyway 与存储 | [README](./ateng-solid-cloud/ateng-solid-cloud-system/README.md) |
 
 ---
 

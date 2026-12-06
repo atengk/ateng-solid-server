@@ -145,6 +145,7 @@ ateng:
         schedule-poll-interval: 30s
         receipt-batch-size: 500
         inbox-recent-limit: 8
+        batch-delete-max-size: 50
       # === EXT:NOTICE_CFG:END ===
     auth:
       # 是否开启登录图形验证码（本地调试可设为 false 免输验证码）

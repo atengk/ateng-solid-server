@@ -23,7 +23,7 @@ custom_bump_version() {
   : "${RAW_VERSION}" "${FULL_VERSION}"
 
   # --- [选项 1] Java (Maven) ---
-  # mvn versions:set -DnewVersion="$RAW_VERSION" -DgenerateBackupPoms=false
+  mvn versions:set -DnewVersion="$RAW_VERSION" -DprocessAllModules=true -DgenerateBackupPoms=false -B
 
   # --- [选项 2] Node.js (npm / pnpm) ---
   # npm version "$RAW_VERSION" --no-git-tag-version
