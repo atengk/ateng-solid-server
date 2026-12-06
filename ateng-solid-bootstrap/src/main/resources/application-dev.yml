@@ -64,6 +64,12 @@ ateng:
       metrics:
         common-tags:
           env: dev
+  solid:
+    ext:
+      # === EXT:OPENAPI_CFG:START ===
+      openapi:
+        enabled: ${SOLID_EXT_OPENAPI_ENABLED:true}
+      # === EXT:OPENAPI_CFG:END ===
 
 logging:
   level:

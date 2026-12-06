@@ -150,6 +150,10 @@ ateng:
         token: ${SOLID_ACTUATOR_TOKEN:}
         allowed-ip-ranges: ${SOLID_ACTUATOR_ALLOWED_IPS:127.0.0.1,::1}
         trusted-proxies: ${SOLID_TRUSTED_PROXIES:}
+    # === EXT:OPENAPI_CFG:START ===
+    openapi:
+      enabled: false
+    # === EXT:OPENAPI_CFG:END ===
   solid:
     tenant:
       enabled: ${SOLID_TENANT_ENABLED:false}
@@ -160,6 +164,11 @@ ateng:
       enabled: ${SOLID_INIT_ENABLED:true}
       # 首次建号推荐显式注入强口令或留空自动生成一次性 16 位强随机口令；初始化完成后再次重启无需常驻明文环境变量
       super-admin-password: ${SOLID_INIT_SUPER_ADMIN_PASSWORD:}
+    ext:
+      # === EXT:OPENAPI_CFG:START ===
+      openapi:
+        enabled: false
+      # === EXT:OPENAPI_CFG:END ===
 
 logging:
   level:

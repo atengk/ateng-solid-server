@@ -13,6 +13,7 @@
 - **[Auth 认证与会话中心](./ateng-solid-auth/CONTEXT.md)**（`ateng-solid-auth`）：管理端认证登录、图形验证码、防爆破锁定、密码校验、个人中心与在线会话强退（`/admin/auth/**`、`loginType="admin"`、`satoken-admin`），错误码段 `101000~101999`；只消费 `system-api` 与 `common`。
 - **[Ext File 文件与附件中心](./ateng-solid-ext-file/CONTEXT.md)**（`ateng-solid-ext-file`）：Wave 1 标杆可插拔业务扩展（`/admin/ext/file/**`、错误码段 `110000~110999`、独立 Flyway `ext_file` 与种子 `51000~51004`），承载不可变附件台账、三态自适应上传、四步闭环安全闸与公开直链降级；受 `ArchitectureGuardTest` 规则 18 强制仅依赖 `common` 与 `system-api`。
 - **[Ext Notice 通知公告中心](./ateng-solid-ext-notice/CONTEXT.md)**（`ateng-solid-ext-notice`）：Wave 1 可插拔消息扩展（`/admin/ext/notice/**`、错误码段 `111000~111999`、独立 Flyway `ext_notice` 与种子 `52000~52006`），承载公告与站内信、全员零扇出与惰性回执、双视角隔离及可选 SSE 实时推流；受 `ArchitectureGuardTest` 规则 18 强制仅依赖 `common` 与 `system-api`。
+- **[Ext OpenAPI 开发期文档开关](./ateng-solid-ext-openapi/CONTEXT.md)**（`ateng-solid-ext-openapi`）：Wave 1 开发期可插拔接口文档扩展（零数据表、零种子、零错误码段），承载多环境开关联动、`prod` 三重物理熔断、`satoken-admin` 安全方案与非空三分组收敛，并仅在单体非生产态向前端暴露同源内嵌方案 B1 能力标记；受 `ArchitectureGuardTest` 规则 16 / 18 守护。
 - **[Bootstrap 单体装配中心](./ateng-solid-bootstrap/CONTEXT.md)**（`ateng-solid-bootstrap`）：单体聚合主启动宿主、五档配置文件（`application*.yml`）、本地事件桥接及 18 条共享核 ArchUnit 架构守卫集成点，与同仓 `ateng-solid-cloud/*` 微服务启动壳长期并存。
 - **[Cloud 微服务启动壳群](./ateng-solid-cloud/CONTEXT.md)**（`ateng-solid-cloud/{gateway,auth,system}`）：基于 `ateng-cloud` 极简三件套（`gateway` + `nacos` + `dubbo`）的分布式启动壳群，仅承载边缘网关鉴权/路由、薄 `@DubboService` 门面（`autowireCandidate=false`）、跨服异步审计桥接、3 套壳边界 ArchUnit 守卫、`dubbo.application.register-mode: interface` 多协议注册隔离与停机/双端口隐身装配。
 
@@ -30,6 +31,7 @@ flowchart TD
     AUTH["ateng-solid-auth<br/>(/admin/auth/** · 101xxx)"]
     EXT_FILE["ateng-solid-ext-file<br/>(/admin/ext/file/** · 110xxx)"]
     EXT_NOTICE["ateng-solid-ext-notice<br/>(/admin/ext/notice/** · 111xxx)"]
+    EXT_OPENAPI["ateng-solid-ext-openapi<br/>(零库零表 · B1 同源文档 · prod 熔断)"]
     SYS["ateng-solid-system<br/>(/admin/system/** · sys_*)"]
     SEC["ateng-solid-security<br/>(跨壳安全护栏 · 零持久层)"]
     SYS_API["ateng-solid-system-api<br/>(Remote*Service · DTO/Command · 102xxx)"]
@@ -38,13 +40,16 @@ flowchart TD
     BOOT --> AUTH
     BOOT --> EXT_FILE
     BOOT --> EXT_NOTICE
+    BOOT --> EXT_OPENAPI
     BOOT --> SYS
     BOOT --> SEC
 
     CAUTH --> AUTH
+    CAUTH --> EXT_OPENAPI
     CAUTH --> SEC
     CSYS --> EXT_FILE
     CSYS --> EXT_NOTICE
+    CSYS --> EXT_OPENAPI
     CSYS --> SYS
     CSYS --> SEC
 
@@ -56,6 +61,7 @@ flowchart TD
     AUTH --> COMMON
     EXT_FILE --> COMMON
     EXT_NOTICE --> COMMON
+    EXT_OPENAPI --> COMMON
     SYS --> COMMON
     SEC --> COMMON
     SYS_API --> COMMON

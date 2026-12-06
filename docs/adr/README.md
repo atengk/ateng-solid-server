@@ -17,6 +17,7 @@
 | **0009** | **多数据库架构适配、Flyway `{vendor}` 分层迁移与配置解耦决策** | 🟢 Accepted | 确立 MySQL 8.x + PostgreSQL 双一等公民与开放扩展架构；Flyway 拆分为 `{vendor}` 方言 DDL + `common` 标准种子双目录并默认内置双驱动（关联底座 `B29`）；持久层 6 个布尔开关列统一收敛为 `Integer`（`0`/`1`）、修复驼峰别名与三参 `CONCAT`、净切 `SOLID_DB_URL` 并建立 H2 双模 + 真实 PG 三层验证矩阵 | `system`、`bootstrap`、`cloud-system`、`scripts` | [查看](./0009-multi-database-and-flyway-vendor-architecture.md) |
 | **0010** | **文件中心（`ext-file`）不可变附件台账、原始流分片代理与四步 Fail-Closed 安全闸决策** | 🟢 Accepted | 确立 `ext_file` 不可变台账（禁 `sha256` 秒传与在线切 `PRIVATE↔PUBLIC`）、内核头像守卫硬解耦、公开直链降级、`SERVER_PROXY` 有界流分片代理（守住全局 `5MB` Multipart）、`B40` 预签名端点保留、Redis Lua Fail-Closed 会话及 `confirm` `listParts` + `8KB` 魔数安全闸 | `ext-file`、`system`、`bootstrap`、`cloud-system`、`cloud-gateway` | [查看](./0010-ext-file-immutable-ledger-and-upload-guard.md) |
 | **0011** | **通知公告中心（`ext-notice`）混合零扇出回执、双视角隔离与 SSE 收口决策** | 🟢 Accepted | 确立正交体裁与不可逆撤回终态、全员零扇出与惰性幂等回执（隐藏不伪造已读）、跨库零方言批写、`AdminProfileDTO.createTime` + `RemoteRecipientService` 权限解耦、及 `B36`/`B41`（`#1202` 闭环）SSE 鉴权拦截与前端单例防断连策略 | `ext-notice`、`system-api`、`system`、`bootstrap`、`cloud-system`、`cloud-gateway` | [查看](./0011-ext-notice-hybrid-receipt-and-sse-isolation.md) |
+| **0012** | **开发期接口文档开关（`ext-openapi`）同源内嵌方案 B1、零网关聚合与生产三重熔断决策** | 🟢 Accepted | 确立三壳共享装配、前置 `ExtOpenApiEnvironmentPostProcessor` 单开关联动与 `prod` Fail-Fast 阻断、零网关聚合 + `dev` 静态白名单、Nginx 零代理 + Vite 代理围栏、非空分组及 `contentWindow.fetch` 动态跟态退让 | `ext-openapi`、`bootstrap`、`cloud-auth`、`cloud-system`、`cloud-gateway` | [查看](./0012-ext-openapi-b1-embed-and-prod-circuit-breaker.md) |
 
 ---
 

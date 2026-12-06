@@ -70,3 +70,8 @@ ateng:
       session-handle-secret: ateng-solid-test-session-handle-secret-key
     init:
       super-admin-password: Ateng@Test2026
+    ext:
+      # === EXT:OPENAPI_CFG:START ===
+      openapi:
+        enabled: false
+      # === EXT:OPENAPI_CFG:END ===
