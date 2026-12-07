@@ -11,7 +11,9 @@
     </parent>
 
     <artifactId>ateng-solid-ext-notice</artifactId>
-    <name>ateng-solid-ext-notice</name>
+    <packaging>jar</packaging>
+
+    <name>${project.groupId}:${project.artifactId}</name>
     <description>ateng-solid 可插拔通知公告与站内信核心扩展模块（#145）</description>
 
     <dependencies>
