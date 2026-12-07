@@ -145,6 +145,7 @@ ateng:
    - 比对成功在 Lua 内立即执行 `DEL` 并返回 `CONSUMED`（并发重放必被后续拦截为 `MISSING`）；
    - 错误则原子执行 `HINCRBY remainingAttempts -1`，若归零则写入 `HSET frozen "1"` 并返回 `FROZEN`。
 3. **边界与防御**：
+   - **延迟探测防误降级**：`ExtAuthOtpAutoConfiguration#otpCodeStore` 在 `@Bean` 实例化阶段通过 `BeanFactory.getBeanProvider(...)` 延迟获取 `StringRedisTemplate`（不使用类级别 `@ConditionalOnBean`，规避主启动类 `@ComponentScan` 提前解析条件导致误降级 `InMemoryOtpCodeStore`），并在启动日志输出 `INFO`（已激活分布式 Redis Lua 存储）或 `WARN`（降级单机内存存储）；
    - **Redis 异常严格 Fail-Closed**：启用 `RedisOtpCodeStore` 时任何 `DataAccessException` 或空脚本响应均抛出 `112009 OTP_STORE_UNAVAILABLE`，严禁回落内存；
    - **重发覆写复位**：冷却期过后再次发码会 `DEL + HSET` 覆盖旧码、重置 `remainingAttempts` 与 `frozen="0"`；
    - **局部回滚保配额**：`rollbackIssuedCode` 仅当现有码值等于本次写入值时删除 `code` 与 `cooldown` 键，绝不退还已消耗的小时/天配额。
@@ -284,7 +285,7 @@ ateng:
    - `EmailOtpChannelSender` 使用 `ObjectProvider<MailTemplate>` 同步调用 `sendHtml(...)`（禁止 `*AfterCommit`），静态 HTML 模板仅允许拼入经过 `HtmlUtils.htmlEscape(brandName)` 转义的品牌名、数字验证码及有效分钟数。
 3. **生产 6 项启动期阻断边界（`ExtAuthOtpProdFailFastGuard`）**：
    - 当激活 `prod`、`production`、`prod-*` 或 `prod_*` 且 `enabled=true` 时，任一不合规即刻抛 `IllegalStateException` 中止启动：
-     1. 缺失 `StringRedisTemplate`（严防单机内存孤岛）；
+     1. 缺失 `StringRedisTemplate` 或实际装配的 `OtpCodeStore` Bean 为单机内存降级实现 `InMemoryOtpCodeStore`（严防单机内存孤岛）；
      2. `sms.enabled=true` 且缺失 `SmsTemplate` Bean；
      3. `sms.enabled=true` 且生效渠道（优先 `sms.channel`，否则回落 `SmsProperties.defaultChannel`）为空或等于 `"mock"`；
      4. `sms.enabled=true` 且开启短信测试沙箱 `ateng.boot.sms.sandbox.enabled=true` 或 `sms.template-id` 为空；

@@ -1,6 +1,6 @@
 # ateng-solid-server
 
-> `ateng-solid` 全端框架的后端核心服务（Java 虚拟线程 + Spring Boot + `ateng-boot` + `ateng-cloud`），采用“5 模块共享业务与安全核 + Wave 1 可插拔扩展（`ext-file` / `ext-notice` / `ext-openapi` / `ext-auth-otp`） + `ateng-solid-bootstrap` 单体壳 + `ateng-solid-cloud/*` 微服务三壳同源共存”双装配架构（共 13 个源码模块 / 15 个 Reactor 单元），对外以对称前缀 `/admin/**` 提供强类型契约。
+> `ateng-solid` 全端框架的后端核心服务（Java 虚拟线程 + Spring Boot + `ateng-boot` + `ateng-cloud`），采用“5 模块共享业务与安全核 + Wave 1–2 可插拔扩展（`ext-file` / `ext-notice` / `ext-openapi` / `ext-auth-otp`） + `ateng-solid-bootstrap` 单体壳 + `ateng-solid-cloud/*` 微服务三壳同源共存”双装配架构（共 13 个源码模块 / 15 个 Reactor 单元），对外以对称前缀 `/admin/**` 提供强类型契约。
 
 ## AI 编程助手必读约定 (Instructions for AI Agents)
 
@@ -46,7 +46,7 @@
 - [ateng-solid-ext-openapi 文档](./ateng-solid-ext-openapi/README.md) | [词汇表](./ateng-solid-ext-openapi/CONTEXT.md): Wave 1 开发期接口文档开关扩展（零库零表、单开关收敛、`prod` 三重物理熔断、非空三分组、单体 B1 同源内嵌与 Cloud 直连零网关聚合）
 - [ateng-solid-ext-auth-otp 文档](./ateng-solid-ext-auth-otp/README.md) | [词汇表](./ateng-solid-ext-auth-otp/CONTEXT.md): Wave 2 双通道验证码登录扩展（零库零表、三维存储 + Redis Lua Fail-Closed、`112xxx` 冷却透传、`prod` 6 项熔断、单体与 `cloud-auth` 装配）
 - [ateng-solid-cloud 文档](./ateng-solid-cloud/README.md) | [词汇表](./ateng-solid-cloud/CONTEXT.md): 微服务三壳聚合入口、本地共享模板与 Nacos 配置集模板（[routes](./deploy/nacos/gateway-routes.json) · [common](./deploy/nacos/ateng-solid-common.yaml) · [gateway](./deploy/nacos/ateng-solid-cloud-gateway.yaml) · [auth](./deploy/nacos/ateng-solid-cloud-auth.yaml) · [system](./deploy/nacos/ateng-solid-cloud-system.yaml)）
-  - [ateng-solid-cloud-gateway 文档](./ateng-solid-cloud/ateng-solid-cloud-gateway/README.md): WebFlux 边缘零信任网关（静态/动态路由、`ext-file` 与 `ext-notice` SSE 独立路由、`SA-SAME-TOKEN`、`C9`/`C10`/`C12`/`B28`、CORS 收口）
-  - [ateng-solid-cloud-auth 文档](./ateng-solid-cloud/ateng-solid-cloud-auth/README.md): 无库认证中心壳（`ReferenceBean` 远程引用、零 MQ 异步审计桥、`B27`/`B25` 收敛）
+  - [ateng-solid-cloud-gateway 文档](./ateng-solid-cloud/ateng-solid-cloud-gateway/README.md): WebFlux 边缘零信任网关（静态/动态路由、`ext-file` / `ext-notice` SSE / `ext-auth-otp` `/send` 精确白名单独立路由、`SA-SAME-TOKEN`、`C9`/`C10`/`C12`/`B28`、CORS 收口）
+  - [ateng-solid-cloud-auth 文档](./ateng-solid-cloud/ateng-solid-cloud-auth/README.md): 无库认证中心壳（`ReferenceBean` 远程引用、`ext-auth-otp` 扩展描述符与授权处理器托管、零 MQ 异步审计桥、`B27`/`B25` 收敛）
   - [ateng-solid-cloud-system 文档](./ateng-solid-cloud/ateng-solid-cloud-system/README.md): 系统数据壳（6 个 `@DubboService` `DubboFacade`、Triple 多协议注册隔离、Flyway `{system,ext_file,ext_notice}` 与 S3/`local` 存储）
 - [容器构建与编排](./deploy/docker/Dockerfile) | [单体 Compose](./deploy/compose/compose.yaml) | [Cloud Compose](./deploy/compose/compose.cloud.yaml) | [环境模板](./deploy/compose/.env.example): 单应用容器交付与 GHCR/ACR 双仓镜像发版入口

@@ -20,20 +20,19 @@ import io.github.atengk.solid.ext.auth.otp.store.OtpCodeStore;
 import io.github.atengk.solid.ext.auth.otp.store.RedisOtpCodeStore;
 import io.github.atengk.solid.system.api.service.RemotePermissionService;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.AnyNestedCondition;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
+import org.springframework.util.ClassUtils;
 
 import java.time.Clock;
 import java.util.Map;
@@ -49,6 +48,7 @@ import java.util.Map;
  * @author Ateng
  * @since 2026-12-07
  */
+@Slf4j
 @AutoConfiguration(afterName = {
         "org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration",
         "io.github.atengk.boot.sms.config.AtengSmsAutoConfiguration",
@@ -56,17 +56,16 @@ import java.util.Map;
 })
 @EnableConfigurationProperties(SolidExtAuthOtpProperties.class)
 @ConditionalOnProperty(prefix = "ateng.solid.ext.auth-otp", name = "enabled", havingValue = "true")
-@Import({
-        ExtAuthOtpAutoConfiguration.RedisOtpStoreConfiguration.class,
-        ExtAuthOtpAutoConfiguration.InMemoryOtpStoreConfiguration.class,
-        ExtAuthOtpController.class
-})
+@Import(ExtAuthOtpController.class)
 public class ExtAuthOtpAutoConfiguration {
 
     /**
      * 扩展唯一标识
      */
     public static final String EXTENSION_ID = "auth-otp";
+
+    private static final String STRING_REDIS_TEMPLATE_CLASS =
+            "org.springframework.data.redis.core.StringRedisTemplate";
 
     /**
      * 注册登录前扩展描述符：仅当 {@code sms.enabled=true} 或 {@code email.enabled=true} 时暴露极简只读元数据。
@@ -262,34 +261,37 @@ public class ExtAuthOtpAutoConfiguration {
     }
 
     /**
-     * Redis 分布式验证码存储装配子配置（类路径与容器中均存在 {@code StringRedisTemplate} 时优先激活）。
+     * 注册三维一次性验证码存储（在 Bean 实例化阶段延迟探测 {@code StringRedisTemplate}，
+     * 避免主启动类 {@code @ComponentScan} 提前解析 {@code @ConditionalOnBean} 导致误降级内存存储）。
+     *
+     * @param beanFactory   容器 Bean 工厂
+     * @param clockProvider 时钟提供器
+     * @return 分布式 Redis Lua 存储或非生产单机有界内存降级存储
      */
-    @Configuration(proxyBeanMethods = false)
-    @ConditionalOnProperty(prefix = "ateng.solid.ext.auth-otp", name = "enabled", havingValue = "true")
-    @ConditionalOnClass(name = "org.springframework.data.redis.core.StringRedisTemplate")
-    @ConditionalOnBean(type = "org.springframework.data.redis.core.StringRedisTemplate")
-    static class RedisOtpStoreConfiguration {
-
-        @Bean
-        @ConditionalOnMissingBean(OtpCodeStore.class)
-        public OtpCodeStore redisOtpCodeStore(
-                org.springframework.data.redis.core.StringRedisTemplate stringRedisTemplate
-        ) {
-            return new RedisOtpCodeStore(stringRedisTemplate);
+    @Bean
+    @ConditionalOnMissingBean(OtpCodeStore.class)
+    public OtpCodeStore otpCodeStore(
+            ListableBeanFactory beanFactory,
+            ObjectProvider<Clock> clockProvider
+    ) {
+        if (ClassUtils.isPresent(STRING_REDIS_TEMPLATE_CLASS, ExtAuthOtpAutoConfiguration.class.getClassLoader())) {
+            OtpCodeStore redisStore = RedisOtpStoreFactory.createIfAvailable(beanFactory);
+            if (redisStore != null) {
+                log.info("ext-auth-otp 检测到 StringRedisTemplate，已激活分布式 Redis Lua 验证码存储 (RedisOtpCodeStore)");
+                return redisStore;
+            }
         }
+        log.warn("ext-auth-otp 未检测到 StringRedisTemplate，已降级为单机有界内存存储 (InMemoryOtpCodeStore)");
+        return new InMemoryOtpCodeStore(clockProvider.getIfAvailable(Clock::systemUTC));
     }
 
-    /**
-     * 无 Redis 场景下的单机有界内存降级存储子配置。
-     */
-    @Configuration(proxyBeanMethods = false)
-    @ConditionalOnProperty(prefix = "ateng.solid.ext.auth-otp", name = "enabled", havingValue = "true")
-    static class InMemoryOtpStoreConfiguration {
+    private static final class RedisOtpStoreFactory {
 
-        @Bean
-        @ConditionalOnMissingBean(OtpCodeStore.class)
-        public OtpCodeStore inMemoryOtpCodeStore(ObjectProvider<Clock> clockProvider) {
-            return new InMemoryOtpCodeStore(clockProvider.getIfAvailable(Clock::systemUTC));
+        private static OtpCodeStore createIfAvailable(ListableBeanFactory beanFactory) {
+            org.springframework.data.redis.core.StringRedisTemplate template =
+                    beanFactory.getBeanProvider(org.springframework.data.redis.core.StringRedisTemplate.class)
+                            .getIfAvailable();
+            return template != null ? new RedisOtpCodeStore(template) : null;
         }
     }
 

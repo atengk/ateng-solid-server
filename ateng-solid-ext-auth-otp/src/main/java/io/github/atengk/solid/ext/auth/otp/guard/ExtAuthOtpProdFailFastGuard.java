@@ -4,6 +4,8 @@ import io.github.atengk.boot.mail.template.MailTemplate;
 import io.github.atengk.boot.sms.properties.SmsProperties;
 import io.github.atengk.boot.sms.template.SmsTemplate;
 import io.github.atengk.solid.ext.auth.otp.properties.SolidExtAuthOtpProperties;
+import io.github.atengk.solid.ext.auth.otp.store.InMemoryOtpCodeStore;
+import io.github.atengk.solid.ext.auth.otp.store.OtpCodeStore;
 import io.github.atengk.solid.ext.auth.otp.support.ProdProfileSupport;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.BeanFactoryUtils;
@@ -52,6 +54,12 @@ public class ExtAuthOtpProdFailFastGuard implements SmartInitializingSingleton {
         if (!hasStringRedisTemplateBean()) {
             throw new IllegalStateException(
                     "生产环境启用 ext-auth-otp 时必须装配 StringRedisTemplate，严禁降级为单机内存存储"
+            );
+        }
+        OtpCodeStore activeStore = beanFactory.getBeanProvider(OtpCodeStore.class).getIfAvailable();
+        if (activeStore instanceof InMemoryOtpCodeStore) {
+            throw new IllegalStateException(
+                    "生产环境启用 ext-auth-otp 时严禁装配单机内存存储 InMemoryOtpCodeStore，请检查 RedisOtpCodeStore 自动装配顺序"
             );
         }
 

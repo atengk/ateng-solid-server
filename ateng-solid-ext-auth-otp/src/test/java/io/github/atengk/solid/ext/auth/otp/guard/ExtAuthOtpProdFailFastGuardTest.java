@@ -4,6 +4,8 @@ import io.github.atengk.boot.mail.template.MailTemplate;
 import io.github.atengk.boot.sms.properties.SmsProperties;
 import io.github.atengk.boot.sms.template.SmsTemplate;
 import io.github.atengk.solid.ext.auth.otp.properties.SolidExtAuthOtpProperties;
+import io.github.atengk.solid.ext.auth.otp.store.InMemoryOtpCodeStore;
+import io.github.atengk.solid.ext.auth.otp.store.OtpCodeStore;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -108,6 +110,19 @@ class ExtAuthOtpProdFailFastGuardTest {
         assertThatThrownBy(() -> createGuard(p6, prodEnv, true, true, validSmsProps, false).validate())
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("MailTemplate");
+
+        // 7. 即使存在 StringRedisTemplate，若实际装配了 InMemoryOtpCodeStore 也必须阻断启动
+        assertThatThrownBy(() -> createGuard(
+                fullProdCompliantProps(),
+                prodEnv,
+                true,
+                true,
+                validSmsProps,
+                true,
+                new InMemoryOtpCodeStore()
+        ).validate())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("InMemoryOtpCodeStore");
     }
 
     private static SolidExtAuthOtpProperties fullProdCompliantProps() {
@@ -121,7 +136,6 @@ class ExtAuthOtpProdFailFastGuardTest {
         return props;
     }
 
-    @SuppressWarnings("unchecked")
     private static ExtAuthOtpProdFailFastGuard createGuard(
             SolidExtAuthOtpProperties otpProps,
             MockEnvironment env,
@@ -130,9 +144,25 @@ class ExtAuthOtpProdFailFastGuardTest {
             SmsProperties smsProperties,
             boolean withMailTemplate
     ) {
+        return createGuard(otpProps, env, withRedis, withSmsTemplate, smsProperties, withMailTemplate, null);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static ExtAuthOtpProdFailFastGuard createGuard(
+            SolidExtAuthOtpProperties otpProps,
+            MockEnvironment env,
+            boolean withRedis,
+            boolean withSmsTemplate,
+            SmsProperties smsProperties,
+            boolean withMailTemplate,
+            OtpCodeStore otpCodeStore
+    ) {
         DefaultListableBeanFactory beanFactory = new DefaultListableBeanFactory();
         if (withRedis) {
             beanFactory.registerSingleton("stringRedisTemplate", mock(StringRedisTemplate.class));
+        }
+        if (otpCodeStore != null) {
+            beanFactory.registerSingleton("otpCodeStore", otpCodeStore);
         }
         ObjectProvider<SmsTemplate> smsTemplateProvider = mock(ObjectProvider.class);
         if (withSmsTemplate) {
