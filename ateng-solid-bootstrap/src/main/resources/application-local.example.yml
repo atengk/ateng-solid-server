@@ -86,6 +86,24 @@ ateng:
       heartbeat:
         interval: 25s
     # === EXT:NOTICE_CFG:END ===
+    # === EXT:AUTH_OTP_CFG:START ===
+    sms:
+      # 默认非侵入关闭，防止引入 ext-auth-otp 后默认激活 Mock 短信；启用短信登录或独立用短信时改为 true
+      enabled: ${SOLID_SMS_ENABLED:false}
+      default-channel: ${SOLID_SMS_DEFAULT_CHANNEL:}
+      # channels:
+      #   aliyun:
+      #     provider: aliyun
+      #     access-key-id: ${SOLID_SMS_ACCESS_KEY_ID:YOUR_SMS_ACCESS_KEY_ID}
+      #     access-key-secret: ${SOLID_SMS_ACCESS_KEY_SECRET:YOUR_SMS_ACCESS_KEY_SECRET}
+      #     sign-name: ${SOLID_SMS_SIGN_NAME:YOUR_SMS_SIGN_NAME}
+    mail:
+      # 开启邮箱验证码前请配置发信账户或本地受控邮件配置
+      # host: ${SOLID_MAIL_HOST:smtp.example.com}
+      # port: ${SOLID_MAIL_PORT:465}
+      # username: ${SOLID_MAIL_USERNAME:user@example.com}
+      # password: ${SOLID_MAIL_PASSWORD:YOUR_MAIL_PASSWORD}
+    # === EXT:AUTH_OTP_CFG:END ===
 
   solid:
     tenant:
@@ -147,11 +165,58 @@ ateng:
         inbox-recent-limit: 8
         batch-delete-max-size: 50
       # === EXT:NOTICE_CFG:END ===
+    # === EXT:AUTH_OTP_CFG:START ===
+    sms:
+      # 默认非侵入关闭，防止引入 ext-auth-otp 后默认激活 Mock 短信；启用短信登录或独立用短信时改为 true
+      enabled: ${SOLID_SMS_ENABLED:false}
+      default-channel: ${SOLID_SMS_DEFAULT_CHANNEL:}
+      # channels:
+      #   aliyun:
+      #     provider: aliyun
+      #     access-key-id: ${SOLID_SMS_ACCESS_KEY_ID:YOUR_SMS_ACCESS_KEY_ID}
+      #     access-key-secret: ${SOLID_SMS_ACCESS_KEY_SECRET:YOUR_SMS_ACCESS_KEY_SECRET}
+      #     sign-name: ${SOLID_SMS_SIGN_NAME:YOUR_SMS_SIGN_NAME}
+    mail:
+      # 开启邮箱验证码前请配置发信账户或本地受控邮件配置
+      # host: ${SOLID_MAIL_HOST:smtp.example.com}
+      # port: ${SOLID_MAIL_PORT:465}
+      # username: ${SOLID_MAIL_USERNAME:user@example.com}
+      # password: ${SOLID_MAIL_PASSWORD:YOUR_MAIL_PASSWORD}
+    # === EXT:AUTH_OTP_CFG:END ===
       # === EXT:OPENAPI_CFG:START ===
       openapi:
         # 开发期接口文档扩展总开关（默认关闭；dev 配置默认放开，按需调整或注入 SOLID_EXT_OPENAPI_ENABLED）
         enabled: ${SOLID_EXT_OPENAPI_ENABLED:false}
       # === EXT:OPENAPI_CFG:END ===
+      # === EXT:AUTH_OTP_CFG:START ===
+      auth-otp:
+        # 双通道验证码登录扩展总开关（默认关闭；本地启用设为 true 或注入 SOLID_EXT_AUTH_OTP_ENABLED=true）
+        enabled: ${SOLID_EXT_AUTH_OTP_ENABLED:false}
+        code-length: 6
+        expire-seconds: 300
+        resend-cooldown-seconds: 60
+        max-verify-attempts: 5
+        hide-account-not-found: true
+        in-memory-max-entries: 10000
+        rate-limit:
+          target-per-hour: 5
+          target-per-day: 10
+          ip-per-hour: 30
+          ip-per-day: 100
+        sms:
+          enabled: ${SOLID_EXT_AUTH_OTP_SMS_ENABLED:false}
+          channel: ${SOLID_EXT_AUTH_OTP_SMS_CHANNEL:}
+          template-id: ${SOLID_EXT_AUTH_OTP_SMS_TEMPLATE_ID:}
+          code-param-name: code
+          expire-minutes-param-name: ""
+        email:
+          enabled: ${SOLID_EXT_AUTH_OTP_EMAIL_ENABLED:false}
+          account: ${SOLID_EXT_AUTH_OTP_EMAIL_ACCOUNT:}
+          subject: 登录验证码
+          brand-name: Ateng Solid
+          # 非生产无可用 SMTP 时可临时置为 true 走脱敏日志输出（prod 环境开启将直接阻断启动）
+          dev-log-only: false
+      # === EXT:AUTH_OTP_CFG:END ===
     auth:
       # 是否开启登录图形验证码（本地调试可设为 false 免输验证码）
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}

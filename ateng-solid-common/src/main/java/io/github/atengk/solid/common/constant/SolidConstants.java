@@ -97,6 +97,16 @@ public final class SolidConstants {
     public static final String TENANT_UNAVAILABLE_MSG = "所属租户不存在、已停用或已过期，请联系平台管理员";
 
     /**
+     * 用户账号已被停用的跨壳共享业务错误码（对齐 {@code AuthResultCode.ACCOUNT_DISABLED}）
+     */
+    public static final int ACCOUNT_DISABLED_CODE = 101003;
+
+    /**
+     * 用户账号已被停用的默认错误提示文案
+     */
+    public static final String ACCOUNT_DISABLED_MSG = "账号已被停用，请联系管理员处理";
+
+    /**
      * 连续登录失败触发防爆破临时锁定的跨壳共享业务错误码（对齐 {@code AuthResultCode.LOGIN_LOCKED}）
      */
     public static final int LOGIN_LOCKED_CODE = 101004;

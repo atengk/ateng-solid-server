@@ -28,7 +28,7 @@ public enum AuthResultCode implements IResultCode {
     /**
      * 用户账号已被停用
      */
-    ACCOUNT_DISABLED(101003, "账号已被停用，请联系管理员处理"),
+    ACCOUNT_DISABLED(SolidConstants.ACCOUNT_DISABLED_CODE, SolidConstants.ACCOUNT_DISABLED_MSG),
 
     /**
      * 连续登录失败达到阈值触发防爆破临时锁定
