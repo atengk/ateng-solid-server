@@ -338,10 +338,6 @@ ateng:
         inbox-recent-limit: 8
         batch-delete-max-size: 50
       # === EXT:NOTICE_CFG:END ===
-    # === EXT:AUTH_OTP_CFG:START ===
-    sms:
-      enabled: ${SOLID_SMS_ENABLED:false}
-    # === EXT:AUTH_OTP_CFG:END ===
       # === EXT:OPENAPI_CFG:START ===
       openapi:
         enabled: ${SOLID_EXT_OPENAPI_ENABLED:false}

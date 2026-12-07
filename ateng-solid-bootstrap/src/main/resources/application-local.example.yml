@@ -165,24 +165,6 @@ ateng:
         inbox-recent-limit: 8
         batch-delete-max-size: 50
       # === EXT:NOTICE_CFG:END ===
-    # === EXT:AUTH_OTP_CFG:START ===
-    sms:
-      # 默认非侵入关闭，防止引入 ext-auth-otp 后默认激活 Mock 短信；启用短信登录或独立用短信时改为 true
-      enabled: ${SOLID_SMS_ENABLED:false}
-      default-channel: ${SOLID_SMS_DEFAULT_CHANNEL:}
-      # channels:
-      #   aliyun:
-      #     provider: aliyun
-      #     access-key-id: ${SOLID_SMS_ACCESS_KEY_ID:YOUR_SMS_ACCESS_KEY_ID}
-      #     access-key-secret: ${SOLID_SMS_ACCESS_KEY_SECRET:YOUR_SMS_ACCESS_KEY_SECRET}
-      #     sign-name: ${SOLID_SMS_SIGN_NAME:YOUR_SMS_SIGN_NAME}
-    mail:
-      # 开启邮箱验证码前请配置发信账户或本地受控邮件配置
-      # host: ${SOLID_MAIL_HOST:smtp.example.com}
-      # port: ${SOLID_MAIL_PORT:465}
-      # username: ${SOLID_MAIL_USERNAME:user@example.com}
-      # password: ${SOLID_MAIL_PASSWORD:YOUR_MAIL_PASSWORD}
-    # === EXT:AUTH_OTP_CFG:END ===
       # === EXT:OPENAPI_CFG:START ===
       openapi:
         # 开发期接口文档扩展总开关（默认关闭；dev 配置默认放开，按需调整或注入 SOLID_EXT_OPENAPI_ENABLED）

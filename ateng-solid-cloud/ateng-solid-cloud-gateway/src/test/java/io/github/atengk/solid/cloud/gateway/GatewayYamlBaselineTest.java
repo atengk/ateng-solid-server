@@ -71,15 +71,19 @@ class GatewayYamlBaselineTest {
                 .isEqualTo("${SOLID_GATEWAY_TRUSTED_PROXY_COUNT:1}");
         assertThat(base.getProperty("ateng.cloud.gateway.security.default-login-type")).isEqualTo("admin");
         assertThat(base.getProperty("ateng.cloud.gateway.security.login-type-mappings.admin[0]")).isEqualTo("/admin/**");
-        assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[0]"))
-                .isEqualTo("/admin/auth/login-config");
-        assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[1]")).isEqualTo("/admin/auth/captcha");
-        assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[2]")).isEqualTo("/admin/auth/login");
-        assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[3]"))
-                .isEqualTo("/storage/local/download");
-        assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[4]"))
-                .isEqualTo("/admin/ext/auth-otp/send");
-        assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[5]")).isNull();
+        List<String> expectedExcludePaths = List.of(
+                "/admin/auth/login-config",
+                "/admin/auth/captcha",
+                "/admin/auth/login",
+                "/storage/local/download",
+                "/admin/ext/auth-otp/send"
+        );
+        for (int i = 0; i < expectedExcludePaths.size(); i++) {
+            assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[" + i + "]"))
+                    .isEqualTo(expectedExcludePaths.get(i));
+        }
+        assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[" + expectedExcludePaths.size() + "]"))
+                .isNull();
         assertThat(base.getProperty("ateng.cloud.gateway.security.same-token-enabled")).isEqualTo(true);
         assertThat(base.getProperty("ateng.cloud.gateway.security.sa-token-redis-dao-enabled")).isEqualTo(true);
 
