@@ -135,6 +135,11 @@ ateng:
           - email
           - adminPassword
           - configValue
+          - extras
+          - code
+          - otpCode
+          - ticket
+          - socialBindTicket
       security-headers:
         enabled: true
         content-type-options: true

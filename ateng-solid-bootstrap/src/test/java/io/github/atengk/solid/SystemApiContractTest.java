@@ -78,6 +78,8 @@ class SystemApiContractTest {
     void shouldLockRemoteServiceInterfaceSignaturesAndForbidWrapperTypes() throws NoSuchMethodException {
         assertThat(declaredMethodNames(RemoteUserService.class)).containsExactlyInAnyOrder(
                 "getAuthUserByUsername",
+                "getAuthUserByPhone",
+                "getAuthUserByEmail",
                 "getAuthUserById",
                 "getAdminProfile",
                 "getPersonalProfile",

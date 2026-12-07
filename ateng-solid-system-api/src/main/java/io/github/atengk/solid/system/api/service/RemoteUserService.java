@@ -28,6 +28,24 @@ public interface RemoteUserService {
     AdminAuthUserDTO getAuthUserByUsername(Long tenantId, String username);
 
     /**
+     * 在指定租户下按手机号（确定性密文精确等值检索）查询用于认证的用户信息。
+     *
+     * @param tenantId 显式定界的租户主键，不可为 {@code null}
+     * @param phone    原始手机号码（空白返回 {@code null}）
+     * @return 用户认证信息；未匹配时返回 {@code null}
+     */
+    AdminAuthUserDTO getAuthUserByPhone(Long tenantId, String phone);
+
+    /**
+     * 在指定租户下按电子邮箱（小写归一化后确定性密文精确等值检索）查询用于认证的用户信息。
+     *
+     * @param tenantId 显式定界的租户主键，不可为 {@code null}
+     * @param email    原始电子邮箱（空白返回 {@code null}）
+     * @return 用户认证信息；未匹配时返回 {@code null}
+     */
+    AdminAuthUserDTO getAuthUserByEmail(Long tenantId, String email);
+
+    /**
      * 在指定租户下按用户主键查询用于改密核对的认证用户信息。
      *
      * @param tenantId 显式定界的租户主键，不可为 {@code null}

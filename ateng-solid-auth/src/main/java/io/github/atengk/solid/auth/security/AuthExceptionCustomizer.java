@@ -4,6 +4,7 @@ import io.github.atengk.boot.core.model.Result;
 import io.github.atengk.boot.web.handler.GlobalExceptionCustomizer;
 import io.github.atengk.solid.auth.result.AuthResultCode;
 import io.github.atengk.solid.auth.vo.LoginLockDetailVO;
+import io.github.atengk.solid.common.spi.auth.LoginLockedException;
 import org.springframework.stereotype.Component;
 
 /**

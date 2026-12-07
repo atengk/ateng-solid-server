@@ -48,8 +48,8 @@ import static org.mockito.Mockito.when;
 class RemoteDubboFacadesUnitTest {
 
     @Test
-    @DisplayName("RemoteUserDubboFacade 应当标注 @DubboService 并 1:1 透传全部 8 个方法")
-    void shouldDelegateAll8MethodsOnRemoteUserDubboFacade() {
+    @DisplayName("RemoteUserDubboFacade 应当标注 @DubboService 并 1:1 透传全部 10 个方法")
+    void shouldDelegateAll10MethodsOnRemoteUserDubboFacade() {
         assertThat(RemoteUserDubboFacade.class.isAnnotationPresent(DubboService.class)).isTrue();
         RemoteUserService delegate = mock(RemoteUserService.class);
         RemoteUserDubboFacade facade = new RemoteUserDubboFacade(delegate);
@@ -58,6 +58,14 @@ class RemoteDubboFacadesUnitTest {
         when(delegate.getAuthUserByUsername(0L, "superadmin")).thenReturn(authUser);
         assertThat(facade.getAuthUserByUsername(0L, "superadmin")).isSameAs(authUser);
         verify(delegate).getAuthUserByUsername(0L, "superadmin");
+
+        when(delegate.getAuthUserByPhone(0L, "13800138000")).thenReturn(authUser);
+        assertThat(facade.getAuthUserByPhone(0L, "13800138000")).isSameAs(authUser);
+        verify(delegate).getAuthUserByPhone(0L, "13800138000");
+
+        when(delegate.getAuthUserByEmail(0L, "admin@example.com")).thenReturn(authUser);
+        assertThat(facade.getAuthUserByEmail(0L, "admin@example.com")).isSameAs(authUser);
+        verify(delegate).getAuthUserByEmail(0L, "admin@example.com");
 
         when(delegate.getAuthUserById(0L, 1L)).thenReturn(authUser);
         assertThat(facade.getAuthUserById(0L, 1L)).isSameAs(authUser);

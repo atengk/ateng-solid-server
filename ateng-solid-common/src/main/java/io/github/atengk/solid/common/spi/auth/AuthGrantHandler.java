@@ -33,4 +33,25 @@ public interface AuthGrantHandler {
      * @return 认证通过的主体身份信息
      */
     AuthenticatedPrincipal authenticate(AuthGrantCommand command);
+
+    /**
+     * 解析登录失败审计日志展示的脱敏主体账号标识（默认回退 {@link AuthGrantCommand#getUsername()}）。
+     * 无用户名授权模式（如验证码、社交登录）应覆盖返回带通道前缀的脱敏标识，避免审计记录出现空串或隐私明文。
+     *
+     * @param command 本次认证输入指令
+     * @return 用于登录失败审计日志记录的安全展示账号
+     */
+    default String resolveAuditUsername(AuthGrantCommand command) {
+        return command != null && command.getUsername() != null ? command.getUsername().trim() : "";
+    }
+
+    /**
+     * 解析登录成功审计日志写入的描述消息（默认 {@code "登录成功"}）。
+     * 扩展授权策略可返回渠道专属文案（如 {@code "短信验证码登录成功"}）以便审计检索区分。
+     *
+     * @return 非空登录成功审计描述文案
+     */
+    default String resolveLoginSuccessMessage() {
+        return "登录成功";
+    }
 }

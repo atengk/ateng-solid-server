@@ -2,6 +2,7 @@ package io.github.atengk.solid.auth.service;
 
 import cn.dev33.satoken.stp.StpLogic;
 import cn.dev33.satoken.stp.parameter.SaLoginParameter;
+import io.github.atengk.boot.core.code.CommonResultCode;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.satoken.model.LoginUser;
 import io.github.atengk.boot.satoken.util.LoginHelper;
@@ -18,21 +19,26 @@ import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.result.CommonBizResultCode;
 import io.github.atengk.solid.common.spi.auth.AuthGrantCommand;
 import io.github.atengk.solid.common.spi.auth.AuthGrantHandler;
+import io.github.atengk.solid.common.spi.auth.AuthPostAuthenticateHook;
 import io.github.atengk.solid.common.spi.auth.AuthenticatedPrincipal;
 import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
 import io.github.atengk.solid.system.api.dto.RouteMenuDTO;
 import io.github.atengk.solid.system.api.service.RemotePermissionService;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.annotation.AnnotationAwareOrderComparator;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * 管理端认证服务：协调验证码前置下发、{@link AuthGrantHandler} 授权路由、{@code satoken-admin} 令牌签发注销及身份路由查询。
@@ -43,8 +49,13 @@ import java.util.Map;
 @Service
 public class AuthService {
 
+    private static final int MAX_EXTRAS_SIZE = 16;
+    private static final int MAX_EXTRAS_KEY_LENGTH = 64;
+    private static final int MAX_EXTRAS_VALUE_LENGTH = 512;
+
     private final Map<GrantRouteKey, AuthGrantHandler> grantHandlerMap;
     private final List<String> adminGrantTypes;
+    private final List<AuthPostAuthenticateHook> postAuthenticateHooks;
     private final SolidAuthProperties authProperties;
     private final ObjectProvider<CaptchaTemplate> captchaTemplateProvider;
     private final RemoteUserService remoteUserService;
@@ -54,7 +65,47 @@ public class AuthService {
     private final ExtensionCapabilityService extensionCapabilityService;
 
     /**
-     * 构造认证服务并建立不可变授权策略路由表。
+     * Spring 装配构造器：通过 {@link ObjectProvider} 安全收集 0..N 个认证后置钩子。
+     *
+     * @param grantHandlers               容器中全部授权策略处理器
+     * @param authProperties              管理端认证配置属性
+     * @param captchaTemplateProvider     图形验证码模板提供者
+     * @param remoteUserService           远程用户服务契约
+     * @param remotePermissionService     远程权限与路由契约
+     * @param tenantResolutionSupport     认证域租户解析协作者
+     * @param authAuditSupport            登录审计发布协作者
+     * @param extensionCapabilityService  扩展能力探测与裁决协作者
+     * @param postAuthenticateHooksProvider 认证后置钩子提供者
+     */
+    @Autowired
+    public AuthService(
+            List<AuthGrantHandler> grantHandlers,
+            SolidAuthProperties authProperties,
+            ObjectProvider<CaptchaTemplate> captchaTemplateProvider,
+            RemoteUserService remoteUserService,
+            RemotePermissionService remotePermissionService,
+            TenantResolutionSupport tenantResolutionSupport,
+            AuthAuditSupport authAuditSupport,
+            ExtensionCapabilityService extensionCapabilityService,
+            ObjectProvider<AuthPostAuthenticateHook> postAuthenticateHooksProvider
+    ) {
+        this(
+                grantHandlers,
+                authProperties,
+                captchaTemplateProvider,
+                remoteUserService,
+                remotePermissionService,
+                tenantResolutionSupport,
+                authAuditSupport,
+                extensionCapabilityService,
+                postAuthenticateHooksProvider != null
+                        ? postAuthenticateHooksProvider.stream().toList()
+                        : Collections.emptyList()
+        );
+    }
+
+    /**
+     * 构造认证服务并建立不可变授权策略路由表与按 {@code Ordered} 排好序的后置钩子列表。
      *
      * @param grantHandlers              容器中全部授权策略处理器
      * @param authProperties             管理端认证配置属性
@@ -64,6 +115,7 @@ public class AuthService {
      * @param tenantResolutionSupport    认证域租户解析协作者
      * @param authAuditSupport           登录审计发布协作者
      * @param extensionCapabilityService 扩展能力探测与裁决协作者
+     * @param postAuthenticateHooks      认证后置协作钩子集合（可空）
      */
     public AuthService(
             List<AuthGrantHandler> grantHandlers,
@@ -73,7 +125,8 @@ public class AuthService {
             RemotePermissionService remotePermissionService,
             TenantResolutionSupport tenantResolutionSupport,
             AuthAuditSupport authAuditSupport,
-            ExtensionCapabilityService extensionCapabilityService
+            ExtensionCapabilityService extensionCapabilityService,
+            List<AuthPostAuthenticateHook> postAuthenticateHooks
     ) {
         if (grantHandlers == null || grantHandlers.isEmpty()) {
             this.grantHandlerMap = Collections.emptyMap();
@@ -103,6 +156,15 @@ public class AuthService {
             }
             this.grantHandlerMap = Collections.unmodifiableMap(handlerMap);
             this.adminGrantTypes = adminTypes.isEmpty() ? Collections.emptyList() : List.copyOf(adminTypes);
+        }
+        if (CollectionUtils.isEmpty(postAuthenticateHooks)) {
+            this.postAuthenticateHooks = Collections.emptyList();
+        } else {
+            List<AuthPostAuthenticateHook> sortedHooks = new ArrayList<>(postAuthenticateHooks.stream()
+                    .filter(Objects::nonNull)
+                    .toList());
+            AnnotationAwareOrderComparator.sort(sortedHooks);
+            this.postAuthenticateHooks = sortedHooks.isEmpty() ? Collections.emptyList() : List.copyOf(sortedHooks);
         }
         this.authProperties = authProperties;
         this.captchaTemplateProvider = captchaTemplateProvider;
@@ -189,18 +251,24 @@ public class AuthService {
 
         AuthGrantCommand command = buildGrantCommand(request, grantType, tenantIdHeader, clientIp, userAgent);
 
-        // 1. 委派对应授权策略核验身份，任何失败均安全发布登录失败审计后再原样重抛
+        // 1. 委派对应授权策略核验身份并按序执行认证后置钩子，任何失败均安全发布登录失败审计后再原样重抛
         AuthenticatedPrincipal principal;
         try {
             principal = handler.authenticate(command);
+            if (principal == null) {
+                throw new IllegalStateException("AuthGrantHandler 未返回有效的认证主体");
+            }
+            for (AuthPostAuthenticateHook hook : postAuthenticateHooks) {
+                hook.afterAuthenticate(command, principal);
+            }
         } catch (RuntimeException ex) {
-            authAuditSupport.publishLoginFailure(command, ex);
+            authAuditSupport.publishLoginFailure(command, resolveSafeAuditUsername(handler, command), ex);
             throw ex;
         }
 
         // 2. 签发 satoken-admin 会话并发布登录成功审计事件
         AdminLoginVO loginVO = issueAdminSession(principal, clientIp);
-        authAuditSupport.publishLoginSuccess(principal, clientIp, userAgent);
+        authAuditSupport.publishLoginSuccess(principal, resolveSafeSuccessMessage(handler), clientIp, userAgent);
         return loginVO;
     }
 
@@ -286,21 +354,59 @@ public class AuthService {
             String clientIp,
             String userAgent
     ) {
-        Map<String, Object> extras = StringUtils.hasText(tenantIdHeader)
-                ? Map.of(TenantResolutionSupport.EXTRA_TENANT_ID_HEADER, tenantIdHeader.trim())
-                : Collections.emptyMap();
+        Map<String, Object> sanitizedExtras = sanitizeRequestExtras(request.getExtras());
+        String normalizedHeaderTenantId = StringUtils.hasText(tenantIdHeader) ? tenantIdHeader.trim() : null;
         return AuthGrantCommand.builder()
                 .grantType(grantType)
                 .loginType(SolidConstants.ADMIN_LOGIN_TYPE)
                 .tenantCode(StringUtils.hasText(request.getTenantCode()) ? request.getTenantCode().trim() : null)
+                .tenantIdHeader(normalizedHeaderTenantId)
                 .username(request.getUsername())
                 .password(request.getPassword())
                 .captchaKey(request.getCaptchaKey())
                 .captchaCode(request.getCaptchaCode())
                 .clientIp(clientIp)
                 .userAgent(userAgent)
-                .extras(extras)
+                .extras(sanitizedExtras)
                 .build();
+    }
+
+    private static Map<String, Object> sanitizeRequestExtras(Map<String, String> rawExtras) {
+        if (CollectionUtils.isEmpty(rawExtras)) {
+            return Collections.emptyMap();
+        }
+        if (rawExtras.size() > MAX_EXTRAS_SIZE) {
+            throw new BusinessException(CommonResultCode.BAD_REQUEST, "扩展参数数量不能超过 16 项");
+        }
+        Map<String, Object> sanitized = new LinkedHashMap<>(rawExtras.size());
+        for (Map.Entry<String, String> entry : rawExtras.entrySet()) {
+            String rawKey = entry.getKey();
+            if (!StringUtils.hasText(rawKey)) {
+                throw new BusinessException(CommonResultCode.BAD_REQUEST, "扩展参数键名不能为空");
+            }
+            String trimmedKey = rawKey.trim();
+            if (trimmedKey.length() > MAX_EXTRAS_KEY_LENGTH) {
+                throw new BusinessException(CommonResultCode.BAD_REQUEST, "扩展参数键名长度不能超过 64 个字符");
+            }
+            String value = entry.getValue();
+            if (value != null) {
+                if (value.length() > MAX_EXTRAS_VALUE_LENGTH) {
+                    throw new BusinessException(CommonResultCode.BAD_REQUEST, "扩展参数值长度不能超过 512 个字符");
+                }
+                sanitized.put(trimmedKey, value);
+            }
+        }
+        return sanitized.isEmpty() ? Collections.emptyMap() : Collections.unmodifiableMap(sanitized);
+    }
+
+    private static String resolveSafeAuditUsername(AuthGrantHandler handler, AuthGrantCommand command) {
+        String auditUsername = handler.resolveAuditUsername(command);
+        return StringUtils.hasText(auditUsername) ? auditUsername.trim() : "";
+    }
+
+    private static String resolveSafeSuccessMessage(AuthGrantHandler handler) {
+        String message = handler.resolveLoginSuccessMessage();
+        return StringUtils.hasText(message) ? message.trim() : "登录成功";
     }
 
     private AdminLoginVO issueAdminSession(AuthenticatedPrincipal principal, String clientIp) {

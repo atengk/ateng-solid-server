@@ -95,4 +95,14 @@ public final class SolidConstants {
      * 所属租户不存在、已停用或已过授权有效期的默认错误提示文案
      */
     public static final String TENANT_UNAVAILABLE_MSG = "所属租户不存在、已停用或已过期，请联系平台管理员";
+
+    /**
+     * 连续登录失败触发防爆破临时锁定的跨壳共享业务错误码（对齐 {@code AuthResultCode.LOGIN_LOCKED}）
+     */
+    public static final int LOGIN_LOCKED_CODE = 101004;
+
+    /**
+     * 连续登录失败触发防爆破临时锁定的默认错误提示文案
+     */
+    public static final String LOGIN_LOCKED_MSG = "连续登录失败次数过多，请稍后重试";
 }

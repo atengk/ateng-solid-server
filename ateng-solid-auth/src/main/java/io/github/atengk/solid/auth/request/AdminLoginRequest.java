@@ -7,6 +7,7 @@ import lombok.ToString;
 
 import java.io.Serial;
 import java.io.Serializable;
+import java.util.Map;
 
 /**
  * 管理端账号登录请求载荷。
@@ -15,7 +16,7 @@ import java.io.Serializable;
  * @since 2026-11-25
  */
 @Data
-@ToString(exclude = "password")
+@ToString(exclude = {"password", "extras"})
 public class AdminLoginRequest implements Serializable {
 
     @Serial
@@ -28,16 +29,14 @@ public class AdminLoginRequest implements Serializable {
     private String tenantCode;
 
     /**
-     * 登录用户名
+     * 登录用户名（账密授权模式必填，由对应授权策略下沉校验）
      */
-    @NotBlank(message = "登录账号不能为空")
     @Size(max = 64, message = "登录账号长度不能超过 64 个字符")
     private String username;
 
     /**
-     * 登录密码（明文经传输层加密通道提交后端做 PBKDF2 校验）
+     * 登录密码（明文经传输层加密通道提交后端做 PBKDF2 校验，账密模式必填）
      */
-    @NotBlank(message = "登录密码不能为空")
     @Size(max = 128, message = "登录密码长度不能超过 128 个字符")
     private String password;
 
@@ -58,4 +57,13 @@ public class AdminLoginRequest implements Serializable {
      */
     @Size(max = 32, message = "授权模式长度不能超过 32 个字符")
     private String grantType;
+
+    /**
+     * 扩展授权模式附加参数（例如验证码通道的目标手机号/邮箱、验证码或一次性绑定票据，严禁日志输出）
+     */
+    @Size(max = 16, message = "扩展参数数量不能超过 16 项")
+    private Map<
+            @NotBlank(message = "扩展参数键名不能为空")
+            @Size(max = 64, message = "扩展参数键名长度不能超过 64 个字符") String,
+            @Size(max = 512, message = "扩展参数值长度不能超过 512 个字符") String> extras;
 }

@@ -21,7 +21,7 @@ import java.util.Map;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@ToString(exclude = "password")
+@ToString(exclude = {"password", "extras"})
 public class AuthGrantCommand implements Serializable {
 
     @Serial
@@ -41,6 +41,11 @@ public class AuthGrantCommand implements Serializable {
      * 目标租户业务编码（单租户模式默认 000000）
      */
     private String tenantCode;
+
+    /**
+     * 源自 HTTP {@code X-Tenant-Id} 请求头的工作租户标识（与客户端 {@code extras} 物理隔离防伪造）
+     */
+    private String tenantIdHeader;
 
     /**
      * 登录用户名

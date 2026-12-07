@@ -13,7 +13,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
-import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
@@ -25,11 +24,6 @@ import java.util.regex.Pattern;
 @Component
 @RequiredArgsConstructor
 public class TenantResolutionSupport {
-
-    /**
-     * {@link AuthGrantCommand#getExtras()} 中透传 {@code X-Tenant-Id} 请求头的键名
-     */
-    public static final String EXTRA_TENANT_ID_HEADER = "tenantIdHeader";
 
     private static final String DEFAULT_TENANT_NAME = "平台默认租户";
     private static final Pattern TENANT_CODE_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{4,32}$");
@@ -54,11 +48,25 @@ public class TenantResolutionSupport {
      * @throws BusinessException 租户不存在、已停用、已过期或格式非法时抛出 {@code 101005}
      */
     public TenantAuthDTO resolveAvailableTenant(AuthGrantCommand command) {
+        String tenantCode = command != null ? command.getTenantCode() : null;
+        String tenantIdHeader = command != null ? command.getTenantIdHeader() : null;
+        return resolveAvailableTenant(tenantCode, tenantIdHeader);
+    }
+
+    /**
+     * 基于原始租户编码与请求头标识解析并校验可用租户（供非 {@link AuthGrantCommand} 前置入口与 {@link io.github.atengk.solid.common.spi.auth.AuthKernelSupport} 复用）。
+     *
+     * @param tenantCode     请求参数中的租户业务编码（可空）
+     * @param tenantIdHeader 请求头 {@code X-Tenant-Id}（可空）
+     * @return 可用租户摘要信息
+     * @throws BusinessException 租户不存在、已停用、已过期或格式非法时抛出 {@code 101005}
+     */
+    public TenantAuthDTO resolveAvailableTenant(String tenantCode, String tenantIdHeader) {
         if (!isMultiTenantEnabled()) {
             return resolveSingleTenantDefault();
         }
 
-        TenantAuthDTO tenant = lookupTenantByCommand(command);
+        TenantAuthDTO tenant = lookupTenant(tenantCode, tenantIdHeader);
         if (tenant == null || !tenant.isAvailableAt(LocalDateTime.now())) {
             throw new BusinessException(AuthResultCode.TENANT_UNAVAILABLE);
         }
@@ -75,7 +83,7 @@ public class TenantResolutionSupport {
         if (!isMultiTenantEnabled() || command == null) {
             return SolidConstants.PLATFORM_TENANT_ID;
         }
-        TenantAuthDTO tenant = lookupTenantByCommand(command);
+        TenantAuthDTO tenant = lookupTenant(command.getTenantCode(), command.getTenantIdHeader());
         return tenant != null && tenant.getTenantId() != null
                 ? tenant.getTenantId()
                 : SolidConstants.PLATFORM_TENANT_ID;
@@ -97,8 +105,7 @@ public class TenantResolutionSupport {
         return platformTenant;
     }
 
-    private TenantAuthDTO lookupTenantByCommand(AuthGrantCommand command) {
-        String tenantCode = command != null ? command.getTenantCode() : null;
+    private TenantAuthDTO lookupTenant(String tenantCode, String tenantIdHeader) {
         if (StringUtils.hasText(tenantCode)) {
             String normalizedCode = tenantCode.trim();
             if (!TENANT_CODE_PATTERN.matcher(normalizedCode).matches()) {
@@ -106,20 +113,10 @@ public class TenantResolutionSupport {
             }
             return remoteTenantService.getTenantByCode(normalizedCode);
         }
-        String headerTenantId = extractHeaderTenantId(command);
-        if (StringUtils.hasText(headerTenantId)) {
-            Long parsedId = AuthContextSupport.parseLongOrNull(headerTenantId);
+        if (StringUtils.hasText(tenantIdHeader)) {
+            Long parsedId = AuthContextSupport.parseLongOrNull(tenantIdHeader);
             return parsedId != null && parsedId >= 0L ? remoteTenantService.getTenantById(parsedId) : null;
         }
         return remoteTenantService.getTenantByCode(SolidConstants.DEFAULT_TENANT_CODE);
-    }
-
-    private static String extractHeaderTenantId(AuthGrantCommand command) {
-        if (command == null || command.getExtras() == null) {
-            return null;
-        }
-        Map<String, Object> extras = command.getExtras();
-        Object rawHeader = extras.get(EXTRA_TENANT_ID_HEADER);
-        return rawHeader != null ? String.valueOf(rawHeader) : null;
     }
 }

@@ -565,6 +565,30 @@ class RemoteServicesIntegrationTest {
         assertThat(superAuth.getUserId()).isEqualTo(superAdminUserId);
         assertThat(remoteUserService.getAuthUserById(0L, superAdminUserId)).isNotNull();
         assertThat(remoteUserService.getAuthUserByUsername(TENANT_A_ID, "superadmin")).isNull();
+        AdminAuthUserDTO bobByPhone = remoteUserService.getAuthUserByPhone(TENANT_A_ID, " 13800138002 ");
+        assertThat(bobByPhone).isNotNull();
+        assertThat(bobByPhone.getUserId()).isEqualTo(2402L);
+        assertThat(bobByPhone.getTenantId()).isEqualTo(TENANT_A_ID);
+        assertThat(bobByPhone.getUsername()).isEqualTo("bob");
+        AdminAuthUserDTO carolByPhone = remoteUserService.getAuthUserByPhone(TENANT_DISABLED_ID, "13800138002");
+        assertThat(carolByPhone).isNotNull();
+        assertThat(carolByPhone.getUserId()).isEqualTo(2403L);
+        assertThat(carolByPhone.getTenantId()).isEqualTo(TENANT_DISABLED_ID);
+        assertThat(carolByPhone.getUsername()).isEqualTo("carol");
+        AdminAuthUserDTO bobByEmail = remoteUserService.getAuthUserByEmail(TENANT_A_ID, "  BOB@Example.COM  ");
+        assertThat(bobByEmail).isNotNull();
+        assertThat(bobByEmail.getUserId()).isEqualTo(2402L);
+        assertThat(bobByEmail.getTenantId()).isEqualTo(TENANT_A_ID);
+        assertThat(bobByEmail.getUsername()).isEqualTo("bob");
+        AdminAuthUserDTO carolByEmail = remoteUserService.getAuthUserByEmail(TENANT_DISABLED_ID, "bob@example.com");
+        assertThat(carolByEmail).isNotNull();
+        assertThat(carolByEmail.getUserId()).isEqualTo(2403L);
+        assertThat(carolByEmail.getTenantId()).isEqualTo(TENANT_DISABLED_ID);
+        assertThat(carolByEmail.getUsername()).isEqualTo("carol");
+        assertThat(remoteUserService.getAuthUserByPhone(0L, "13800138002")).isNull();
+        assertThat(remoteUserService.getAuthUserByEmail(0L, "bob@example.com")).isNull();
+        assertThat(remoteUserService.getAuthUserByPhone(TENANT_A_ID, "   ")).isNull();
+        assertThat(remoteUserService.getAuthUserByEmail(null, "bob@example.com")).isNull();
 
         // 2. getAdminProfile: 超管跨租户切换视角成功；非超管跨租户访问拒绝 102001
         AdminProfileDTO switchedProfile = remoteUserService.getAdminProfile(TENANT_A_ID, superAdminUserId);

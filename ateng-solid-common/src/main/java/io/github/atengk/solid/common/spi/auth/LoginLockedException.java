@@ -1,16 +1,16 @@
-package io.github.atengk.solid.auth.security;
+package io.github.atengk.solid.common.spi.auth;
 
 import io.github.atengk.boot.core.exception.BusinessException;
-import io.github.atengk.solid.auth.result.AuthResultCode;
+import io.github.atengk.solid.common.constant.SolidConstants;
 import lombok.Getter;
 
 import java.io.Serial;
 
 /**
- * 防爆破锁定专有业务异常，固定绑定错误码 {@code 101004} 并携带锁定维度与保底至少 1 秒的剩余倒计时秒数。
+ * 防爆破锁定专有业务异常，固定绑定共享错误码 {@code 101004} 并携带锁定维度与保底至少 1 秒的剩余倒计时秒数。
  *
  * @author Ateng
- * @since 2026-11-25
+ * @since 2026-12-07
  */
 @Getter
 public class LoginLockedException extends BusinessException {
@@ -45,7 +45,7 @@ public class LoginLockedException extends BusinessException {
      * @param remainSeconds 剩余锁定秒数
      */
     public LoginLockedException(String lockType, long remainSeconds) {
-        super(AuthResultCode.LOGIN_LOCKED, buildMessage(lockType, Math.max(1L, remainSeconds)));
+        super(SolidConstants.LOGIN_LOCKED_CODE, buildMessage(lockType, Math.max(1L, remainSeconds)));
         this.lockType = lockType;
         this.remainSeconds = Math.max(1L, remainSeconds);
     }

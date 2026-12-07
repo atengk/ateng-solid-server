@@ -30,6 +30,16 @@ public class RemoteUserDubboFacade implements RemoteUserService {
     }
 
     @Override
+    public AdminAuthUserDTO getAuthUserByPhone(Long tenantId, String phone) {
+        return remoteUserService.getAuthUserByPhone(tenantId, phone);
+    }
+
+    @Override
+    public AdminAuthUserDTO getAuthUserByEmail(Long tenantId, String email) {
+        return remoteUserService.getAuthUserByEmail(tenantId, email);
+    }
+
+    @Override
     public AdminAuthUserDTO getAuthUserById(Long tenantId, Long userId) {
         return remoteUserService.getAuthUserById(tenantId, userId);
     }

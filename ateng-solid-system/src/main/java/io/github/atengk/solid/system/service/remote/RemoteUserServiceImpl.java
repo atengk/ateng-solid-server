@@ -74,6 +74,40 @@ public class RemoteUserServiceImpl implements RemoteUserService {
     }
 
     @Override
+    public AdminAuthUserDTO getAuthUserByPhone(Long tenantId, String phone) {
+        if (tenantId == null || !StringUtils.hasText(phone)) {
+            return null;
+        }
+        String encryptedPhone = ContactFieldCrypto.encryptPhoneForQuery(phone);
+        if (encryptedPhone == null) {
+            return null;
+        }
+        SysUser user = TenantContextHolder.runWithTenant(tenantId, () -> sysUserMapper.selectOne(
+                Wrappers.<SysUser>lambdaQuery()
+                        .eq(SysUser::getTenantId, tenantId)
+                        .eq(SysUser::getPhone, encryptedPhone)
+        ));
+        return toAdminAuthUserDTO(user);
+    }
+
+    @Override
+    public AdminAuthUserDTO getAuthUserByEmail(Long tenantId, String email) {
+        if (tenantId == null || !StringUtils.hasText(email)) {
+            return null;
+        }
+        String encryptedEmail = ContactFieldCrypto.encryptEmailForQuery(email);
+        if (encryptedEmail == null) {
+            return null;
+        }
+        SysUser user = TenantContextHolder.runWithTenant(tenantId, () -> sysUserMapper.selectOne(
+                Wrappers.<SysUser>lambdaQuery()
+                        .eq(SysUser::getTenantId, tenantId)
+                        .eq(SysUser::getEmail, encryptedEmail)
+        ));
+        return toAdminAuthUserDTO(user);
+    }
+
+    @Override
     public AdminAuthUserDTO getAuthUserById(Long tenantId, Long userId) {
         return toAdminAuthUserDTO(findUserByTenantAndId(tenantId, userId));
     }

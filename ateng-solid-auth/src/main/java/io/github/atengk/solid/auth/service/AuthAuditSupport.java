@@ -30,17 +30,35 @@ public class AuthAuditSupport {
     private final TenantResolutionSupport tenantResolutionSupport;
 
     /**
-     * 发布登录成功审计事件。
+     * 发布登录成功审计事件（默认成功文案 {@code "登录成功"}）。
      *
      * @param principal 认证通过的主体信息
      * @param clientIp  客户端来源 IP
      * @param userAgent 客户端原始 User-Agent
      */
     public void publishLoginSuccess(AuthenticatedPrincipal principal, String clientIp, String userAgent) {
+        publishLoginSuccess(principal, "登录成功", clientIp, userAgent);
+    }
+
+    /**
+     * 发布登录成功审计事件，支持写入渠道专属成功描述文案（用户名仍固定写入真实 {@code principal.getUsername()}）。
+     *
+     * @param principal      认证通过的主体信息
+     * @param successMessage 登录成功描述文案（空白时回退 {@code "登录成功"}）
+     * @param clientIp       客户端来源 IP
+     * @param userAgent      客户端原始 User-Agent
+     */
+    public void publishLoginSuccess(
+            AuthenticatedPrincipal principal,
+            String successMessage,
+            String clientIp,
+            String userAgent
+    ) {
         if (principal == null) {
             return;
         }
         Long tenantId = principal.getTenantId() != null ? principal.getTenantId() : SolidConstants.PLATFORM_TENANT_ID;
+        String safeMessage = StringUtils.hasText(successMessage) ? truncateMessage(successMessage) : "登录成功";
         domainEventPublisher.publish(LoginAuditEvent.builder()
                 .tenantId(tenantId)
                 .traceId(TraceUtil.getTraceId())
@@ -51,7 +69,7 @@ public class AuthAuditSupport {
                 .userAgent(userAgent)
                 .status(LogStatusEnum.SUCCESS.getCode())
                 .action(LoginAuditEvent.ACTION_LOGIN)
-                .message("登录成功")
+                .message(safeMessage)
                 .build());
     }
 
@@ -62,19 +80,32 @@ public class AuthAuditSupport {
      * @param cause   导致登录失败的异常
      */
     public void publishLoginFailure(AuthGrantCommand command, Exception cause) {
+        publishLoginFailure(command, null, cause);
+    }
+
+    /**
+     * 安全发布登录失败审计事件，优先采用授权策略解析的脱敏主体标识。
+     *
+     * @param command       原始认证输入指令
+     * @param auditUsername 授权策略解析出的脱敏展示主体（空白时回退 {@link AuthGrantCommand#getUsername()}）
+     * @param cause         导致登录失败的异常
+     */
+    public void publishLoginFailure(AuthGrantCommand command, String auditUsername, Exception cause) {
         if (command == null) {
             return;
         }
+        String resolvedUsername = StringUtils.hasText(auditUsername)
+                ? auditUsername.trim()
+                : (StringUtils.hasText(command.getUsername()) ? command.getUsername().trim() : "");
         try {
             Long tenantId = tenantResolutionSupport.resolveTenantIdForAudit(command);
             String message = resolveFailureMessage(cause);
-            String username = StringUtils.hasText(command.getUsername()) ? command.getUsername().trim() : "";
 
             domainEventPublisher.publish(LoginAuditEvent.builder()
                     .tenantId(tenantId)
                     .traceId(TraceUtil.getTraceId())
                     .userId(null)
-                    .username(username)
+                    .username(resolvedUsername)
                     .loginType(defaultLoginType(command.getLoginType()))
                     .clientIp(command.getClientIp())
                     .userAgent(command.getUserAgent())
@@ -84,7 +115,7 @@ public class AuthAuditSupport {
                     .build());
         } catch (RuntimeException auditEx) {
             log.warn("发布登录失败审计事件异常（已忽略以透传原始认证异常）: username={}",
-                    command.getUsername(), auditEx);
+                    resolvedUsername, auditEx);
         }
     }
 

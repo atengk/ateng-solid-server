@@ -1,18 +1,21 @@
 package io.github.atengk.solid.auth.grant;
 
+import io.github.atengk.boot.core.code.CommonResultCode;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.core.util.PasswordUtil;
 import io.github.atengk.boot.satoken.defense.LoginFailureLockService;
 import io.github.atengk.boot.web.captcha.template.CaptchaTemplate;
 import io.github.atengk.solid.auth.properties.SolidAuthProperties;
 import io.github.atengk.solid.auth.result.AuthResultCode;
-import io.github.atengk.solid.auth.security.LoginLockedException;
+import io.github.atengk.solid.auth.service.DefaultAuthKernelSupport;
 import io.github.atengk.solid.auth.service.TenantResolutionSupport;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
 import io.github.atengk.solid.common.spi.auth.AuthGrantCommand;
+import io.github.atengk.solid.common.spi.auth.AuthKernelSupport;
 import io.github.atengk.solid.common.spi.auth.AuthenticatedPrincipal;
+import io.github.atengk.solid.common.spi.auth.LoginLockedException;
 import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
 import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
 import io.github.atengk.solid.system.api.service.RemotePermissionService;
@@ -24,7 +27,6 @@ import org.springframework.beans.factory.ObjectProvider;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -67,13 +69,16 @@ class PasswordAuthGrantHandlerTest {
             LoginFailureLockService loginFailureLockService
     ) {
         TenantResolutionSupport tenantSupport = new TenantResolutionSupport(tenantProperties, remoteTenantService);
-        return new PasswordAuthGrantHandler(
+        AuthKernelSupport kernelSupport = new DefaultAuthKernelSupport(
                 authProperties,
                 tenantSupport,
                 captchaProviderOf(captchaTemplate),
-                remoteUserService,
-                remotePermissionService,
                 loginFailureLockService
+        );
+        return new PasswordAuthGrantHandler(
+                kernelSupport,
+                remoteUserService,
+                remotePermissionService
         );
     }
 
@@ -179,7 +184,7 @@ class PasswordAuthGrantHandlerTest {
         // tenantCode 为空时应通过 X-Tenant-Id 头解析租户 3001
         AuthGrantCommand headerCmd = baseCommand();
         headerCmd.setTenantCode(null);
-        headerCmd.setExtras(Map.of(TenantResolutionSupport.EXTRA_TENANT_ID_HEADER, "3001"));
+        headerCmd.setTenantIdHeader("3001");
         AuthenticatedPrincipal principal = handler.authenticate(headerCmd);
         assertThat(principal.getTenantId()).isEqualTo(3001L);
         assertThat(principal.getTenantCode()).isEqualTo("T3001");
@@ -485,12 +490,52 @@ class PasswordAuthGrantHandlerTest {
 
         AuthGrantCommand negativeHeaderCmd = baseCommand();
         negativeHeaderCmd.setTenantCode(null);
-        negativeHeaderCmd.setExtras(Map.of(TenantResolutionSupport.EXTRA_TENANT_ID_HEADER, "-1"));
+        negativeHeaderCmd.setTenantIdHeader("-1");
         assertThatThrownBy(() -> handler.authenticate(negativeHeaderCmd))
                 .isInstanceOf(BusinessException.class)
                 .extracting(ex -> ((BusinessException) ex).getCode())
                 .isEqualTo(AuthResultCode.TENANT_UNAVAILABLE.getCode());
 
         verifyNoInteractions(tenantService, userService, permService, lockService);
+    }
+
+    @Test
+    @DisplayName("入口防御：账密授权下沉非空校验在缺失用户名或密码时应当抛出 400 BAD_REQUEST 且不消耗验证码或锁计数")
+    void shouldRejectBlankUsernameOrPasswordWith400BeforeCaptchaOrLock() {
+        SolidAuthProperties authProps = new SolidAuthProperties();
+        authProps.setCaptchaEnabled(true);
+        SolidTenantProperties tenantProps = new SolidTenantProperties();
+        tenantProps.setEnabled(true);
+
+        CaptchaTemplate captcha = mock(CaptchaTemplate.class);
+        RemoteTenantService tenantService = mock(RemoteTenantService.class);
+        RemoteUserService userService = mock(RemoteUserService.class);
+        RemotePermissionService permService = mock(RemotePermissionService.class);
+        LoginFailureLockService lockService = mock(LoginFailureLockService.class);
+
+        PasswordAuthGrantHandler handler = createHandler(
+                authProps, tenantProps, captcha, tenantService, userService, permService, lockService
+        );
+
+        assertThatThrownBy(() -> handler.authenticate(null))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(CommonResultCode.BAD_REQUEST.getCode());
+
+        AuthGrantCommand blankUserCmd = baseCommand();
+        blankUserCmd.setUsername("   ");
+        assertThatThrownBy(() -> handler.authenticate(blankUserCmd))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(CommonResultCode.BAD_REQUEST.getCode());
+
+        AuthGrantCommand blankPwdCmd = baseCommand();
+        blankPwdCmd.setPassword("  ");
+        assertThatThrownBy(() -> handler.authenticate(blankPwdCmd))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(CommonResultCode.BAD_REQUEST.getCode());
+
+        verifyNoInteractions(captcha, tenantService, userService, permService, lockService);
     }
 }

@@ -179,4 +179,80 @@ class RemoteUserServiceImplTest {
         verify(storage, never()).delete(anyString());
         verify(storage).deleteAfterCommit(eq("avatar/1001/99/old.png"));
     }
+
+    @Test
+    @DisplayName("getAuthUserByPhone 与 getAuthUserByEmail 应当校验空白/空租户并按确定性密文及归一化规则定界查询")
+    @SuppressWarnings("unchecked")
+    void shouldQueryAuthUserByPhoneAndEmailWithTenantAndDeterministicCrypto() {
+        if (com.baomidou.mybatisplus.core.metadata.TableInfoHelper.getTableInfo(io.github.atengk.solid.system.entity.SysUser.class) == null) {
+            com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                    new org.apache.ibatis.builder.MapperBuilderAssistant(
+                            new com.baomidou.mybatisplus.core.MybatisConfiguration(), ""
+                    ),
+                    io.github.atengk.solid.system.entity.SysUser.class
+            );
+        }
+        SysUserMapper userMapper = mock(SysUserMapper.class);
+        RemoteUserServiceImpl service = new RemoteUserServiceImpl(
+                userMapper,
+                mock(SysDeptMapper.class),
+                mock(SysUserRoleMapper.class),
+                mock(SysUserPostMapper.class),
+                mock(RemoteTenantService.class),
+                mock(io.github.atengk.solid.system.support.AvatarStorageHelper.class),
+                mock(UserContactAndDictSupport.class),
+                mock(org.springframework.transaction.support.TransactionTemplate.class)
+        );
+
+        String previousSecretKey = io.github.atengk.boot.mybatisplus.handler.EncryptTypeHandler.getGlobalSecretKey();
+        io.github.atengk.boot.mybatisplus.handler.EncryptTypeHandler.setGlobalSecretKey("ateng-solid-test-deterministic-key-32b");
+        try {
+            org.assertj.core.api.Assertions.assertThat(service.getAuthUserByPhone(null, "13800138000")).isNull();
+            org.assertj.core.api.Assertions.assertThat(service.getAuthUserByPhone(1001L, null)).isNull();
+            org.assertj.core.api.Assertions.assertThat(service.getAuthUserByPhone(1001L, "   ")).isNull();
+            org.assertj.core.api.Assertions.assertThat(service.getAuthUserByEmail(null, "alice@example.com")).isNull();
+            org.assertj.core.api.Assertions.assertThat(service.getAuthUserByEmail(1001L, null)).isNull();
+            org.assertj.core.api.Assertions.assertThat(service.getAuthUserByEmail(1001L, "   ")).isNull();
+            org.mockito.Mockito.verifyNoInteractions(userMapper);
+
+            io.github.atengk.solid.system.entity.SysUser matchedUser = new io.github.atengk.solid.system.entity.SysUser();
+            matchedUser.setId(2002L);
+            matchedUser.setTenantId(1001L);
+            matchedUser.setDeptId(300L);
+            matchedUser.setUsername("alice");
+            matchedUser.setNickname("Alice");
+            matchedUser.setPassword("hashed-pwd");
+            matchedUser.setStatus(0);
+            org.mockito.Mockito.when(userMapper.selectOne(org.mockito.ArgumentMatchers.any())).thenReturn(matchedUser);
+
+            String expectedPhoneCipher = io.github.atengk.solid.system.support.ContactFieldCrypto.encryptPhoneForQuery("13800138000");
+            io.github.atengk.solid.system.api.dto.AdminAuthUserDTO phoneDto = service.getAuthUserByPhone(1001L, " 13800138000 ");
+            org.assertj.core.api.Assertions.assertThat(phoneDto).isNotNull();
+            org.assertj.core.api.Assertions.assertThat(phoneDto.getUserId()).isEqualTo(2002L);
+            org.assertj.core.api.Assertions.assertThat(phoneDto.getTenantId()).isEqualTo(1001L);
+            org.assertj.core.api.Assertions.assertThat(phoneDto.getUsername()).isEqualTo("alice");
+            org.assertj.core.api.Assertions.assertThat(phoneDto.getPasswordHash()).isEqualTo("hashed-pwd");
+
+            String expectedEmailCipher = io.github.atengk.solid.system.support.ContactFieldCrypto.encryptEmailForQuery("alice@example.com");
+            io.github.atengk.solid.system.api.dto.AdminAuthUserDTO emailDto = service.getAuthUserByEmail(1001L, "  ALICE@Example.COM  ");
+            org.assertj.core.api.Assertions.assertThat(emailDto).isNotNull();
+            org.assertj.core.api.Assertions.assertThat(emailDto.getUserId()).isEqualTo(2002L);
+            org.assertj.core.api.Assertions.assertThat(emailDto.getTenantId()).isEqualTo(1001L);
+            org.assertj.core.api.Assertions.assertThat(emailDto.getUsername()).isEqualTo("alice");
+
+            org.mockito.ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<io.github.atengk.solid.system.entity.SysUser>> wrapperCaptor =
+                    org.mockito.ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class);
+            verify(userMapper, org.mockito.Mockito.times(2)).selectOne(wrapperCaptor.capture());
+            java.util.List<com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<io.github.atengk.solid.system.entity.SysUser>> wrappers =
+                    wrapperCaptor.getAllValues();
+            org.assertj.core.api.Assertions.assertThat(wrappers.get(0).getParamNameValuePairs().values())
+                    .contains(1001L, expectedPhoneCipher)
+                    .doesNotContain("13800138000", " 13800138000 ");
+            org.assertj.core.api.Assertions.assertThat(wrappers.get(1).getParamNameValuePairs().values())
+                    .contains(1001L, expectedEmailCipher)
+                    .doesNotContain("ALICE@Example.COM", "alice@example.com");
+        } finally {
+            io.github.atengk.boot.mybatisplus.handler.EncryptTypeHandler.setGlobalSecretKey(previousSecretKey);
+        }
+    }
 }

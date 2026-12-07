@@ -1,26 +1,38 @@
 package io.github.atengk.solid.auth.service;
 
+import io.github.atengk.boot.core.code.CommonResultCode;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.web.captcha.template.CaptchaTemplate;
 import io.github.atengk.solid.auth.properties.SolidAuthProperties;
+import io.github.atengk.solid.auth.request.AdminLoginRequest;
 import io.github.atengk.solid.auth.request.UpdatePasswordRequest;
 import io.github.atengk.solid.auth.vo.LoginConfigVO;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.result.CommonBizResultCode;
 import io.github.atengk.solid.common.spi.auth.AuthGrantCommand;
 import io.github.atengk.solid.common.spi.auth.AuthGrantHandler;
+import io.github.atengk.solid.common.spi.auth.AuthPostAuthenticateHook;
 import io.github.atengk.solid.common.spi.auth.AuthenticatedPrincipal;
 import io.github.atengk.solid.system.api.service.RemotePermissionService;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.core.Ordered;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -47,7 +59,8 @@ class AuthServiceAndProfileTest {
                 mock(RemotePermissionService.class),
                 mock(TenantResolutionSupport.class),
                 mock(AuthAuditSupport.class),
-                mock(ExtensionCapabilityService.class)
+                mock(ExtensionCapabilityService.class),
+                List.of()
         )).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("password");
     }
@@ -72,7 +85,8 @@ class AuthServiceAndProfileTest {
                 mock(RemotePermissionService.class),
                 tenantSupport,
                 mock(AuthAuditSupport.class),
-                capabilityService
+                capabilityService,
+                List.of()
         );
 
         LoginConfigVO config = authService.getLoginConfig();
@@ -98,6 +112,122 @@ class AuthServiceAndProfileTest {
                 .isEqualTo(CommonBizResultCode.PARAM_INVALID.getCode());
 
         verifyNoInteractions(remoteUserService);
+    }
+
+    @Test
+    @DisplayName("AuthPostAuthenticateHook 应当按 Ordered 升序执行并在异常时阻断发牌、记录脱敏失败审计且屏蔽敏感日志")
+    @SuppressWarnings("unchecked")
+    void shouldRunPostHooksInOrderBlockOnFailureAndIsolateTenantHeaderFromExtras() {
+        AuthenticatedPrincipal principal = AuthenticatedPrincipal.builder()
+                .userId(101L)
+                .tenantId(2001L)
+                .tenantCode("T2001")
+                .tenantName("租户A")
+                .username("alice")
+                .nickname("爱丽丝")
+                .loginType(SolidConstants.ADMIN_LOGIN_TYPE)
+                .roles(List.of("tenant_admin"))
+                .build();
+
+        AuthGrantHandler otpStubHandler = new AuthGrantHandler() {
+            @Override
+            public String getGrantType() {
+                return "sms";
+            }
+
+            @Override
+            public AuthenticatedPrincipal authenticate(AuthGrantCommand command) {
+                assertThat(command.getTenantIdHeader()).isEqualTo("2001");
+                assertThat(command.getExtras().get("target")).isEqualTo("13800138000");
+                assertThat(command.toString()).doesNotContain("123456").doesNotContain("SecretPwd");
+                return principal;
+            }
+
+            @Override
+            public String resolveAuditUsername(AuthGrantCommand command) {
+                return "sms:138****8000";
+            }
+
+            @Override
+            public String resolveLoginSuccessMessage() {
+                return "短信验证码登录成功";
+            }
+        };
+
+        AuthPostAuthenticateHook secondHook = mock(AuthPostAuthenticateHook.class, org.mockito.Mockito.withSettings()
+                .extraInterfaces(Ordered.class));
+        when(((Ordered) secondHook).getOrder()).thenReturn(20);
+        org.mockito.Mockito.doThrow(new BusinessException(CommonResultCode.BAD_REQUEST, "绑定票据已失效"))
+                .when(secondHook).afterAuthenticate(any(), any());
+
+        AuthPostAuthenticateHook firstHook = mock(AuthPostAuthenticateHook.class, org.mockito.Mockito.withSettings()
+                .extraInterfaces(Ordered.class));
+        when(((Ordered) firstHook).getOrder()).thenReturn(10);
+
+        AuthAuditSupport auditSupport = mock(AuthAuditSupport.class);
+        AuthService authService = new AuthService(
+                List.of(otpStubHandler),
+                new SolidAuthProperties(),
+                mock(ObjectProvider.class),
+                mock(RemoteUserService.class),
+                mock(RemotePermissionService.class),
+                mock(TenantResolutionSupport.class),
+                auditSupport,
+                mock(ExtensionCapabilityService.class),
+                List.of(secondHook, firstHook)
+        );
+
+        AdminLoginRequest request = new AdminLoginRequest();
+        request.setGrantType("sms");
+        request.setPassword("SecretPwd");
+        request.setExtras(Map.of(
+                "tenantIdHeader", "9999",
+                "target", "13800138000",
+                "code", "123456"
+        ));
+        assertThat(request.toString()).doesNotContain("SecretPwd").doesNotContain("123456");
+
+        assertThatThrownBy(() -> authService.login(request, "2001", "203.0.113.10", "JUnit"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("绑定票据已失效");
+
+        InOrder order = inOrder(firstHook, secondHook);
+        order.verify(firstHook).afterAuthenticate(any(), eq(principal));
+        order.verify(secondHook).afterAuthenticate(any(), eq(principal));
+
+        verify(auditSupport).publishLoginFailure(any(), eq("sms:138****8000"), any(BusinessException.class));
+        verify(auditSupport, never()).publishLoginSuccess(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("AdminLoginRequest.extras 超出条目或长度限制时 AuthService 应当拒绝 400")
+    @SuppressWarnings("unchecked")
+    void shouldRejectOversizedExtrasMap() {
+        AuthGrantHandler handler = new StubGrantHandler(SolidConstants.ADMIN_LOGIN_TYPE, "sms");
+        AuthService authService = new AuthService(
+                List.of(handler),
+                new SolidAuthProperties(),
+                mock(ObjectProvider.class),
+                mock(RemoteUserService.class),
+                mock(RemotePermissionService.class),
+                mock(TenantResolutionSupport.class),
+                mock(AuthAuditSupport.class),
+                mock(ExtensionCapabilityService.class),
+                List.of()
+        );
+
+        Map<String, String> tooManyExtras = new LinkedHashMap<>();
+        for (int i = 0; i < 17; i++) {
+            tooManyExtras.put("k" + i, "v");
+        }
+        AdminLoginRequest request = new AdminLoginRequest();
+        request.setGrantType("sms");
+        request.setExtras(tooManyExtras);
+
+        assertThatThrownBy(() -> authService.login(request, null, "127.0.0.1", "JUnit"))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(CommonResultCode.BAD_REQUEST.getCode());
     }
 
     private record StubGrantHandler(String loginType, String grantType) implements AuthGrantHandler {

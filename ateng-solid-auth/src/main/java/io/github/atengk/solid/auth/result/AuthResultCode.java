@@ -33,7 +33,7 @@ public enum AuthResultCode implements IResultCode {
     /**
      * 连续登录失败达到阈值触发防爆破临时锁定
      */
-    LOGIN_LOCKED(101004, "连续登录失败次数过多，请稍后重试"),
+    LOGIN_LOCKED(SolidConstants.LOGIN_LOCKED_CODE, SolidConstants.LOGIN_LOCKED_MSG),
 
     /**
      * 所属租户不存在、已停用或已过授权有效期
