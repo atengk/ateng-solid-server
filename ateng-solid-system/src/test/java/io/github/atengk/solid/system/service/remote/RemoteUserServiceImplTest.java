@@ -245,9 +245,14 @@ class RemoteUserServiceImplTest {
             verify(userMapper, org.mockito.Mockito.times(2)).selectOne(wrapperCaptor.capture());
             java.util.List<com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<io.github.atengk.solid.system.entity.SysUser>> wrappers =
                     wrapperCaptor.getAllValues();
+            String phoneSqlSegment = wrappers.get(0).getSqlSegment();
+            org.assertj.core.api.Assertions.assertThat(phoneSqlSegment).contains("tenant_id", "phone");
             org.assertj.core.api.Assertions.assertThat(wrappers.get(0).getParamNameValuePairs().values())
                     .contains(1001L, expectedPhoneCipher)
                     .doesNotContain("13800138000", " 13800138000 ");
+
+            String emailSqlSegment = wrappers.get(1).getSqlSegment();
+            org.assertj.core.api.Assertions.assertThat(emailSqlSegment).contains("tenant_id", "email");
             org.assertj.core.api.Assertions.assertThat(wrappers.get(1).getParamNameValuePairs().values())
                     .contains(1001L, expectedEmailCipher)
                     .doesNotContain("ALICE@Example.COM", "alice@example.com");

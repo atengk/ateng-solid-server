@@ -100,7 +100,8 @@ class CloudAuthExtAuthOtpIntegrationTest {
             mockMvc.perform(post("/admin/ext/auth-otp/send")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"channel\":\"sms\",\"target\":\"13800138000\"}"))
-                    .andExpect(status().isNotFound());
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(401));
         }
     }
 

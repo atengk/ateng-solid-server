@@ -108,7 +108,8 @@ class ExtAuthOtpLifecycleAndApiIntegrationTest {
                         "--spring.flyway.enabled=true",
                         "--spring.datasource.url=" + dbOff,
                         "--ateng.solid.init.enabled=true",
-                        "--ateng.solid.init.super-admin-password=Ateng@Test2026"
+                        "--ateng.solid.init.super-admin-password=Ateng@Test2026",
+                        "--ateng.solid.auth.captcha-enabled=false"
                 )) {
             assertThat(ctx.getBeansOfType(OtpCodeStore.class)).isEmpty();
             assertThat(ctx.getBeansOfType(ExtAuthOtpService.class)).isEmpty();
@@ -128,7 +129,17 @@ class ExtAuthOtpLifecycleAndApiIntegrationTest {
             mockMvc.perform(post("/admin/ext/auth-otp/send")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"channel\":\"sms\",\"target\":\"13800138000\"}"))
-                    .andExpect(status().isNotFound());
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(401));
+
+            ObjectMapper disabledMapper = ctx.getBean(ObjectMapper.class);
+            String superAdminToken = Spec4TestFixtures.loginAsSuperAdmin(mockMvc, disabledMapper);
+            mockMvc.perform(post("/admin/ext/auth-otp/send")
+                            .header("satoken-admin", superAdminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"channel\":\"sms\",\"target\":\"13800138000\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(404));
         }
 
         String dbNoChannel = "jdbc:h2:mem:ext_otp_no_ch_" + System.nanoTime()
@@ -182,7 +193,7 @@ class ExtAuthOtpLifecycleAndApiIntegrationTest {
                         "--ateng.solid.tenant.enabled=false",
                         "--ateng.boot.mybatis-plus.tenant.enabled=false",
                         "--ateng.solid.auth.captcha-enabled=true",
-                        "--ateng.boot.satoken.login-defense.account-max-retry-count=6",
+                        "--ateng.boot.satoken.login-defense.max-retry-count=6",
                         "--ateng.boot.satoken.login-defense.ip-max-retry-count=20",
                         "--ateng.solid.ext.auth-otp.enabled=true",
                         "--ateng.solid.ext.auth-otp.hide-account-not-found=true",
@@ -510,32 +521,42 @@ class ExtAuthOtpLifecycleAndApiIntegrationTest {
     void shouldFailFastOnProdStartupWhenStringRedisTemplateMissing() {
         String dbProdGuard = "jdbc:h2:mem:ext_otp_prod_guard_" + System.nanoTime()
                 + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
-        assertThatThrownBy(() -> new SpringApplicationBuilder(SolidApplication.class)
-                .profiles("prod")
-                .run(
-                        "--spring.main.web-application-type=none",
-                        "--spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration,org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration,org.springframework.boot.autoconfigure.data.redis.RedisReactiveAutoConfiguration",
-                        "--spring.datasource.driver-class-name=org.h2.Driver",
-                        "--spring.datasource.url=" + dbProdGuard,
-                        "--spring.datasource.username=sa",
-                        "--spring.datasource.password=",
-                        "--spring.flyway.enabled=true",
-                        "--ateng.boot.flyway.vendor.resolve-h2-compatibility-mode=true",
-                        "--ateng.boot.redis.enabled=false",
-                        "--ateng.boot.storage.enabled=false",
-                        "--ateng.boot.mybatis-plus.crypto.secret-key=ateng-solid-test-deterministic-key-32b",
-                        "--ateng.solid.auth.session-handle-secret=ateng-solid-test-session-handle-secret-key",
-                        "--ateng.solid.init.enabled=false",
-                        "--ateng.solid.ext.auth-otp.enabled=true",
-                        "--SOLID_REDIS_HOST=127.0.0.1",
-                        "--SOLID_REDIS_PASSWORD=none",
-                        "--SOLID_S3_ENDPOINT=http://127.0.0.1:9000",
-                        "--SOLID_S3_BUCKET=test-bucket",
-                        "--SOLID_S3_ACCESS_KEY=test-ak",
-                        "--SOLID_S3_SECRET_KEY=test-sk"
-                ))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("StringRedisTemplate");
+        List<cn.dev33.satoken.listener.SaTokenListener> previousListeners =
+                new java.util.ArrayList<>(cn.dev33.satoken.listener.SaTokenEventCenter.getListenerList());
+        try {
+            assertThatThrownBy(() -> new SpringApplicationBuilder(SolidApplication.class)
+                    .profiles("prod")
+                    .run(
+                            "--spring.profiles.active=prod",
+                            "--server.port=0",
+                            "--management.server.port=0",
+                            "--ateng.solid.ext.openapi.enabled=false",
+                            "--spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration,org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration,org.springframework.boot.autoconfigure.data.redis.RedisReactiveAutoConfiguration",
+                            "--spring.datasource.driver-class-name=org.h2.Driver",
+                            "--spring.datasource.url=" + dbProdGuard,
+                            "--spring.datasource.username=sa",
+                            "--spring.datasource.password=",
+                            "--spring.flyway.enabled=true",
+                            "--ateng.boot.flyway.vendor.resolve-h2-compatibility-mode=true",
+                            "--ateng.boot.redis.enabled=false",
+                            "--ateng.boot.storage.enabled=false",
+                            "--ateng.boot.mybatis-plus.crypto.secret-key=ateng-solid-test-deterministic-key-32b",
+                            "--ateng.solid.auth.session-handle-secret=ateng-solid-test-session-handle-secret-key",
+                            "--ateng.solid.init.enabled=false",
+                            "--ateng.solid.ext.auth-otp.enabled=true",
+                            "--SOLID_REDIS_HOST=127.0.0.1",
+                            "--SOLID_REDIS_PASSWORD=none",
+                            "--SOLID_S3_ENDPOINT=http://127.0.0.1:9000",
+                            "--SOLID_S3_BUCKET=test-bucket",
+                            "--SOLID_S3_ACCESS_KEY=test-ak",
+                            "--SOLID_S3_SECRET_KEY=test-sk"
+                    ))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("StringRedisTemplate");
+        } finally {
+            // 恢复静态事件中心监听器列表，防止未完成刷新的失败上下文残留污染同 JVM 后续测试
+            cn.dev33.satoken.listener.SaTokenEventCenter.setListenerList(previousListeners);
+        }
     }
 
     private static void seedOtpUser(

@@ -65,11 +65,18 @@ class ExtAuthOtpProdFailFastGuardTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("SmsTemplate");
 
-        // 3. 开启短信但生效渠道为 mock 或空白
+        // 3. 开启短信但生效渠道为 mock 或空白（含未覆盖时回落 SmsProperties.defaultChannel=mock 与显式 mock）
         SolidExtAuthOtpProperties p3 = fullProdCompliantProps();
+        p3.getSms().setChannel(null);
         SmsProperties mockSmsProps = new SmsProperties();
         mockSmsProps.setDefaultChannel("mock");
         assertThatThrownBy(() -> createGuard(p3, prodEnv, true, true, mockSmsProps, true).validate())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("mock");
+
+        SolidExtAuthOtpProperties p3ExplicitMock = fullProdCompliantProps();
+        p3ExplicitMock.getSms().setChannel("mock");
+        assertThatThrownBy(() -> createGuard(p3ExplicitMock, prodEnv, true, true, validSmsProps, true).validate())
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("mock");
 
