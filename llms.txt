@@ -1,6 +1,6 @@
 # ateng-solid-server
 
-> `ateng-solid` 全端框架的后端核心服务（Java 虚拟线程 + Spring Boot + `ateng-boot` + `ateng-cloud`），采用“5 模块共享业务与安全核 + Wave 1 可插拔扩展（`ext-file` / `ext-notice` / `ext-openapi`） + `ateng-solid-bootstrap` 单体壳 + `ateng-solid-cloud/*` 微服务三壳同源共存”双装配架构（共 12 个源码模块 / 14 个 Reactor 单元），对外以对称前缀 `/admin/**` 提供强类型契约。
+> `ateng-solid` 全端框架的后端核心服务（Java 虚拟线程 + Spring Boot + `ateng-boot` + `ateng-cloud`），采用“5 模块共享业务与安全核 + Wave 1 可插拔扩展（`ext-file` / `ext-notice` / `ext-openapi` / `ext-auth-otp`） + `ateng-solid-bootstrap` 单体壳 + `ateng-solid-cloud/*` 微服务三壳同源共存”双装配架构（共 13 个源码模块 / 15 个 Reactor 单元），对外以对称前缀 `/admin/**` 提供强类型契约。
 
 ## AI 编程助手必读约定 (Instructions for AI Agents)
 
@@ -17,7 +17,7 @@
 - [后端工程规范 AGENTS.md](./AGENTS.md): 5 模块共享核与双态启动壳边界、BOM 顺序、并发安全与按需触发导航
 - [后端模块拓扑 CONTEXT-MAP.md](./CONTEXT-MAP.md): 共享核与 Cloud 启动壳依赖关系与领域边界地图
 - [后端项目门面 README.md](./README.md): 双态模块拓扑、核心能力矩阵、容器化部署、本地脚本运维与单仓脱壳入口
-- [后端 ADR 看板](./docs/adr/README.md): 同源双装配、6 位错误码与持久化基线、单体与 Cloud 共存、`@FieldEncrypt` 边界、五档配置与连接池基线、Redis 两级与降级、可观测双端口治理、微服务运行时与零信任收敛、多数据库与 Flyway 方言分流、`ext-file` 不可变台账与上传安全闸、`ext-notice` 混合回执与 SSE 隔离、`ext-openapi` B1 同源内嵌与生产三重熔断（`ADR-0001` ~ `ADR-0012`）
+- [后端 ADR 看板](./docs/adr/README.md): 同源双装配、6 位错误码与持久化基线、单体与 Cloud 共存、`@FieldEncrypt` 边界、五档配置与连接池基线、Redis 两级与降级、可观测双端口治理、微服务运行时与零信任收敛、多数据库与 Flyway 方言分流、`ext-file` 不可变台账与上传安全闸、`ext-notice` 混合回执与 SSE 隔离、`ext-openapi` B1 同源内嵌与生产三重熔断、认证深接缝与 `ext-auth-otp` 三维存储（`ADR-0001` ~ `ADR-0013`）
 - [同源双装配守则](./docs/agents/cloud-readiness.md): `bootstrap` 与 `ateng-solid-cloud/*` 目录拓扑、17 条守卫及跨服接缝规范
 - [跨端通信与数据契约](./docs/agents/contracts.md): 响应信封 `Result<T>`、错误码段、`tenant_id BIGINT` 与三段式权限码
 - [编码规范、架构拆解与注释准则](./docs/agents/coding-standards.md): 复用提取阶梯、大类拆分线、设计模式选型、事务防 N+1 与文档/逻辑注释规范
@@ -44,6 +44,7 @@
 - [ateng-solid-ext-file 文档](./ateng-solid-ext-file/README.md) | [词汇表](./ateng-solid-ext-file/CONTEXT.md): Wave 1 文件与附件管理中心扩展（`/admin/ext/file/**`、三态上传、8KB 魔数安全闸、`110xxx`、独立 Flyway `ext_file`）
 - [ateng-solid-ext-notice 文档](./ateng-solid-ext-notice/README.md) | [词汇表](./ateng-solid-ext-notice/CONTEXT.md): Wave 1 通知公告与站内信扩展（`/admin/ext/notice/**`、全员零扇出与惰性回执、双视角隔离、受控 SSE `111xxx`、独立 Flyway `ext_notice`）
 - [ateng-solid-ext-openapi 文档](./ateng-solid-ext-openapi/README.md) | [词汇表](./ateng-solid-ext-openapi/CONTEXT.md): Wave 1 开发期接口文档开关扩展（零库零表、单开关收敛、`prod` 三重物理熔断、非空三分组、单体 B1 同源内嵌与 Cloud 直连零网关聚合）
+- [ateng-solid-ext-auth-otp 文档](./ateng-solid-ext-auth-otp/README.md) | [词汇表](./ateng-solid-ext-auth-otp/CONTEXT.md): Wave 2 双通道验证码登录扩展（零库零表、三维存储 + Redis Lua Fail-Closed、`112xxx` 冷却透传、`prod` 6 项熔断、单体与 `cloud-auth` 装配）
 - [ateng-solid-cloud 文档](./ateng-solid-cloud/README.md) | [词汇表](./ateng-solid-cloud/CONTEXT.md): 微服务三壳聚合入口、本地共享模板与 Nacos 配置集模板（[routes](./deploy/nacos/gateway-routes.json) · [common](./deploy/nacos/ateng-solid-common.yaml) · [gateway](./deploy/nacos/ateng-solid-cloud-gateway.yaml) · [auth](./deploy/nacos/ateng-solid-cloud-auth.yaml) · [system](./deploy/nacos/ateng-solid-cloud-system.yaml)）
   - [ateng-solid-cloud-gateway 文档](./ateng-solid-cloud/ateng-solid-cloud-gateway/README.md): WebFlux 边缘零信任网关（静态/动态路由、`ext-file` 与 `ext-notice` SSE 独立路由、`SA-SAME-TOKEN`、`C9`/`C10`/`C12`/`B28`、CORS 收口）
   - [ateng-solid-cloud-auth 文档](./ateng-solid-cloud/ateng-solid-cloud-auth/README.md): 无库认证中心壳（`ReferenceBean` 远程引用、零 MQ 异步审计桥、`B27`/`B25` 收敛）

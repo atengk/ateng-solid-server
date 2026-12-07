@@ -36,6 +36,12 @@ ateng:
         netty-threads: ${SOLID_REDISSON_NETTY_THREADS:4}
         connection-pool-size: ${SOLID_REDISSON_POOL_MAX:16}
         connection-minimum-idle-size: ${SOLID_REDISSON_POOL_MIN:4}
+    # === EXT:AUTH_OTP_CFG:START ===
+    sms:
+      # 为避免引入 ext-auth-otp 后默认激活 Mock 短信，认证壳默认关闭；开启短信登录时置为 true
+      enabled: ${SOLID_SMS_ENABLED:false}
+      default-channel: ${SOLID_SMS_DEFAULT_CHANNEL:}
+    # === EXT:AUTH_OTP_CFG:END ===
   solid:
     tenant:
       enabled: ${SOLID_TENANT_ENABLED:false}
@@ -47,3 +53,30 @@ ateng:
       openapi:
         enabled: ${SOLID_EXT_OPENAPI_ENABLED:false}
       # === EXT:OPENAPI_CFG:END ===
+      # === EXT:AUTH_OTP_CFG:START ===
+      auth-otp:
+        enabled: ${SOLID_EXT_AUTH_OTP_ENABLED:false}
+        code-length: 6
+        expire-seconds: 300
+        resend-cooldown-seconds: 60
+        max-verify-attempts: 5
+        hide-account-not-found: true
+        in-memory-max-entries: 10000
+        rate-limit:
+          target-per-hour: 5
+          target-per-day: 10
+          ip-per-hour: 30
+          ip-per-day: 100
+        sms:
+          enabled: ${SOLID_EXT_AUTH_OTP_SMS_ENABLED:false}
+          channel: ${SOLID_EXT_AUTH_OTP_SMS_CHANNEL:}
+          template-id: ${SOLID_EXT_AUTH_OTP_SMS_TEMPLATE_ID:}
+          code-param-name: code
+          expire-minutes-param-name: ""
+        email:
+          enabled: ${SOLID_EXT_AUTH_OTP_EMAIL_ENABLED:false}
+          account: ${SOLID_EXT_AUTH_OTP_EMAIL_ACCOUNT:}
+          subject: 登录验证码
+          brand-name: Ateng Solid
+          dev-log-only: false
+      # === EXT:AUTH_OTP_CFG:END ===

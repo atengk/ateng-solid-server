@@ -182,7 +182,11 @@ class SolidSecuritySpiTest {
         verify(registry).addInterceptor(interceptor);
         verify(registration).addPathPatterns("/admin/**");
         verify(registration).excludePathPatterns(
-                "/admin/auth/login-config", "/admin/auth/captcha", "/admin/auth/login", "/admin/auth/logout"
+                "/admin/auth/login-config",
+                "/admin/auth/captcha",
+                "/admin/auth/login",
+                "/admin/auth/logout",
+                "/admin/ext/auth-otp/send"
         );
         verify(registration).order(10);
     }

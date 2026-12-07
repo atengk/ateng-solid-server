@@ -390,7 +390,8 @@ class CloudConfigTemplatesContractTest {
                 "X-Trace-Id", "Content-Disposition");
         assertListEquals(gw, "ateng.cloud.gateway.security.login-type-mappings.admin", "/admin/**");
         assertListEquals(gw, "ateng.cloud.gateway.security.exclude-paths",
-                "/admin/auth/login-config", "/admin/auth/captcha", "/admin/auth/login", "/storage/local/download");
+                "/admin/auth/login-config", "/admin/auth/captcha", "/admin/auth/login", "/storage/local/download",
+                "/admin/ext/auth-otp/send");
         assertListEquals(gw, "ateng.cloud.gateway.tenant.platform-tenant-ids", "0");
         assertListEquals(gw, "ateng.cloud.gateway.tenant.super-admin-roles", "super_admin");
         assertForbiddenPrefixes(gw, "spring.datasource.", "ateng.boot.web.", "ateng.boot.satoken.");

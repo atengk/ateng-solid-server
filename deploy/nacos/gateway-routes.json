@@ -90,6 +90,20 @@
     "filters": []
   },
   {
+    "id": "solid-ext-auth-otp",
+    "uri": "lb://ateng-solid-cloud-auth",
+    "order": 0,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/admin/ext/auth-otp/**"
+        }
+      }
+    ],
+    "filters": []
+  },
+  {
     "id": "solid-auth-online",
     "uri": "lb://ateng-solid-cloud-auth",
     "order": -10,

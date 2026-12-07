@@ -77,7 +77,9 @@ class GatewayYamlBaselineTest {
         assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[2]")).isEqualTo("/admin/auth/login");
         assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[3]"))
                 .isEqualTo("/storage/local/download");
-        assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[4]")).isNull();
+        assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[4]"))
+                .isEqualTo("/admin/ext/auth-otp/send");
+        assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[5]")).isNull();
         assertThat(base.getProperty("ateng.cloud.gateway.security.same-token-enabled")).isEqualTo(true);
         assertThat(base.getProperty("ateng.cloud.gateway.security.sa-token-redis-dao-enabled")).isEqualTo(true);
 

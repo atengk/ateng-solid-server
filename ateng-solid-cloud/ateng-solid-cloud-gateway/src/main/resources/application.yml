@@ -67,6 +67,13 @@ spring:
           predicates:
             - Path=/admin/ext/notice/**
         # === EXT:NOTICE_CFG:END ===
+        # === EXT:AUTH_OTP_CFG:START ===
+        - id: solid-ext-auth-otp
+          uri: lb://ateng-solid-cloud-auth
+          order: 0
+          predicates:
+            - Path=/admin/ext/auth-otp/**
+        # === EXT:AUTH_OTP_CFG:END ===
         - id: solid-auth-online
           uri: lb://ateng-solid-cloud-auth
           order: -10
@@ -158,6 +165,9 @@ ateng:
           - /admin/auth/captcha
           - /admin/auth/login
           - /storage/local/download
+          # === EXT:AUTH_OTP_CFG:START ===
+          - /admin/ext/auth-otp/send
+          # === EXT:AUTH_OTP_CFG:END ===
       tenant:
         enabled: true
         header-name: X-Tenant-Id
