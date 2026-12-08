@@ -74,6 +74,13 @@ spring:
           predicates:
             - Path=/admin/ext/auth-otp/**
         # === EXT:AUTH_OTP_CFG:END ===
+        # === EXT:JOB_LOCAL_CFG:START ===
+        - id: solid-ext-job-local
+          uri: lb://ateng-solid-cloud-system
+          order: 0
+          predicates:
+            - Path=/admin/ext/job-local/**
+        # === EXT:JOB_LOCAL_CFG:END ===
         - id: solid-auth-online
           uri: lb://ateng-solid-cloud-auth
           order: -10

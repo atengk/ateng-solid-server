@@ -104,6 +104,20 @@
     "filters": []
   },
   {
+    "id": "solid-ext-job-local",
+    "uri": "lb://ateng-solid-cloud-system",
+    "order": 0,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/admin/ext/job-local/**"
+        }
+      }
+    ],
+    "filters": []
+  },
+  {
     "id": "solid-auth-online",
     "uri": "lb://ateng-solid-cloud-auth",
     "order": -10,

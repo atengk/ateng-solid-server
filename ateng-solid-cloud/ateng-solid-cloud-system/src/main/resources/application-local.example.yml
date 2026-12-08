@@ -86,6 +86,13 @@ ateng:
       heartbeat:
         interval: 25s
     # === EXT:NOTICE_CFG:END ===
+    # === EXT:JOB_LOCAL_CFG:START ===
+    job:
+      local:
+        # 轻量集群动态同步开关（默认 true，无 Redis 时 AUTO 模式自动安全降级 Noop）
+        cluster-sync:
+          enabled: ${SOLID_EXT_JOB_LOCAL_CLUSTER_SYNC_ENABLED:true}
+    # === EXT:JOB_LOCAL_CFG:END ===
   solid:
     tenant:
       enabled: ${SOLID_TENANT_ENABLED:false}
@@ -111,3 +118,12 @@ ateng:
       openapi:
         enabled: ${SOLID_EXT_OPENAPI_ENABLED:false}
       # === EXT:OPENAPI_CFG:END ===
+      # === EXT:JOB_LOCAL_CFG:START ===
+      job-local:
+        # 平台级轻量定时任务管理扩展总开关（默认关闭；本地启用置为 true 或注入 SOLID_EXT_JOB_LOCAL_ENABLED=true）
+        enabled: ${SOLID_EXT_JOB_LOCAL_ENABLED:false}
+        # 内置夜间清理任务默认保留天数（1~3650）
+        log-retention-days: ${SOLID_EXT_JOB_LOCAL_LOG_RETENTION_DAYS:30}
+        # 是否开启内置无副作用回显处理器 solidDemoEchoHandler（dev/test 默认开启，prod 强制建议关闭）
+        demo-handler-enabled: ${SOLID_EXT_JOB_LOCAL_DEMO_HANDLER_ENABLED:false}
+      # === EXT:JOB_LOCAL_CFG:END ===
