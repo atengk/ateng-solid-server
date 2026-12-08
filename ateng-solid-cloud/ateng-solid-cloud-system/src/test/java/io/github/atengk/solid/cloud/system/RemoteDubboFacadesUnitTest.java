@@ -102,8 +102,8 @@ class RemoteDubboFacadesUnitTest {
     }
 
     @Test
-    @DisplayName("RemoteTenantDubboFacade 应当标注 @DubboService 并 1:1 透传全部 3 个方法")
-    void shouldDelegateAll3MethodsOnRemoteTenantDubboFacade() {
+    @DisplayName("RemoteTenantDubboFacade 应当标注 @DubboService 并 1:1 透传全部 4 个方法")
+    void shouldDelegateAll4MethodsOnRemoteTenantDubboFacade() {
         assertThat(RemoteTenantDubboFacade.class.isAnnotationPresent(DubboService.class)).isTrue();
         RemoteTenantService delegate = mock(RemoteTenantService.class);
         RemoteTenantDubboFacade facade = new RemoteTenantDubboFacade(delegate);
@@ -120,6 +120,11 @@ class RemoteDubboFacadesUnitTest {
         when(delegate.isTenantAvailable(2001L)).thenReturn(true);
         assertThat(facade.isTenantAvailable(2001L)).isTrue();
         verify(delegate).isTenantAvailable(2001L);
+
+        List<Long> availableTenantIds = List.of(0L, 2001L);
+        when(delegate.listAvailableTenantIds()).thenReturn(availableTenantIds);
+        assertThat(facade.listAvailableTenantIds()).isSameAs(availableTenantIds);
+        verify(delegate).listAvailableTenantIds();
 
         verifyNoMoreInteractions(delegate);
     }

@@ -5,6 +5,8 @@ import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import lombok.RequiredArgsConstructor;
 import org.apache.dubbo.config.annotation.DubboService;
 
+import java.util.List;
+
 /**
  * 租户认证与可用性远程服务 Dubbo 3 Triple 薄门面，仅 1:1 委托至原生 {@link RemoteTenantService} 实现。
  *
@@ -30,5 +32,10 @@ public class RemoteTenantDubboFacade implements RemoteTenantService {
     @Override
     public boolean isTenantAvailable(Long tenantId) {
         return remoteTenantService.isTenantAvailable(tenantId);
+    }
+
+    @Override
+    public List<Long> listAvailableTenantIds() {
+        return remoteTenantService.listAvailableTenantIds();
     }
 }

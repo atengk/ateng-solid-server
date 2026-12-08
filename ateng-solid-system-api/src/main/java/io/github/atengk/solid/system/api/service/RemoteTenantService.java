@@ -2,6 +2,8 @@ package io.github.atengk.solid.system.api.service;
 
 import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
 
+import java.util.List;
+
 /**
  * 租户认证信息与可用性跨模块远程服务契约。
  *
@@ -33,4 +35,11 @@ public interface RemoteTenantService {
      * @return 可用返回 {@code true}，否则返回 {@code false}
      */
     boolean isTenantAvailable(Long tenantId);
+
+    /**
+     * 查询当前系统中所有有效可用租户主键列表（未逻辑删除、状态正常且尚未过授权有效期，按主键升序排列，包含平台默认租户 {@code 0}）。
+     *
+     * @return 可用租户主键集合（无匹配时返回空集合，严禁返回 {@code null}）
+     */
+    List<Long> listAvailableTenantIds();
 }
