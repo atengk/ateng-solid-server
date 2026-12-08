@@ -28,6 +28,7 @@ import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
@@ -81,7 +82,7 @@ class CloudSystemExtAuthSocialEnabledIntegrationTest {
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
-    private RemoteSocialBindingDubboFacade remoteSocialBindingDubboFacade;
+    private ApplicationContext applicationContext;
 
     @Autowired
     private DomainEventPublisher domainEventPublisher;
@@ -103,6 +104,9 @@ class CloudSystemExtAuthSocialEnabledIntegrationTest {
     @Test
     @DisplayName("开启 ext-auth-social 时应当无 OAuth 密钥迁移建表、打通 Dubbo 门面/UserDeletedEvent 与个人绑定接口")
     void shouldMigrateBindCascadeDeleteAndProtectBindingsEndpointInCloudSystem() throws Exception {
+        // facade 包下 @DubboService 门面被隔离出按类型自动装配候选集，测试通过容器显式获取验证真实暴露的门面 Bean
+        RemoteSocialBindingDubboFacade remoteSocialBindingDubboFacade =
+                applicationContext.getBean(RemoteSocialBindingDubboFacade.class);
         Integer tableCount = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE LOWER(TABLE_NAME) IN "
                         + "('ext_user_social', 'flyway_schema_history_ext_auth_social')",

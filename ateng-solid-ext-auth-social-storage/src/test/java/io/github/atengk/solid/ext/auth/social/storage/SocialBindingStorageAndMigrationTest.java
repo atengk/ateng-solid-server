@@ -29,6 +29,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -211,6 +212,20 @@ class SocialBindingStorageAndMigrationTest {
                 .build());
         verify(extUserSocialMapper).deleteByIds(List.of(7001L));
 
+        // 验证无作用域平台 (externalScope=""/"   "/null) 写入及查询均规范化为空串而非 null
+        when(extUserSocialMapper.selectOne(any())).thenReturn(null, null);
+        storageService.bind(BindSocialAccountCommand.builder()
+                .tenantId(0L)
+                .userId(1L)
+                .providerKey("github")
+                .providerType("GITHUB")
+                .externalScope("")
+                .externalUserId("gh-empty-scope")
+                .build());
+        ArgumentCaptor<ExtUserSocial> insertedCaptor = ArgumentCaptor.forClass(ExtUserSocial.class);
+        verify(extUserSocialMapper).insert(insertedCaptor.capture());
+        assertThat(insertedCaptor.getValue().getExternalScope()).isEmpty();
+
         StaticListableBeanFactory beanFactory = new StaticListableBeanFactory();
         SolidTenantProperties tenantProps = new SolidTenantProperties();
         tenantProps.setEnabled(true);
@@ -265,13 +280,16 @@ class SocialBindingStorageAndMigrationTest {
                 "SELECT COUNT(*) FROM flyway_schema_history_ext_auth_social WHERE success = TRUE",
                 Integer.class
         );
-        Integer indexCount = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM INFORMATION_SCHEMA.INDEXES WHERE LOWER(TABLE_NAME) = 'ext_user_social' "
-                        + "AND LOWER(INDEX_NAME) IN ('uk_ext_user_social_identity_deleted', 'uk_ext_user_social_user_provider_deleted')",
-                Integer.class
-        );
+        String uniqueCheckSql = "mysql".equals(vendor)
+                ? "SELECT COUNT(DISTINCT LOWER(CONSTRAINT_NAME)) FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS "
+                        + "WHERE LOWER(TABLE_NAME) = 'ext_user_social' AND UPPER(CONSTRAINT_TYPE) = 'UNIQUE' "
+                        + "AND LOWER(CONSTRAINT_NAME) IN ('uk_ext_user_social_identity_deleted', 'uk_ext_user_social_user_provider_deleted')"
+                : "SELECT COUNT(DISTINCT LOWER(INDEX_NAME)) FROM INFORMATION_SCHEMA.INDEXES "
+                        + "WHERE LOWER(TABLE_NAME) = 'ext_user_social' "
+                        + "AND LOWER(INDEX_NAME) IN ('uk_ext_user_social_identity_deleted', 'uk_ext_user_social_user_provider_deleted')";
+        Integer indexCount = jdbc.queryForObject(uniqueCheckSql, Integer.class);
         assertThat(tableCount).isEqualTo(1);
         assertThat(historyCount).isGreaterThanOrEqualTo(1);
-        assertThat(indexCount).isGreaterThanOrEqualTo(2);
+        assertThat(indexCount).isEqualTo(2);
     }
 }

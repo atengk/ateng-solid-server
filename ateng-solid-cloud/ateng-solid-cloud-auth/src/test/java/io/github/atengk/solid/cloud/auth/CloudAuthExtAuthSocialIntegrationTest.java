@@ -83,6 +83,7 @@ class CloudAuthExtAuthSocialIntegrationTest {
                 SolidCloudAuthApplication.class, DisabledCloudSocialStubsConfig.class)
                 .profiles("test")
                 .run(
+                        "--spring.profiles.active=test",
                         "--server.port=0",
                         "--ateng.solid.cloud.dubbo.consumer-enabled=false"
                 )) {
@@ -114,6 +115,7 @@ class CloudAuthExtAuthSocialIntegrationTest {
                 SolidCloudAuthApplication.class, EnabledCloudSocialStubsConfig.class)
                 .profiles("test")
                 .run(
+                        "--spring.profiles.active=test",
                         "--server.port=0",
                         "--ateng.solid.cloud.dubbo.consumer-enabled=false",
                         "--ateng.solid.tenant.enabled=false",

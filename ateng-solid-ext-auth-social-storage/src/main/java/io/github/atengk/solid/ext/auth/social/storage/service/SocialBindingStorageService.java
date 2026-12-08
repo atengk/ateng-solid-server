@@ -37,6 +37,7 @@ import java.util.Objects;
 public class SocialBindingStorageService implements RemoteSocialBindingService {
 
     private static final String SYSTEM_OPERATOR = "SYSTEM";
+    private static final int MAX_SCOPE_LENGTH = 255;
     private static final int MAX_ID_FIELD_LENGTH = 191;
     private static final int MAX_DISPLAY_NAME_LENGTH = 128;
     private static final int MAX_AVATAR_URL_LENGTH = 512;
@@ -393,7 +394,11 @@ public class SocialBindingStorageService implements RemoteSocialBindingService {
     }
 
     private static String normalizeScope(String externalScope) {
-        return externalScope == null ? "" : trimToMaxLength(externalScope, 255);
+        if (!StringUtils.hasText(externalScope)) {
+            return "";
+        }
+        String trimmed = externalScope.trim();
+        return trimmed.length() > MAX_SCOPE_LENGTH ? trimmed.substring(0, MAX_SCOPE_LENGTH) : trimmed;
     }
 
     private static String normalizeRequiredExternalId(String externalUserId, String errorMsg) {

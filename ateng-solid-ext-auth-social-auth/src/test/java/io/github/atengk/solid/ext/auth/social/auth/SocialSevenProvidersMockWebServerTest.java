@@ -108,7 +108,7 @@ class SocialSevenProvidersMockWebServerTest {
     void shouldExecuteSevenProvidersAndB50CallbackReplayOffline() {
         SolidExtAuthSocialProperties extProps = buildAllSevenProvidersProperties();
         AtengSocialProperties bootProps = new AtengSocialProperties();
-        bootProps.setAllowedRedirectDomains(List.of("http://localhost:28001"));
+        bootProps.setAllowedRedirectDomains(List.of("localhost"));
 
         RestClientSocialHttpClient httpClient = new RestClientSocialHttpClient();
         String mockBaseUrl = mockWebServer.url("/").toString().replaceAll("/$", "");
@@ -162,7 +162,7 @@ class SocialSevenProvidersMockWebServerTest {
         NormalizedSocialIdentity feishuId = normalizer.normalize("feishu", "FEISHU", feishuRes.getSocialUser());
         assertThat(feishuId.externalScope()).isEqualTo("fs-tenant-1");
         assertThat(feishuId.externalUserId()).isEqualTo("fs-union-1");
-        assertThat(CAPTURED_TOKEN_BODIES.get("feishu")).contains(encodeForm(TEST_CALLBACK_URI));
+        assertThat(CAPTURED_TOKEN_BODIES.get("feishu")).contains("\"redirect_uri\":\"" + TEST_CALLBACK_URI + "\"");
 
         // 4. WECHAT_OPEN: externalScope 固定 "", 优先 unionId，若非 http 头像则置 null
         SocialExchangeResult wechatRes = runAuthAndExchange(template, "wechat-open", "wx-code");

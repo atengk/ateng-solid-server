@@ -58,6 +58,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -386,6 +387,7 @@ class SocialAuthServiceGrantAndHookTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(ex -> ((BusinessException) ex).getCode())
                 .isEqualTo(ExtAuthSocialResultCode.SOCIAL_ACCOUNT_ALREADY_BOUND.getCode());
+        verify(kernel, times(1)).clearLoginFailure(eq(2001L), eq("admin"), eq("social-bind:10"));
 
         // 5. 绑定成功分支
         Mockito.reset(bindingService);
@@ -396,7 +398,7 @@ class SocialAuthServiceGrantAndHookTest {
                 principal
         );
         verify(bindingService).bind(any(BindSocialAccountCommand.class));
-        verify(kernel).clearLoginFailure(eq(2001L), eq("admin"), eq("social-bind:10"));
+        verify(kernel, times(2)).clearLoginFailure(eq(2001L), eq("admin"), eq("social-bind:10"));
     }
 
     private static SolidExtAuthSocialProperties enabledGithubProps() {
