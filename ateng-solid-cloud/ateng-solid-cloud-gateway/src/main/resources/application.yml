@@ -81,6 +81,18 @@ spring:
           predicates:
             - Path=/admin/ext/job-local/**
         # === EXT:JOB_LOCAL_CFG:END ===
+        # === EXT:AUTH_SOCIAL_CFG:START ===
+        - id: solid-ext-auth-social-bindings
+          uri: lb://ateng-solid-cloud-system
+          order: -10
+          predicates:
+            - Path=/admin/ext/auth-social/bindings/**
+        - id: solid-ext-auth-social
+          uri: lb://ateng-solid-cloud-auth
+          order: 0
+          predicates:
+            - Path=/admin/ext/auth-social/**
+        # === EXT:AUTH_SOCIAL_CFG:END ===
         - id: solid-auth-online
           uri: lb://ateng-solid-cloud-auth
           order: -10
@@ -175,6 +187,10 @@ ateng:
           # === EXT:AUTH_OTP_CFG:START ===
           - /admin/ext/auth-otp/send
           # === EXT:AUTH_OTP_CFG:END ===
+          # === EXT:AUTH_SOCIAL_CFG:START ===
+          - /admin/ext/auth-social/authorize
+          - /admin/ext/auth-social/callback
+          # === EXT:AUTH_SOCIAL_CFG:END ===
       tenant:
         enabled: true
         header-name: X-Tenant-Id

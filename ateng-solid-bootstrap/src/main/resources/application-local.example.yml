@@ -111,6 +111,11 @@ ateng:
         cluster-sync:
           enabled: ${SOLID_EXT_JOB_LOCAL_CLUSTER_SYNC_ENABLED:true}
     # === EXT:JOB_LOCAL_CFG:END ===
+    # === EXT:AUTH_SOCIAL_CFG:START ===
+    social:
+      # 默认非侵入关闭，防止引入 ext-auth-social-auth 后压制下游 biz-*；启用社交登录时改为 true
+      enabled: ${SOLID_SOCIAL_BOOT_ENABLED:false}
+    # === EXT:AUTH_SOCIAL_CFG:END ===
 
   solid:
     tenant:
@@ -217,8 +222,31 @@ ateng:
       # === EXT:JOB_LOCAL_CFG:END ===
       # === EXT:AUTH_SOCIAL_CFG:START ===
       auth-social:
-        # 社交 OAuth2 / OIDC 登录与账号绑定扩展总开关（默认关闭；本地启用置为 true 或注入 SOLID_EXT_AUTH_SOCIAL_ENABLED=true）
+        # 社交 OAuth2 / OIDC 登录与账号绑定扩展总开关（默认关闭；启用置为 true 并同步开启 SOLID_SOCIAL_BOOT_ENABLED=true）
         enabled: ${SOLID_EXT_AUTH_SOCIAL_ENABLED:false}
+        # 精确动态回调 Origin 白名单（示例 ["http://localhost:28000", "http://localhost:28001"]，生产严禁含通配符 *）
+        allowed-redirect-origins: []
+        login-ticket-expire-seconds: 60
+        bind-ticket-expire-seconds: 600
+        in-memory-max-entries: 10000
+        reject-snapshot-user: true
+        # providers:
+        #   github:
+        #     enabled: true
+        #     provider: GITHUB
+        #     display-name: GitHub
+        #     sort: 10
+        #     client-id: ${SOLID_SOCIAL_GITHUB_CLIENT_ID:YOUR_SOCIAL_GITHUB_CLIENT_ID}
+        #     client-secret: ${SOLID_SOCIAL_GITHUB_CLIENT_SECRET:YOUR_SOCIAL_GITHUB_CLIENT_SECRET}
+        #   oidc-keycloak:
+        #     enabled: false
+        #     provider: OIDC
+        #     display-name: 企业 OIDC
+        #     sort: 20
+        #     client-id: ${SOLID_SOCIAL_OIDC_CLIENT_ID:YOUR_SOCIAL_OIDC_CLIENT_ID}
+        #     client-secret: ${SOLID_SOCIAL_OIDC_CLIENT_SECRET:YOUR_SOCIAL_OIDC_CLIENT_SECRET}
+        #     oidc:
+        #       issuer-uri: ${SOLID_SOCIAL_OIDC_ISSUER_URI:}
       # === EXT:AUTH_SOCIAL_CFG:END ===
     auth:
       # 是否开启登录图形验证码（本地调试可设为 false 免输验证码）

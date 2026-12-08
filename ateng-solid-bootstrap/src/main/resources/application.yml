@@ -140,6 +140,10 @@ ateng:
           - otpCode
           - ticket
           - socialBindTicket
+          - authCode
+          - state
+          - loginTicket
+          - bindTicket
       security-headers:
         enabled: true
         content-type-options: true
@@ -309,6 +313,10 @@ ateng:
         cluster-sync:
           enabled: ${SOLID_EXT_JOB_LOCAL_CLUSTER_SYNC_ENABLED:true}
     # === EXT:JOB_LOCAL_CFG:END ===
+    # === EXT:AUTH_SOCIAL_CFG:START ===
+    social:
+      enabled: ${SOLID_SOCIAL_BOOT_ENABLED:false}
+    # === EXT:AUTH_SOCIAL_CFG:END ===
   solid:
     tenant:
       enabled: ${SOLID_TENANT_ENABLED:false}
@@ -384,6 +392,11 @@ ateng:
       # === EXT:AUTH_SOCIAL_CFG:START ===
       auth-social:
         enabled: ${SOLID_EXT_AUTH_SOCIAL_ENABLED:false}
+        allowed-redirect-origins: []
+        login-ticket-expire-seconds: 60
+        bind-ticket-expire-seconds: 600
+        in-memory-max-entries: 10000
+        reject-snapshot-user: true
       # === EXT:AUTH_SOCIAL_CFG:END ===
 
 logging:

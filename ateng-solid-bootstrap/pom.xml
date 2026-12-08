@@ -62,6 +62,10 @@
         <!-- === EXT:AUTH_SOCIAL_DEP:START === -->
         <dependency>
             <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-solid-ext-auth-social-auth</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.atengk</groupId>
             <artifactId>ateng-solid-ext-auth-social-storage</artifactId>
         </dependency>
         <!-- === EXT:AUTH_SOCIAL_DEP:END === -->

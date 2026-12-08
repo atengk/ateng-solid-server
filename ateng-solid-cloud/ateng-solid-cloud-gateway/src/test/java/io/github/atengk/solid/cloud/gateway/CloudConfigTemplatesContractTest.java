@@ -394,7 +394,9 @@ class CloudConfigTemplatesContractTest {
                 "/admin/auth/captcha",
                 "/admin/auth/login",
                 "/storage/local/download",
-                "/admin/ext/auth-otp/send"
+                "/admin/ext/auth-otp/send",
+                "/admin/ext/auth-social/authorize",
+                "/admin/ext/auth-social/callback"
         );
         assertListEquals(gw, "ateng.cloud.gateway.tenant.platform-tenant-ids", "0");
         assertListEquals(gw, "ateng.cloud.gateway.tenant.super-admin-roles", "super_admin");

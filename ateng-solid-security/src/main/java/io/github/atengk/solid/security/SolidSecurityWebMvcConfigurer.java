@@ -26,7 +26,9 @@ public class SolidSecurityWebMvcConfigurer implements WebMvcConfigurer {
                         "/admin/auth/captcha",
                         "/admin/auth/login",
                         "/admin/auth/logout",
-                        "/admin/ext/auth-otp/send"
+                        "/admin/ext/auth-otp/send",
+                        "/admin/ext/auth-social/authorize",
+                        "/admin/ext/auth-social/callback"
                 )
                 .order(TENANT_AVAILABILITY_INTERCEPTOR_ORDER);
     }

@@ -41,6 +41,32 @@ ateng:
       trusted-proxies: ${SOLID_TRUSTED_PROXIES:}
       cors:
         enabled: false
+      operate-log:
+        default-exclude-params:
+          - password
+          - passwd
+          - pwd
+          - oldPassword
+          - newPassword
+          - confirmPassword
+          - secret
+          - token
+          - accessToken
+          - refreshToken
+          - authorization
+          - phone
+          - email
+          - adminPassword
+          - configValue
+          - extras
+          - code
+          - otpCode
+          - ticket
+          - socialBindTicket
+          - authCode
+          - state
+          - loginTicket
+          - bindTicket
       shutdown:
         enabled: true
         drain-timeout: 5s
@@ -93,6 +119,10 @@ ateng:
     sms:
       enabled: ${SOLID_SMS_ENABLED:false}
     # === EXT:AUTH_OTP_CFG:END ===
+    # === EXT:AUTH_SOCIAL_CFG:START ===
+    social:
+      enabled: ${SOLID_SOCIAL_BOOT_ENABLED:false}
+    # === EXT:AUTH_SOCIAL_CFG:END ===
   solid:
     tenant:
       enabled: ${SOLID_TENANT_ENABLED:false}
@@ -132,6 +162,15 @@ ateng:
           brand-name: Ateng Solid
           dev-log-only: false
       # === EXT:AUTH_OTP_CFG:END ===
+      # === EXT:AUTH_SOCIAL_CFG:START ===
+      auth-social:
+        enabled: ${SOLID_EXT_AUTH_SOCIAL_ENABLED:false}
+        allowed-redirect-origins: []
+        login-ticket-expire-seconds: 60
+        bind-ticket-expire-seconds: 600
+        in-memory-max-entries: 10000
+        reject-snapshot-user: true
+      # === EXT:AUTH_SOCIAL_CFG:END ===
     cloud:
       dubbo:
         consumer-enabled: true

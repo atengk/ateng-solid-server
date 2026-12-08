@@ -135,6 +135,11 @@ ateng:
         cluster-sync:
           enabled: ${SOLID_EXT_JOB_LOCAL_CLUSTER_SYNC_ENABLED:true}
     # === EXT:JOB_LOCAL_CFG:END ===
+    # === EXT:AUTH_SOCIAL_CFG:START ===
+    social:
+      # 认证壳启用社交登录时设为 true；默认 false 避免未启用扩展时触发底座全局配置
+      enabled: ${SOLID_SOCIAL_BOOT_ENABLED:false}
+    # === EXT:AUTH_SOCIAL_CFG:END ===
 
   solid:
     tenant:
@@ -237,6 +242,24 @@ ateng:
         # 是否开启内置无副作用回显处理器 solidDemoEchoHandler（dev/test 默认开启，prod 强制建议关闭）
         demo-handler-enabled: ${SOLID_EXT_JOB_LOCAL_DEMO_HANDLER_ENABLED:false}
       # === EXT:JOB_LOCAL_CFG:END ===
+      # === EXT:AUTH_SOCIAL_CFG:START ===
+      auth-social:
+        # 社交 OAuth2 / OIDC 登录与账号绑定扩展总开关（默认关闭；认证壳启用时同步置 SOLID_SOCIAL_BOOT_ENABLED=true）
+        enabled: ${SOLID_EXT_AUTH_SOCIAL_ENABLED:false}
+        allowed-redirect-origins: []
+        login-ticket-expire-seconds: 60
+        bind-ticket-expire-seconds: 600
+        in-memory-max-entries: 10000
+        reject-snapshot-user: true
+        # providers:
+        #   github:
+        #     enabled: true
+        #     provider: GITHUB
+        #     display-name: GitHub
+        #     sort: 10
+        #     client-id: ${SOLID_SOCIAL_GITHUB_CLIENT_ID:YOUR_SOCIAL_GITHUB_CLIENT_ID}
+        #     client-secret: ${SOLID_SOCIAL_GITHUB_CLIENT_SECRET:YOUR_SOCIAL_GITHUB_CLIENT_SECRET}
+      # === EXT:AUTH_SOCIAL_CFG:END ===
     auth:
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}
       # 在线会话不透明句柄 AES-256-GCM 签名密钥（认证与系统壳集群部署必须固定一致）

@@ -42,6 +42,11 @@ ateng:
       enabled: ${SOLID_SMS_ENABLED:false}
       default-channel: ${SOLID_SMS_DEFAULT_CHANNEL:}
     # === EXT:AUTH_OTP_CFG:END ===
+    # === EXT:AUTH_SOCIAL_CFG:START ===
+    social:
+      # 为避免引入 ext-auth-social-auth 后强行接管底座，认证壳默认关闭；开启社交登录时置为 true
+      enabled: ${SOLID_SOCIAL_BOOT_ENABLED:false}
+    # === EXT:AUTH_SOCIAL_CFG:END ===
   solid:
     tenant:
       enabled: ${SOLID_TENANT_ENABLED:false}
@@ -80,3 +85,20 @@ ateng:
           brand-name: Ateng Solid
           dev-log-only: false
       # === EXT:AUTH_OTP_CFG:END ===
+      # === EXT:AUTH_SOCIAL_CFG:START ===
+      auth-social:
+        enabled: ${SOLID_EXT_AUTH_SOCIAL_ENABLED:false}
+        allowed-redirect-origins: []
+        login-ticket-expire-seconds: 60
+        bind-ticket-expire-seconds: 600
+        in-memory-max-entries: 10000
+        reject-snapshot-user: true
+        # providers:
+        #   github:
+        #     enabled: true
+        #     provider: GITHUB
+        #     display-name: GitHub
+        #     sort: 10
+        #     client-id: ${SOLID_SOCIAL_GITHUB_CLIENT_ID:YOUR_SOCIAL_GITHUB_CLIENT_ID}
+        #     client-secret: ${SOLID_SOCIAL_GITHUB_CLIENT_SECRET:YOUR_SOCIAL_GITHUB_CLIENT_SECRET}
+      # === EXT:AUTH_SOCIAL_CFG:END ===

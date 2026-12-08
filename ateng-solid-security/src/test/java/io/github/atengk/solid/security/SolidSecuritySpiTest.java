@@ -186,7 +186,9 @@ class SolidSecuritySpiTest {
                 "/admin/auth/captcha",
                 "/admin/auth/login",
                 "/admin/auth/logout",
-                "/admin/ext/auth-otp/send"
+                "/admin/ext/auth-otp/send",
+                "/admin/ext/auth-social/authorize",
+                "/admin/ext/auth-social/callback"
         );
         verify(registration).order(10);
     }

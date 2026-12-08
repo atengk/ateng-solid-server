@@ -15,6 +15,9 @@
 - **[Ext Notice 通知公告中心](./ateng-solid-ext-notice/CONTEXT.md)**（`ateng-solid-ext-notice`）：Wave 1 可插拔消息扩展（`/admin/ext/notice/**`、错误码段 `111000~111999`、独立 Flyway `ext_notice` 与种子 `52000~52006`），承载公告与站内信、全员零扇出与惰性回执、双视角隔离及可选 SSE 实时推流；受 `ArchitectureGuardTest` 规则 18 强制仅依赖 `common` 与 `system-api`。
 - **[Ext OpenAPI 开发期文档开关](./ateng-solid-ext-openapi/CONTEXT.md)**（`ateng-solid-ext-openapi`）：Wave 1 开发期可插拔接口文档扩展（零数据表、零种子、零错误码段），承载多环境开关联动、`prod` 三重物理熔断、`satoken-admin` 安全方案与非空三分组收敛，并仅在单体非生产态向前端暴露同源内嵌方案 B1 能力标记；受 `ArchitectureGuardTest` 规则 16 / 18 守护。
 - **[Ext Auth OTP 验证码登录扩展](./ateng-solid-ext-auth-otp/CONTEXT.md)**（`ateng-solid-ext-auth-otp`）：Wave 2 短信与邮箱双通道验证码登录扩展（`/admin/ext/auth-otp/**`、错误码段 `112000~112999`、零数据表与零菜单种子），承载三维隔离验证码存储、静默防枚举与双层发信熔断；单体挂 `bootstrap`、Cloud 挂 `cloud-auth`，受 `ArchitectureGuardTest` 规则 18 与 `CloudAuthArchitectureGuardTest` 守护。
+- **[Ext Auth Social 社交登录纯契约](./ateng-solid-ext-auth-social-api/CONTEXT.md)**（`ateng-solid-ext-auth-social-api`）：Wave 2 第三方 OAuth2/OIDC 社交登录纯契约模块（错误码段 `113000~113999`，零实现、零 Spring Web/MyBatis/Flyway 依赖），定义 `RemoteSocialBindingService` 3 项 `ownerTenantId` 显式作用域契约、`SocialBindingDTO` 与 `BindSocialAccountCommand`/`TouchSocialLoginCommand`，供认证切片与存储切片对称消费实现。
+- **[Ext Auth Social 认证切片](./ateng-solid-ext-auth-social-auth/CONTEXT.md)**（`ateng-solid-ext-auth-social-auth`）：Wave 2 第三方社交登录认证与首次绑定编排扩展（`/admin/ext/auth-social/{authorize,callback}`、零数据表/Flyway），承载 7 平台标准化身份规整（`SocialIdentityNormalizer`）、`SocialTicketStore` 一次性票据、`grantType="social"` 免密签发、登录后即时绑定钩子 `SocialBindPostAuthenticateHook` 及 `prod` 6 项启动 Fail-Fast 守卫；单体挂 `bootstrap`、Cloud 挂 `cloud-auth`，受 `ArchitectureGuardTest` 与 `CloudAuthArchitectureGuardTest` 守护。
+- **[Ext Auth Social 存储与个人绑定](./ateng-solid-ext-auth-social-storage/CONTEXT.md)**（`ateng-solid-ext-auth-social-storage`）：Wave 2 社交绑定持久化与个人中心管理扩展（`/admin/ext/auth-social/bindings/**`、独立 Flyway `ext_auth_social` `order=130`、`ext_user_social` 物理行隔离 `owner_tenant_id`），承载已登录用户绑定查询/解绑、`RemoteSocialBindingService` 存储实现与 `UserDeletedEvent` 级联物理删绑；单体挂 `bootstrap`、Cloud 挂 `cloud-system` 并暴露无状态 `@DubboService` 门面，仅依赖 `common`、`system-api` 与 `ext-auth-social-api`。
 - **[Ext Job Local 轻量定时任务管理](./ateng-solid-ext-job-local/CONTEXT.md)**（`ateng-solid-ext-job-local`）：Wave 2 平台级轻量定时任务与执行日志管理扩展（`/admin/ext/job-local/**`、错误码段 `114000~114999`、独立 Flyway `ext_job_local` 与平台专属种子 `53000~53006` `platform_only=1`），承载 `@LocalJob` 静态纳管、`SolidLocalJobHandler` 白名单动态任务、异步微批日志与集群单调快照及 ANSI 两步日志清理；单体挂 `bootstrap`、Cloud 挂 `cloud-system` 且网关配 `solid-ext-job-local` 零匿名独立路由，受 `ArchitectureGuardTest` 规则 18 强制仅依赖 `common` 与 `system-api`。
 - **[Bootstrap 单体装配中心](./ateng-solid-bootstrap/CONTEXT.md)**（`ateng-solid-bootstrap`）：单体聚合主启动宿主、五档配置文件（`application*.yml`）、本地事件桥接及 18 条共享核 ArchUnit 架构守卫集成点，与同仓 `ateng-solid-cloud/*` 微服务启动壳长期并存。
 - **[Cloud 微服务启动壳群](./ateng-solid-cloud/CONTEXT.md)**（`ateng-solid-cloud/{gateway,auth,system}`）：基于 `ateng-cloud` 极简三件套（`gateway` + `nacos` + `dubbo`）的分布式启动壳群，仅承载边缘网关鉴权/路由、薄 `@DubboService` 门面（`autowireCandidate=false`）、跨服异步审计桥接、3 套壳边界 ArchUnit 守卫、`dubbo.application.register-mode: interface` 多协议注册隔离与停机/双端口隐身装配。
@@ -35,6 +38,9 @@ flowchart TD
     EXT_NOTICE["ateng-solid-ext-notice<br/>(/admin/ext/notice/** · 111xxx)"]
     EXT_OPENAPI["ateng-solid-ext-openapi<br/>(零库零表 · B1 同源文档 · prod 熔断)"]
     EXT_OTP["ateng-solid-ext-auth-otp<br/>(/admin/ext/auth-otp/** · 112xxx · 零库表)"]
+    EXT_SOCIAL_API["ateng-solid-ext-auth-social-api<br/>(RemoteSocialBindingService · 113xxx · 纯契约)"]
+    EXT_SOCIAL_AUTH["ateng-solid-ext-auth-social-auth<br/>(/authorize & /callback · 无库)"]
+    EXT_SOCIAL_STORAGE["ateng-solid-ext-auth-social-storage<br/>(/bindings/** · ext_user_social)"]
     EXT_JOB_LOCAL["ateng-solid-ext-job-local<br/>(/admin/ext/job-local/** · 114xxx · 平台专属)"]
     SYS["ateng-solid-system<br/>(/admin/system/** · sys_*)"]
     SEC["ateng-solid-security<br/>(跨壳安全护栏 · 零持久层)"]
@@ -46,6 +52,8 @@ flowchart TD
     BOOT --> EXT_NOTICE
     BOOT --> EXT_OPENAPI
     BOOT --> EXT_OTP
+    BOOT --> EXT_SOCIAL_AUTH
+    BOOT --> EXT_SOCIAL_STORAGE
     BOOT --> EXT_JOB_LOCAL
     BOOT --> SYS
     BOOT --> SEC
@@ -53,10 +61,12 @@ flowchart TD
     CAUTH --> AUTH
     CAUTH --> EXT_OPENAPI
     CAUTH --> EXT_OTP
+    CAUTH --> EXT_SOCIAL_AUTH
     CAUTH --> SEC
     CSYS --> EXT_FILE
     CSYS --> EXT_NOTICE
     CSYS --> EXT_OPENAPI
+    CSYS --> EXT_SOCIAL_STORAGE
     CSYS --> EXT_JOB_LOCAL
     CSYS --> SYS
     CSYS --> SEC
@@ -65,22 +75,30 @@ flowchart TD
     EXT_FILE -->|仅依赖纯契约| SYS_API
     EXT_NOTICE -->|仅依赖纯契约| SYS_API
     EXT_OTP -->|仅依赖纯契约| SYS_API
+    EXT_SOCIAL_AUTH -->|仅依赖纯契约| SYS_API
+    EXT_SOCIAL_STORAGE -->|仅依赖纯契约| SYS_API
     EXT_JOB_LOCAL -->|仅依赖纯契约| SYS_API
     SYS -->|实现契约| SYS_API
     SEC -->|仅依赖纯契约| SYS_API
+    EXT_SOCIAL_AUTH -->|消费契约| EXT_SOCIAL_API
+    EXT_SOCIAL_STORAGE -->|实现契约| EXT_SOCIAL_API
+    EXT_SOCIAL_STORAGE -->|响应 UserDeletedEvent| COMMON
+    SYS -->|发布 UserDeletedEvent| COMMON
     AUTH --> COMMON
     EXT_FILE --> COMMON
     EXT_NOTICE --> COMMON
     EXT_OPENAPI --> COMMON
     EXT_OTP --> COMMON
+    EXT_SOCIAL_AUTH --> COMMON
+    EXT_SOCIAL_API --> COMMON
     EXT_JOB_LOCAL --> COMMON
     SYS --> COMMON
     SEC --> COMMON
     SYS_API --> COMMON
 
-    GW -.->|"HTTP /admin/auth/** + SA-SAME-TOKEN"| CAUTH
-    GW -.->|"HTTP /admin/{system,ext}/** & /storage/local/download"| CSYS
-    CAUTH -.->|"Dubbo 3 Triple + 异步审计 RPC"| CSYS
+    GW -.->|"HTTP /admin/{auth,ext/auth-otp,ext/auth-social/{authorize,callback}}/** + SA-SAME-TOKEN"| CAUTH
+    GW -.->|"HTTP /admin/{system,ext}/** & ext/auth-social/bindings/** (-10) & /storage/local/download"| CSYS
+    CAUTH -.->|"Dubbo 3 Triple + 异步审计 + RemoteSocialBindingService"| CSYS
 ```
 
 ### 模块边界与演进铁律

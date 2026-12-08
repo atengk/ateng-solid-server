@@ -196,6 +196,10 @@ ateng:
           - otpCode
           - ticket
           - socialBindTicket
+          - authCode
+          - state
+          - loginTicket
+          - bindTicket
       security-headers:
         enabled: true
         content-type-options: true

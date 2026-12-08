@@ -75,6 +75,32 @@ ateng:
       trusted-proxies: ${SOLID_TRUSTED_PROXIES:}
       cors:
         enabled: false
+      operate-log:
+        default-exclude-params:
+          - password
+          - passwd
+          - pwd
+          - oldPassword
+          - newPassword
+          - confirmPassword
+          - secret
+          - token
+          - accessToken
+          - refreshToken
+          - authorization
+          - phone
+          - email
+          - adminPassword
+          - configValue
+          - extras
+          - code
+          - otpCode
+          - ticket
+          - socialBindTicket
+          - authCode
+          - state
+          - loginTicket
+          - bindTicket
       enum:
         enabled: true
         endpoint-enabled: false
