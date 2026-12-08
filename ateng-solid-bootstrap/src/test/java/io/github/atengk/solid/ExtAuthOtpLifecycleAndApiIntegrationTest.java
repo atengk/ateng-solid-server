@@ -104,6 +104,7 @@ class ExtAuthOtpLifecycleAndApiIntegrationTest {
         try (ConfigurableApplicationContext ctx = new SpringApplicationBuilder(SolidApplication.class)
                 .profiles("test")
                 .run(
+                        "--spring.profiles.active=test",
                         "--server.port=0",
                         "--spring.flyway.enabled=true",
                         "--spring.datasource.url=" + dbOff,
@@ -147,6 +148,7 @@ class ExtAuthOtpLifecycleAndApiIntegrationTest {
         try (ConfigurableApplicationContext ctx = new SpringApplicationBuilder(SolidApplication.class)
                 .profiles("test")
                 .run(
+                        "--spring.profiles.active=test",
                         "--server.port=0",
                         "--spring.flyway.enabled=true",
                         "--spring.datasource.url=" + dbNoChannel,
@@ -185,6 +187,7 @@ class ExtAuthOtpLifecycleAndApiIntegrationTest {
                 SolidApplication.class, CapturingChannelStubConfig.class)
                 .profiles("test")
                 .run(
+                        "--spring.profiles.active=test",
                         "--server.port=0",
                         "--spring.flyway.enabled=true",
                         "--spring.datasource.url=" + dbOn,
@@ -451,6 +454,7 @@ class ExtAuthOtpLifecycleAndApiIntegrationTest {
                 SolidApplication.class, CapturingChannelStubConfig.class)
                 .profiles("test")
                 .run(
+                        "--spring.profiles.active=test",
                         "--server.port=0",
                         "--spring.flyway.enabled=true",
                         "--spring.datasource.url=" + dbStrict,

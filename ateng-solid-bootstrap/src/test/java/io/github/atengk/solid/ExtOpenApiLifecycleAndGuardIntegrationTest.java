@@ -176,6 +176,7 @@ class ExtOpenApiLifecycleAndGuardIntegrationTest {
         assertThatThrownBy(() -> new SpringApplicationBuilder(SolidApplication.class)
                 .profiles("prod")
                 .run(
+                        "--spring.profiles.active=prod",
                         "--spring.main.web-application-type=none",
                         "--ateng.solid.ext.openapi.enabled=true"
                 ))
@@ -191,6 +192,7 @@ class ExtOpenApiLifecycleAndGuardIntegrationTest {
         return new SpringApplicationBuilder(SolidApplication.class)
                 .profiles("test")
                 .run(
+                        "--spring.profiles.active=test",
                         "--server.port=0",
                         "--spring.flyway.enabled=true",
                         "--spring.datasource.url=" + dbUrl,

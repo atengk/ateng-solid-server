@@ -95,7 +95,8 @@ class SystemApiContractTest {
         assertThat(declaredMethodNames(RemoteTenantService.class)).containsExactlyInAnyOrder(
                 "getTenantByCode",
                 "getTenantById",
-                "isTenantAvailable"
+                "isTenantAvailable",
+                "listAvailableTenantIds"
         );
 
         assertThat(declaredMethodNames(RemotePermissionService.class)).containsExactlyInAnyOrder(

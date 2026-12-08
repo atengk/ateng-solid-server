@@ -158,7 +158,7 @@ class CloudSystemExtJobLocalEnabledIntegrationTest {
                             .header(ADMIN_TOKEN_HEADER, adminToken))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
-                    .andExpect(jsonPath("$.data.lockProviderType").isString());
+                    .andExpect(jsonPath("$.data.clusterLockType").isString());
         } finally {
             LoginHelper.logoutByTokenValue(SolidConstants.ADMIN_LOGIN_TYPE, adminToken);
         }
