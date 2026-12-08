@@ -6,7 +6,10 @@ import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.core.util.PasswordUtil;
 import io.github.atengk.boot.mybatisplus.context.DataPermissionContextHolder;
+import io.github.atengk.boot.web.trace.TraceUtil;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
+import io.github.atengk.solid.common.event.DomainEventPublisher;
+import io.github.atengk.solid.common.event.UserDeletedEvent;
 import io.github.atengk.solid.common.result.CommonBizResultCode;
 import io.github.atengk.solid.system.api.result.SystemResultCode;
 import io.github.atengk.solid.system.entity.SysUser;
@@ -53,6 +56,7 @@ public class SysUserService {
     private final SolidDataPermissionHandler dataPermissionHandler;
     private final RbacPrivilegeGuard rbacPrivilegeGuard;
     private final TransactionTemplate transactionTemplate;
+    private final DomainEventPublisher domainEventPublisher;
 
     /**
      * 新增管理端用户并返回生成主键（口令哈希在事务外计算，入库短事务内加悲观行锁校核租户配额）。
@@ -238,6 +242,11 @@ public class SysUserService {
             rbacPrivilegeGuard.assertActorDominatesUsers(tenantId, actorPrivilege, idList);
             TenantContextHolder.runWithTenant(tenantId, () -> sysUserMapper.deleteByIds(idList));
             relationSupport.clearUserAssociationsOnDelete(tenantId, idList);
+            domainEventPublisher.publish(UserDeletedEvent.builder()
+                    .tenantId(tenantId)
+                    .traceId(TraceUtil.getTraceId())
+                    .userIds(List.copyOf(idList))
+                    .build());
             relationSupport.evictAndLogoutAfterCommit(tenantId, idList, true, true);
         });
     }

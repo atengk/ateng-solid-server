@@ -113,10 +113,17 @@ class ArchitectureGuardTest {
                     && !javaClass.getSimpleName().endsWith("Builder")
     );
 
+    private static final DescribedPredicate<JavaClass> API_CONTRACT_PACKAGE =
+            resideInAnyPackage("io.github.atengk.solid.system.api..", "io.github.atengk.solid.ext..api..");
+
     private static final DescribedPredicate<JavaClass> SYSTEM_API_DTO_OR_COMMAND_SCOPE =
-            resideInAnyPackage("io.github.atengk.solid.system.api.dto..", "io.github.atengk.solid.system.api.command..")
-                    .or(resideInAPackage("io.github.atengk.solid.system.api..")
-                            .and(simpleNameEndingWith("DTO").or(simpleNameEndingWith("Command"))));
+            resideInAnyPackage(
+                    "io.github.atengk.solid.system.api.dto..",
+                    "io.github.atengk.solid.system.api.command..",
+                    "io.github.atengk.solid.ext..api.dto..",
+                    "io.github.atengk.solid.ext..api.command.."
+            ).or(API_CONTRACT_PACKAGE
+                    .and(simpleNameEndingWith("DTO").or(simpleNameEndingWith("Command"))));
 
     private static final DescribedPredicate<JavaClass> ALLOWED_SECURITY_INTERCEPTOR =
             resideInAPackage("io.github.atengk.solid..security..")
@@ -142,7 +149,7 @@ class ArchitectureGuardTest {
 
     private static final ArchRule SYSTEM_API_RESULT_RULE = CompositeArchRule
             .of(methods()
-                    .that().areDeclaredInClassesThat().resideInAPackage("io.github.atengk.solid.system.api..")
+                    .that().areDeclaredInClassesThat(API_CONTRACT_PACKAGE)
                     .and().arePublic()
                     .should(forbidTypeInSignature(
                             "不在方法签名或泛型中暴露 Result<T>",
@@ -151,7 +158,7 @@ class ArchitectureGuardTest {
                     ))
                     .allowEmptyShould(true))
             .and(noClasses()
-                    .that().resideInAPackage("io.github.atengk.solid.system.api..")
+                    .that(API_CONTRACT_PACKAGE)
                     .should().dependOnClassesThat().haveFullyQualifiedName(RESULT_CLASS_NAME)
                     .allowEmptyShould(true));
 
@@ -258,10 +265,10 @@ class ArchitectureGuardTest {
     }
 
     @Test
-    @DisplayName("2. system-api 契约层禁止引入 Web、ORM、Redis、Feign 或 Dubbo 框架依赖")
+    @DisplayName("2. system-api 与 ext..api 纯契约层禁止引入 Web、ORM、Redis、Feign 或 Dubbo 框架依赖")
     void systemApiMustRemainFrameworkPure() {
         noClasses()
-                .that().resideInAPackage("io.github.atengk.solid.system.api..")
+                .that(API_CONTRACT_PACKAGE)
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "org.springframework.web..",
                         "com.baomidou..",
@@ -328,7 +335,7 @@ class ArchitectureGuardTest {
     }
 
     @Test
-    @DisplayName("8. system-api 契约接口与 DTO 严禁使用或返回 Result<T> 包装类型")
+    @DisplayName("8. system-api 与 ext..api 契约接口及 DTO 严禁使用或返回 Result<T> 包装类型")
     void systemApiMustNotExposeResultWrapper() {
         SYSTEM_API_RESULT_RULE.check(importedClasses);
     }
@@ -382,7 +389,7 @@ class ArchitectureGuardTest {
     }
 
     @Test
-    @DisplayName("14. system-api 全部 DTO 与 Command 类必须实现 Serializable（排除 Lombok Builder）")
+    @DisplayName("14. system-api 与 ext..api 全部 DTO 与 Command 类必须实现 Serializable（排除 Lombok Builder）")
     void systemApiDtosAndCommandsMustImplementSerializable() {
         assertThat(importedClasses.stream().filter(SYSTEM_API_DTO_OR_COMMAND_SCOPE.and(CONCRETE_DTO_OR_COMMAND)))
                 .hasSizeGreaterThanOrEqualTo(10);

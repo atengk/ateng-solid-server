@@ -45,6 +45,7 @@ class CloudSystemArchitectureGuardTest {
     private static final String SHELL_PACKAGE = "io.github.atengk.solid.cloud.system..";
     private static final String FACADE_PACKAGE = "io.github.atengk.solid.cloud.system.facade..";
     private static final String REMOTE_API_SERVICE_PACKAGE = "io.github.atengk.solid.system.api.service";
+    private static final String EXT_BASE_PACKAGE = "io.github.atengk.solid.ext";
     private static final String REFRESH_SCOPE_ANNOTATION =
             "org.springframework.cloud.context.config.annotation.RefreshScope";
 
@@ -136,14 +137,14 @@ class CloudSystemArchitectureGuardTest {
     }
 
     @Test
-    @DisplayName("4. @DubboService 仅允许标注于 facade 包下以 DubboFacade 结尾的薄门面且 1:1 覆盖 system-api 全部远程契约")
+    @DisplayName("4. @DubboService 仅允许标注于 facade 包下以 DubboFacade 结尾的薄门面且 1:1 覆盖系统与可选扩展全部远程契约")
     void dubboServiceMustStayThinAndInsideFacadePackage() {
         JavaClasses apiServiceClasses = new ClassFileImporter()
                 .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-                .importPackages(REMOTE_API_SERVICE_PACKAGE);
+                .importPackages(REMOTE_API_SERVICE_PACKAGE, EXT_BASE_PACKAGE);
         Set<String> expectedContracts = apiServiceClasses.stream()
                 .filter(JavaClass::isInterface)
-                .filter(jc -> REMOTE_API_SERVICE_PACKAGE.equals(jc.getPackageName()))
+                .filter(jc -> isRemoteServiceContractPackage(jc.getPackageName()))
                 .filter(jc -> jc.getSimpleName().startsWith("Remote") && jc.getSimpleName().endsWith("Service"))
                 .map(JavaClass::getName)
                 .collect(Collectors.toSet());
@@ -161,7 +162,7 @@ class CloudSystemArchitectureGuardTest {
                     .filter(expectedContracts::contains)
                     .toList();
             assertThat(implementedRemoteApis)
-                    .as("门面 %s 应当且仅实现 1 个 system-api 远程服务接口", facade.getName())
+                    .as("门面 %s 应当且仅实现 1 个 system-api 或 ext..api 远程服务接口", facade.getName())
                     .hasSize(1);
             assertThat(coveredContracts.add(implementedRemoteApis.getFirst()))
                     .as("远程服务接口 %s 存在重复的 Dubbo 门面", implementedRemoteApis.getFirst())
@@ -171,6 +172,15 @@ class CloudSystemArchitectureGuardTest {
 
         DUBBO_SERVICE_FACADE_ONLY_RULE.check(shellClasses);
         FACADES_THIN_DELEGATION_RULE.check(shellClasses);
+    }
+
+    private static boolean isRemoteServiceContractPackage(String packageName) {
+        if (REMOTE_API_SERVICE_PACKAGE.equals(packageName)) {
+            return true;
+        }
+        return packageName != null
+                && packageName.startsWith(EXT_BASE_PACKAGE + ".")
+                && (packageName.contains(".api.") || packageName.endsWith(".api"));
     }
 
     @Test

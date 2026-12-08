@@ -381,6 +381,10 @@ ateng:
         log-retention-days: ${SOLID_EXT_JOB_LOCAL_LOG_RETENTION_DAYS:30}
         demo-handler-enabled: ${SOLID_EXT_JOB_LOCAL_DEMO_HANDLER_ENABLED:false}
       # === EXT:JOB_LOCAL_CFG:END ===
+      # === EXT:AUTH_SOCIAL_CFG:START ===
+      auth-social:
+        enabled: ${SOLID_EXT_AUTH_SOCIAL_ENABLED:false}
+      # === EXT:AUTH_SOCIAL_CFG:END ===
 
 logging:
   charset:

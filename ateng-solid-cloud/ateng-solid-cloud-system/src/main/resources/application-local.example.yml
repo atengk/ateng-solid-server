@@ -127,3 +127,8 @@ ateng:
         # 是否开启内置无副作用回显处理器 solidDemoEchoHandler（dev/test 默认开启，prod 强制建议关闭）
         demo-handler-enabled: ${SOLID_EXT_JOB_LOCAL_DEMO_HANDLER_ENABLED:false}
       # === EXT:JOB_LOCAL_CFG:END ===
+      # === EXT:AUTH_SOCIAL_CFG:START ===
+      auth-social:
+        # 社交 OAuth2 / OIDC 登录与账号绑定扩展总开关（默认关闭；系统壳零 OAuth 密钥，仅持开关与存储/绑定管理能力）
+        enabled: ${SOLID_EXT_AUTH_SOCIAL_ENABLED:false}
+      # === EXT:AUTH_SOCIAL_CFG:END ===
