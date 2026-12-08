@@ -75,3 +75,7 @@ ateng:
       openapi:
         enabled: false
       # === EXT:OPENAPI_CFG:END ===
+      # === EXT:JOB_LOCAL_CFG:START ===
+      job-local:
+        demo-handler-enabled: ${SOLID_EXT_JOB_LOCAL_DEMO_HANDLER_ENABLED:true}
+      # === EXT:JOB_LOCAL_CFG:END ===

@@ -303,6 +303,12 @@ ateng:
     sms:
       enabled: ${SOLID_SMS_ENABLED:false}
     # === EXT:AUTH_OTP_CFG:END ===
+    # === EXT:JOB_LOCAL_CFG:START ===
+    job:
+      local:
+        cluster-sync:
+          enabled: ${SOLID_EXT_JOB_LOCAL_CLUSTER_SYNC_ENABLED:true}
+    # === EXT:JOB_LOCAL_CFG:END ===
   solid:
     tenant:
       enabled: ${SOLID_TENANT_ENABLED:false}
@@ -369,6 +375,12 @@ ateng:
           brand-name: Ateng Solid
           dev-log-only: false
       # === EXT:AUTH_OTP_CFG:END ===
+      # === EXT:JOB_LOCAL_CFG:START ===
+      job-local:
+        enabled: ${SOLID_EXT_JOB_LOCAL_ENABLED:false}
+        log-retention-days: ${SOLID_EXT_JOB_LOCAL_LOG_RETENTION_DAYS:30}
+        demo-handler-enabled: ${SOLID_EXT_JOB_LOCAL_DEMO_HANDLER_ENABLED:false}
+      # === EXT:JOB_LOCAL_CFG:END ===
 
 logging:
   charset:

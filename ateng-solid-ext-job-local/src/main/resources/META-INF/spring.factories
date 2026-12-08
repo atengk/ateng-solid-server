@@ -1,0 +1,2 @@
+org.springframework.boot.env.EnvironmentPostProcessor=\
+io.github.atengk.solid.ext.job.local.env.ExtJobLocalEnvironmentPostProcessor

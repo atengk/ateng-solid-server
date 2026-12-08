@@ -30,6 +30,7 @@
         <module>ateng-solid-ext-notice</module>
         <module>ateng-solid-ext-openapi</module>
         <module>ateng-solid-ext-auth-otp</module>
+        <module>ateng-solid-ext-job-local</module>
         <module>ateng-solid-bootstrap</module>
         <module>ateng-solid-cloud</module>
     </modules>
@@ -125,6 +126,11 @@
             <dependency>
                 <groupId>io.github.atengk</groupId>
                 <artifactId>ateng-solid-ext-auth-otp</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.atengk</groupId>
+                <artifactId>ateng-solid-ext-job-local</artifactId>
                 <version>${project.version}</version>
             </dependency>
 

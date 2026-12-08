@@ -53,6 +53,12 @@
             <artifactId>ateng-solid-ext-auth-otp</artifactId>
         </dependency>
         <!-- === EXT:AUTH_OTP_DEP:END === -->
+        <!-- === EXT:JOB_LOCAL_DEP:START === -->
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-solid-ext-job-local</artifactId>
+        </dependency>
+        <!-- === EXT:JOB_LOCAL_DEP:END === -->
 
         <!-- 迁移底座（已随 ateng-boot:1.2.0 正式发布并锁版启用） -->
         <dependency>
