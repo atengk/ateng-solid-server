@@ -3,9 +3,15 @@ package io.github.atengk.solid.cloud.system;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
 import io.github.atengk.solid.cloud.system.facade.RemoteSocialBindingDubboFacade;
+import io.github.atengk.solid.ext.auth.social.api.command.BindSocialAccountCommand;
+import io.github.atengk.solid.ext.auth.social.api.command.TouchSocialLoginCommand;
+import io.github.atengk.solid.ext.auth.social.api.dto.SocialBindingDTO;
 import io.github.atengk.solid.ext.auth.social.api.result.ExtAuthSocialResultCode;
+import io.github.atengk.solid.ext.auth.social.api.service.RemoteSocialBindingService;
+import org.apache.dubbo.config.annotation.DubboService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -17,10 +23,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 
 /**
  * 验证 {@code ateng-solid-cloud-system} 对 {@code ext-auth-social} 的开关围栏、零 OAuth 密钥原则，
@@ -90,6 +101,62 @@ class CloudSystemExtAuthSocialAssemblyIntegrationTest {
                     .extracting(ex -> ((BusinessException) ex).getCode())
                     .isEqualTo(ExtAuthSocialResultCode.SOCIAL_EXTENSION_DISABLED.getCode());
         }
+    }
+
+    @Test
+    @DisplayName("RemoteSocialBindingDubboFacade 应当标注 @DubboService、1:1 透传全部 3 个方法并在缺席时 Fail-Closed 抛 113001")
+    void shouldDelegateAll3MethodsAndFailClosedOnRemoteSocialBindingDubboFacade() {
+        assertThat(RemoteSocialBindingDubboFacade.class.isAnnotationPresent(DubboService.class)).isTrue();
+
+        StaticListableBeanFactory emptyFactory = new StaticListableBeanFactory();
+        RemoteSocialBindingDubboFacade absentFacade = new RemoteSocialBindingDubboFacade(
+                emptyFactory.getBeanProvider(RemoteSocialBindingService.class)
+        );
+        assertThatThrownBy(() -> absentFacade.findByIdentity(0L, "github", "", "12345"))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(ExtAuthSocialResultCode.SOCIAL_EXTENSION_DISABLED.getCode());
+
+        RemoteSocialBindingService delegate = mock(RemoteSocialBindingService.class);
+        StaticListableBeanFactory wiredFactory = new StaticListableBeanFactory();
+        wiredFactory.addBean("socialBindingStorageService", delegate);
+        RemoteSocialBindingDubboFacade facade = new RemoteSocialBindingDubboFacade(
+                wiredFactory.getBeanProvider(RemoteSocialBindingService.class)
+        );
+
+        SocialBindingDTO dto = SocialBindingDTO.builder()
+                .id(100L)
+                .tenantId(0L)
+                .userId(1L)
+                .providerKey("github")
+                .externalUserId("12345")
+                .build();
+        when(delegate.findByIdentity(0L, "github", "", "12345")).thenReturn(dto);
+        assertThat(facade.findByIdentity(0L, "github", "", "12345")).isSameAs(dto);
+        verify(delegate).findByIdentity(0L, "github", "", "12345");
+
+        BindSocialAccountCommand bindCmd = BindSocialAccountCommand.builder()
+                .tenantId(0L)
+                .userId(1L)
+                .providerKey("github")
+                .providerType("GITHUB")
+                .externalScope("")
+                .externalUserId("12345")
+                .build();
+        when(delegate.bind(bindCmd)).thenReturn(dto);
+        assertThat(facade.bind(bindCmd)).isSameAs(dto);
+        verify(delegate).bind(bindCmd);
+
+        TouchSocialLoginCommand touchCmd = TouchSocialLoginCommand.builder()
+                .tenantId(0L)
+                .bindingId(100L)
+                .externalNickname("Ateng")
+                .lastLoginTime(LocalDateTime.of(2026, 12, 8, 17, 0))
+                .build();
+        facade.touchLoginSnapshot(touchCmd);
+        verify(delegate).touchLoginSnapshot(touchCmd);
+
+        verifyNoMoreInteractions(delegate);
     }
 
     private static void assertZeroOAuthSecrets(PropertySource<?> source) {

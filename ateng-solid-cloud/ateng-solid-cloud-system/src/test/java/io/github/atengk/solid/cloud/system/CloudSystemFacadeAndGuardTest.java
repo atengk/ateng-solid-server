@@ -19,12 +19,9 @@ import io.github.atengk.solid.cloud.system.facade.RemoteAuditLogDubboFacade;
 import io.github.atengk.solid.cloud.system.facade.RemoteExtensionDubboFacade;
 import io.github.atengk.solid.cloud.system.facade.RemotePermissionDubboFacade;
 import io.github.atengk.solid.cloud.system.facade.RemoteRecipientDubboFacade;
-import io.github.atengk.solid.cloud.system.facade.RemoteSocialBindingDubboFacade;
 import io.github.atengk.solid.cloud.system.facade.RemoteTenantDubboFacade;
 import io.github.atengk.solid.cloud.system.facade.RemoteUserDubboFacade;
 import io.github.atengk.solid.common.constant.SolidConstants;
-import io.github.atengk.boot.core.exception.BusinessException;
-import io.github.atengk.solid.ext.auth.social.api.result.ExtAuthSocialResultCode;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.common.enums.LogStatusEnum;
 import io.github.atengk.solid.common.result.CommonBizResultCode;
@@ -49,6 +46,7 @@ import io.github.atengk.solid.system.mapper.SysTenantMapper;
 import io.github.atengk.solid.system.mapper.SysTenantPackageMapper;
 import io.github.atengk.solid.system.mapper.SysTenantPackageMenuMapper;
 import io.github.atengk.solid.system.support.TenantStatusCache;
+import org.apache.dubbo.config.annotation.DubboService;
 import org.apache.dubbo.config.spring.ServiceBean;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -57,6 +55,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.slf4j.MDC;
+import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -249,7 +248,7 @@ class CloudSystemFacadeAndGuardTest {
     }
 
     @Test
-    @DisplayName("应当注册 7 个 DubboService 门面并由共享安全护栏接管 SPI，全链路透传 H2 数据")
+    @DisplayName("应当注册核心及已装配扩展 DubboService 门面并由共享安全护栏接管 SPI，全链路透传 H2 数据")
     void shouldExposeSevenDubboFacadesAndWireSharedSecurityGuardrails() {
         RemoteUserDubboFacade remoteUserDubboFacade = applicationContext.getBean(RemoteUserDubboFacade.class);
         RemoteTenantDubboFacade remoteTenantDubboFacade = applicationContext.getBean(RemoteTenantDubboFacade.class);
@@ -261,8 +260,6 @@ class CloudSystemFacadeAndGuardTest {
                 applicationContext.getBean(RemoteExtensionDubboFacade.class);
         RemoteRecipientDubboFacade remoteRecipientDubboFacade =
                 applicationContext.getBean(RemoteRecipientDubboFacade.class);
-        RemoteSocialBindingDubboFacade remoteSocialBindingDubboFacade =
-                applicationContext.getBean(RemoteSocialBindingDubboFacade.class);
 
         assertServiceBeansExposed(
                 remoteUserDubboFacade,
@@ -270,8 +267,7 @@ class CloudSystemFacadeAndGuardTest {
                 remotePermissionDubboFacade,
                 remoteAuditLogDubboFacade,
                 remoteExtensionDubboFacade,
-                remoteRecipientDubboFacade,
-                remoteSocialBindingDubboFacade
+                remoteRecipientDubboFacade
         );
         assertSharedSecuritySpiWired();
         assertDubboFacadesRoundTripAgainstH2(
@@ -282,19 +278,20 @@ class CloudSystemFacadeAndGuardTest {
                 remoteExtensionDubboFacade,
                 remoteRecipientDubboFacade
         );
-        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
-                        remoteSocialBindingDubboFacade.findByIdentity(0L, "github", "", "u-1"))
-                .isInstanceOf(BusinessException.class)
-                .extracting(ex -> ((BusinessException) ex).getCode())
-                .isEqualTo(ExtAuthSocialResultCode.SOCIAL_EXTENSION_DISABLED.getCode());
     }
 
     private void assertServiceBeansExposed(Object... expectedFacades) {
         var serviceBeans = applicationContext.getBeansOfType(ServiceBean.class).values();
-        assertThat(serviceBeans).hasSize(7);
+        assertThat(serviceBeans).hasSizeGreaterThanOrEqualTo(expectedFacades.length);
         assertThat(serviceBeans)
                 .extracting(ServiceBean::getRef)
-                .containsExactlyInAnyOrder(expectedFacades);
+                .contains(expectedFacades)
+                .allSatisfy(ref -> {
+                    Class<?> targetClass = AopUtils.getTargetClass(ref);
+                    assertThat(targetClass.getPackageName())
+                            .isEqualTo(RemoteUserDubboFacade.class.getPackageName());
+                    assertThat(targetClass.isAnnotationPresent(DubboService.class)).isTrue();
+                });
 
         assertThat(remoteUserService).isNotInstanceOf(RemoteUserDubboFacade.class);
         assertThat(remoteTenantService).isNotInstanceOf(RemoteTenantDubboFacade.class);
