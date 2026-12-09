@@ -230,23 +230,99 @@ ateng:
         bind-ticket-expire-seconds: 600
         in-memory-max-entries: 10000
         reject-snapshot-user: true
+        # 支持的 7 种 provider 类型：GITHUB / GITEE / WECOM（企业微信）/ DINGTALK（钉钉）/ FEISHU（飞书）/ WECHAT_OPEN（微信开放平台）/ OIDC（标准 OpenID Connect）
+        # 渠道配置键 <providerKey> 须满足 ^[a-z0-9][a-z0-9_-]*$（1~64 位），同平台可配置多个实例（如 wecom-corp1、oidc-keycloak）
+        # 通用可选字段：icon（留空回退归一化平台标识）、redirect-uri（静态兜底回调，动态 redirectUri 优先）、scopes、pkce、reject-snapshot-user、connect-timeout、read-timeout、proxy（type/host/port）、extra
         # providers:
         #   github:
-        #     enabled: true
+        #     enabled: false
         #     provider: GITHUB
         #     display-name: GitHub
+        #     icon: github
         #     sort: 10
         #     client-id: ${SOLID_SOCIAL_GITHUB_CLIENT_ID:YOUR_SOCIAL_GITHUB_CLIENT_ID}
         #     client-secret: ${SOLID_SOCIAL_GITHUB_CLIENT_SECRET:YOUR_SOCIAL_GITHUB_CLIENT_SECRET}
+        #     # github:
+        #     #   fetch-emails: true
+        #   gitee:
+        #     enabled: false
+        #     provider: GITEE
+        #     display-name: Gitee
+        #     icon: gitee
+        #     sort: 20
+        #     client-id: ${SOLID_SOCIAL_GITEE_CLIENT_ID:YOUR_SOCIAL_GITEE_CLIENT_ID}
+        #     client-secret: ${SOLID_SOCIAL_GITEE_CLIENT_SECRET:YOUR_SOCIAL_GITEE_CLIENT_SECRET}
+        #     # gitee:
+        #     #   fetch-emails: true
+        #   wecom:
+        #     enabled: false
+        #     provider: WECOM
+        #     display-name: 企业微信
+        #     icon: wecom
+        #     sort: 30
+        #     # 企业微信 CorpID
+        #     client-id: ${SOLID_SOCIAL_WECOM_CORP_ID:YOUR_SOCIAL_WECOM_CORP_ID}
+        #     client-secret: ${SOLID_SOCIAL_WECOM_CLIENT_SECRET:YOUR_SOCIAL_WECOM_CLIENT_SECRET}
+        #     wecom:
+        #       # 必填：企微自建应用 AgentId
+        #       agent-id: ${SOLID_SOCIAL_WECOM_AGENT_ID:YOUR_SOCIAL_WECOM_AGENT_ID}
+        #       # 可选：WWLOGIN（默认新版 Web 登录）| QRCONNECT（旧版独立扫码）
+        #       # login-mode: WWLOGIN
+        #       # wecom-login-type: CorpApp
+        #       # lang: zh
+        #       # fetch-user-detail: true
+        #   dingtalk:
+        #     enabled: false
+        #     provider: DINGTALK
+        #     display-name: 钉钉
+        #     icon: dingtalk
+        #     sort: 40
+        #     client-id: ${SOLID_SOCIAL_DINGTALK_CLIENT_ID:YOUR_SOCIAL_DINGTALK_CLIENT_ID}
+        #     client-secret: ${SOLID_SOCIAL_DINGTALK_CLIENT_SECRET:YOUR_SOCIAL_DINGTALK_CLIENT_SECRET}
+        #     # dingtalk:
+        #     #   corp-id: ${SOLID_SOCIAL_DINGTALK_CORP_ID:}
+        #     #   exclusive-login: false
+        #     #   exclusive-corp-id: ""
+        #     #   org-type: ""
+        #   feishu:
+        #     enabled: false
+        #     provider: FEISHU
+        #     display-name: 飞书
+        #     icon: feishu
+        #     sort: 50
+        #     # 飞书应用 App ID / App Secret
+        #     client-id: ${SOLID_SOCIAL_FEISHU_CLIENT_ID:YOUR_SOCIAL_FEISHU_CLIENT_ID}
+        #     client-secret: ${SOLID_SOCIAL_FEISHU_CLIENT_SECRET:YOUR_SOCIAL_FEISHU_CLIENT_SECRET}
+        #   wechat-open:
+        #     enabled: false
+        #     provider: WECHAT_OPEN
+        #     display-name: 微信
+        #     icon: wechat_open
+        #     sort: 60
+        #     # 微信开放平台网站应用 AppID / AppSecret
+        #     client-id: ${SOLID_SOCIAL_WECHAT_OPEN_CLIENT_ID:YOUR_SOCIAL_WECHAT_OPEN_CLIENT_ID}
+        #     client-secret: ${SOLID_SOCIAL_WECHAT_OPEN_CLIENT_SECRET:YOUR_SOCIAL_WECHAT_OPEN_CLIENT_SECRET}
         #   oidc-keycloak:
         #     enabled: false
         #     provider: OIDC
         #     display-name: 企业 OIDC
-        #     sort: 20
+        #     icon: oidc
+        #     sort: 70
         #     client-id: ${SOLID_SOCIAL_OIDC_CLIENT_ID:YOUR_SOCIAL_OIDC_CLIENT_ID}
         #     client-secret: ${SOLID_SOCIAL_OIDC_CLIENT_SECRET:YOUR_SOCIAL_OIDC_CLIENT_SECRET}
+        #     # pkce: true
         #     oidc:
+        #       # 推荐填写 issuer-uri 自动发现 /.well-known/openid-configuration；未填写时须配齐下方静态四端点
         #       issuer-uri: ${SOLID_SOCIAL_OIDC_ISSUER_URI:}
+        #       # authorization-uri: https://idp.example.com/oauth2/authorize
+        #       # token-uri: https://idp.example.com/oauth2/token
+        #       # user-info-uri: https://idp.example.com/oauth2/userinfo
+        #       # jwks-uri: https://idp.example.com/oauth2/jwks
+        #       # revocation-uri: https://idp.example.com/oauth2/revoke
+        #       # fetch-user-info: true
+        #       # clock-skew: 60s
+        #       # 仅非生产联调允许 true，prod 环境开启将直接阻断启动
+        #       # allow-insecure-http: false
       # === EXT:AUTH_SOCIAL_CFG:END ===
     auth:
       # 是否开启登录图形验证码（本地调试可设为 false 免输验证码）
