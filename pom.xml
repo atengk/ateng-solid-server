@@ -35,6 +35,7 @@
         <module>ateng-solid-ext-auth-social-auth</module>
         <module>ateng-solid-ext-auth-social-storage</module>
         <module>ateng-solid-ext-auth-mfa-api</module>
+        <module>ateng-solid-ext-auth-mfa-auth</module>
         <module>ateng-solid-ext-auth-mfa-storage</module>
         <module>ateng-solid-bootstrap</module>
         <module>ateng-solid-cloud</module>
@@ -156,6 +157,11 @@
             <dependency>
                 <groupId>io.github.atengk</groupId>
                 <artifactId>ateng-solid-ext-auth-mfa-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.atengk</groupId>
+                <artifactId>ateng-solid-ext-auth-mfa-auth</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

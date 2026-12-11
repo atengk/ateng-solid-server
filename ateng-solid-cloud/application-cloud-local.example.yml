@@ -140,6 +140,12 @@ ateng:
       # 认证壳启用社交登录时设为 true；默认 false 避免未启用扩展时触发底座全局配置
       enabled: ${SOLID_SOCIAL_BOOT_ENABLED:false}
     # === EXT:AUTH_SOCIAL_CFG:END ===
+    # === EXT:AUTH_MFA_CFG:START ===
+    mfa:
+      enabled: ${SOLID_EXT_AUTH_MFA_ENABLED:${ateng.solid.ext.auth-mfa.enabled:false}}
+      replay:
+        failure-policy: FAIL_CLOSED
+    # === EXT:AUTH_MFA_CFG:END ===
 
   solid:
     tenant:
@@ -345,6 +351,20 @@ ateng:
         #       # 仅非生产联调允许 true，prod 环境开启将直接阻断启动
         #       # allow-insecure-http: false
       # === EXT:AUTH_SOCIAL_CFG:END ===
+      # === EXT:AUTH_MFA_CFG:START ===
+      auth-mfa:
+        # RFC 6238 TOTP 多因素认证与恢复码扩展总开关（默认关闭；本地联调置为 true 或注入 SOLID_EXT_AUTH_MFA_ENABLED=true）
+        enabled: ${SOLID_EXT_AUTH_MFA_ENABLED:false}
+        enforce-policy: ${SOLID_EXT_AUTH_MFA_ENFORCE_POLICY:OPTIONAL}
+        exempt-grant-types: []
+        issuer: ${SOLID_EXT_AUTH_MFA_ISSUER:Ateng Solid}
+        challenge-expire-seconds: 300
+        setup-challenge-expire-seconds: 600
+        challenge-max-attempts: 5
+        in-memory-max-entries: 10000
+        sensitive-op-max-attempts: 5
+        sensitive-op-lock-seconds: 900
+      # === EXT:AUTH_MFA_CFG:END ===
     auth:
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}
       # 在线会话不透明句柄 AES-256-GCM 签名密钥（认证与系统壳集群部署必须固定一致）

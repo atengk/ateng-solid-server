@@ -93,6 +93,18 @@ spring:
           predicates:
             - Path=/admin/ext/auth-social/**
         # === EXT:AUTH_SOCIAL_CFG:END ===
+        # === EXT:AUTH_MFA_CFG:START ===
+        - id: solid-ext-auth-mfa-manage
+          uri: lb://ateng-solid-cloud-system
+          order: -10
+          predicates:
+            - Path=/admin/ext/auth-mfa/personal/**,/admin/ext/auth-mfa/admin/**
+        - id: solid-ext-auth-mfa-setup
+          uri: lb://ateng-solid-cloud-auth
+          order: 0
+          predicates:
+            - Path=/admin/ext/auth-mfa/setup/**
+        # === EXT:AUTH_MFA_CFG:END ===
         - id: solid-auth-online
           uri: lb://ateng-solid-cloud-auth
           order: -10
@@ -191,6 +203,9 @@ ateng:
           - /admin/ext/auth-social/authorize
           - /admin/ext/auth-social/callback
           # === EXT:AUTH_SOCIAL_CFG:END ===
+          # === EXT:AUTH_MFA_CFG:START ===
+          - /admin/ext/auth-mfa/setup/**
+          # === EXT:AUTH_MFA_CFG:END ===
       tenant:
         enabled: true
         header-name: X-Tenant-Id

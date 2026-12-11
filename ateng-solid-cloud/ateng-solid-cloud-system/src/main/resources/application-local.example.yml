@@ -93,6 +93,12 @@ ateng:
         cluster-sync:
           enabled: ${SOLID_EXT_JOB_LOCAL_CLUSTER_SYNC_ENABLED:true}
     # === EXT:JOB_LOCAL_CFG:END ===
+    # === EXT:AUTH_MFA_CFG:START ===
+    mfa:
+      enabled: ${SOLID_EXT_AUTH_MFA_ENABLED:${ateng.solid.ext.auth-mfa.enabled:false}}
+      replay:
+        failure-policy: FAIL_CLOSED
+    # === EXT:AUTH_MFA_CFG:END ===
   solid:
     tenant:
       enabled: ${SOLID_TENANT_ENABLED:false}
@@ -132,3 +138,13 @@ ateng:
         # 社交 OAuth2 / OIDC 登录与账号绑定扩展总开关（默认关闭；系统壳零 OAuth 密钥，7 平台渠道凭据请统一在 application-cloud-local.yml 或 cloud-auth 的 application-local.yml 中配置）
         enabled: ${SOLID_EXT_AUTH_SOCIAL_ENABLED:false}
       # === EXT:AUTH_SOCIAL_CFG:END ===
+      # === EXT:AUTH_MFA_CFG:START ===
+      auth-mfa:
+        # MFA 持久化、个人中心与管理台台账切片开关（须与认证壳保持一致）
+        enabled: ${SOLID_EXT_AUTH_MFA_ENABLED:false}
+        enforce-policy: ${SOLID_EXT_AUTH_MFA_ENFORCE_POLICY:OPTIONAL}
+        issuer: ${SOLID_EXT_AUTH_MFA_ISSUER:Ateng Solid}
+        setup-challenge-expire-seconds: 600
+        sensitive-op-max-attempts: 5
+        sensitive-op-lock-seconds: 900
+      # === EXT:AUTH_MFA_CFG:END ===

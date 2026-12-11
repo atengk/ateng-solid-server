@@ -43,6 +43,12 @@
             <artifactId>ateng-solid-ext-auth-social-auth</artifactId>
         </dependency>
         <!-- === EXT:AUTH_SOCIAL_DEP:END === -->
+        <!-- === EXT:AUTH_MFA_DEP:START === -->
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-solid-ext-auth-mfa-auth</artifactId>
+        </dependency>
+        <!-- === EXT:AUTH_MFA_DEP:END === -->
 
         <!-- ateng-cloud 注册发现、配置与 Dubbo 3 Triple 消费端（显式补全 optional 的 Nacos 注册驱动） -->
         <dependency>

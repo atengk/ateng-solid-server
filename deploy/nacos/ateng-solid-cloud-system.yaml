@@ -101,6 +101,12 @@ ateng:
           - state
           - loginTicket
           - bindTicket
+          - challengeToken
+          - mfaChallengeToken
+          - totpCode
+          - recoveryCode
+          - totpSecret
+          - verifyCode
       enum:
         enabled: true
         endpoint-enabled: false
@@ -233,6 +239,12 @@ ateng:
         cluster-sync:
           enabled: ${SOLID_EXT_JOB_LOCAL_CLUSTER_SYNC_ENABLED:true}
     # === EXT:JOB_LOCAL_CFG:END ===
+    # === EXT:AUTH_MFA_CFG:START ===
+    mfa:
+      enabled: ${SOLID_EXT_AUTH_MFA_ENABLED:${ateng.solid.ext.auth-mfa.enabled:false}}
+      replay:
+        failure-policy: FAIL_CLOSED
+    # === EXT:AUTH_MFA_CFG:END ===
   solid:
     tenant:
       enabled: ${SOLID_TENANT_ENABLED:false}
@@ -281,3 +293,12 @@ ateng:
       auth-social:
         enabled: ${SOLID_EXT_AUTH_SOCIAL_ENABLED:false}
       # === EXT:AUTH_SOCIAL_CFG:END ===
+      # === EXT:AUTH_MFA_CFG:START ===
+      auth-mfa:
+        enabled: ${SOLID_EXT_AUTH_MFA_ENABLED:false}
+        enforce-policy: ${SOLID_EXT_AUTH_MFA_ENFORCE_POLICY:OPTIONAL}
+        issuer: ${SOLID_EXT_AUTH_MFA_ISSUER:Ateng Solid}
+        setup-challenge-expire-seconds: 600
+        sensitive-op-max-attempts: 5
+        sensitive-op-lock-seconds: 900
+      # === EXT:AUTH_MFA_CFG:END ===

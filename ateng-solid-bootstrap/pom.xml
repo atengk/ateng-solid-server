@@ -72,6 +72,10 @@
         <!-- === EXT:AUTH_MFA_DEP:START === -->
         <dependency>
             <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-solid-ext-auth-mfa-auth</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.atengk</groupId>
             <artifactId>ateng-solid-ext-auth-mfa-storage</artifactId>
         </dependency>
         <!-- === EXT:AUTH_MFA_DEP:END === -->

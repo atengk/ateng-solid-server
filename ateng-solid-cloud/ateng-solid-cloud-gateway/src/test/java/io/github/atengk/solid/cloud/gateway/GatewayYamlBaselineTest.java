@@ -78,7 +78,8 @@ class GatewayYamlBaselineTest {
                 "/storage/local/download",
                 "/admin/ext/auth-otp/send",
                 "/admin/ext/auth-social/authorize",
-                "/admin/ext/auth-social/callback"
+                "/admin/ext/auth-social/callback",
+                "/admin/ext/auth-mfa/setup/**"
         );
         for (int i = 0; i < expectedExcludePaths.size(); i++) {
             assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[" + i + "]"))

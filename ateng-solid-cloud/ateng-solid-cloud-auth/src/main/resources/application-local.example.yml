@@ -47,6 +47,10 @@ ateng:
       # 为避免引入 ext-auth-social-auth 后强行接管底座，认证壳默认关闭；开启社交登录时置为 true
       enabled: ${SOLID_SOCIAL_BOOT_ENABLED:false}
     # === EXT:AUTH_SOCIAL_CFG:END ===
+    # === EXT:AUTH_MFA_CFG:START ===
+    mfa:
+      enabled: ${SOLID_EXT_AUTH_MFA_ENABLED:${ateng.solid.ext.auth-mfa.enabled:false}}
+    # === EXT:AUTH_MFA_CFG:END ===
   solid:
     tenant:
       enabled: ${SOLID_TENANT_ENABLED:false}
@@ -187,3 +191,15 @@ ateng:
         #       # 仅非生产联调允许 true，prod 环境开启将直接阻断启动
         #       # allow-insecure-http: false
       # === EXT:AUTH_SOCIAL_CFG:END ===
+      # === EXT:AUTH_MFA_CFG:START ===
+      auth-mfa:
+        # RFC 6238 TOTP 多因素认证扩展（认证协议切片，无库）
+        enabled: ${SOLID_EXT_AUTH_MFA_ENABLED:false}
+        enforce-policy: ${SOLID_EXT_AUTH_MFA_ENFORCE_POLICY:OPTIONAL}
+        exempt-grant-types: []
+        issuer: ${SOLID_EXT_AUTH_MFA_ISSUER:Ateng Solid}
+        challenge-expire-seconds: 300
+        setup-challenge-expire-seconds: 600
+        challenge-max-attempts: 5
+        in-memory-max-entries: 10000
+      # === EXT:AUTH_MFA_CFG:END ===
