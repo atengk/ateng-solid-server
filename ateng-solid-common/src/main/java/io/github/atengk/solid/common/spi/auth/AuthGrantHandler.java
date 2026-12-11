@@ -2,6 +2,9 @@ package io.github.atengk.solid.common.spi.auth;
 
 import io.github.atengk.solid.common.constant.SolidConstants;
 
+import java.util.Collections;
+import java.util.Map;
+
 /**
  * 认证授权策略扩展点（SPI），按登录体系 {@code loginType} 与授权模式 {@code grantType} 解耦主流程与具体凭据校验算法。
  *
@@ -53,5 +56,26 @@ public interface AuthGrantHandler {
      */
     default String resolveLoginSuccessMessage() {
         return "登录成功";
+    }
+
+    /**
+     * 指示当前策略是否作为一阶段主登录入口向 {@code login-config} 曝光并接受二阶段认证挑战评估，默认 {@code true}。
+     * 二阶段挑战回流处理器（如 {@code grantType = "mfa"}）应覆写返回 {@code false}。
+     *
+     * @return 主登录入口返回 {@code true}；二阶段挑战回流处理器返回 {@code false}
+     */
+    default boolean isPrimaryLoginGrant() {
+        return true;
+    }
+
+    /**
+     * 返回用于跨阶段恢复的透明附加参数（仅当二阶段认证成功后，由内核合并回当前指令供认证后置钩子消费）。
+     *
+     * @param command   本次认证标准化指令
+     * @param principal 核验通过后的认证主体
+     * @return 需要还原至指令附加参数表的键值对（默认返回空映射）
+     */
+    default Map<String, Object> resolveRecoveredExtras(AuthGrantCommand command, AuthenticatedPrincipal principal) {
+        return Collections.emptyMap();
     }
 }

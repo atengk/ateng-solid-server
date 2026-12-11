@@ -28,7 +28,8 @@ public class SolidSecurityWebMvcConfigurer implements WebMvcConfigurer {
                         "/admin/auth/logout",
                         "/admin/ext/auth-otp/send",
                         "/admin/ext/auth-social/authorize",
-                        "/admin/ext/auth-social/callback"
+                        "/admin/ext/auth-social/callback",
+                        "/admin/ext/auth-mfa/setup/**"
                 )
                 .order(TENANT_AVAILABILITY_INTERCEPTOR_ORDER);
     }

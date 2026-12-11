@@ -188,7 +188,8 @@ class SolidSecuritySpiTest {
                 "/admin/auth/logout",
                 "/admin/ext/auth-otp/send",
                 "/admin/ext/auth-social/authorize",
-                "/admin/ext/auth-social/callback"
+                "/admin/ext/auth-social/callback",
+                "/admin/ext/auth-mfa/setup/**"
         );
         verify(registration).order(10);
     }

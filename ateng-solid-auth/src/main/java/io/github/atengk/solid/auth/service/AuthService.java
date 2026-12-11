@@ -17,6 +17,9 @@ import io.github.atengk.solid.auth.vo.LoginConfigVO;
 import io.github.atengk.solid.auth.vo.RouteMenuVO;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.result.CommonBizResultCode;
+import io.github.atengk.solid.common.spi.auth.AuthChallengeContext;
+import io.github.atengk.solid.common.spi.auth.AuthChallengeDecision;
+import io.github.atengk.solid.common.spi.auth.AuthChallengeEvaluator;
 import io.github.atengk.solid.common.spi.auth.AuthGrantCommand;
 import io.github.atengk.solid.common.spi.auth.AuthGrantHandler;
 import io.github.atengk.solid.common.spi.auth.AuthPostAuthenticateHook;
@@ -33,12 +36,14 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 管理端认证服务：协调验证码前置下发、{@link AuthGrantHandler} 授权路由、{@code satoken-admin} 令牌签发注销及身份路由查询。
@@ -52,10 +57,14 @@ public class AuthService {
     private static final int MAX_EXTRAS_SIZE = 16;
     private static final int MAX_EXTRAS_KEY_LENGTH = 64;
     private static final int MAX_EXTRAS_VALUE_LENGTH = 512;
+    private static final Set<String> PRESERVED_EXTRA_KEYS = Set.of("socialBindTicket");
+    private static final String SESSION_METADATA_MFA_RECOVERY_CODES = "mfaRecoveryCodes";
+    private static final String CHALLENGE_TYPE_MFA = "mfa";
 
     private final Map<GrantRouteKey, AuthGrantHandler> grantHandlerMap;
     private final List<String> adminGrantTypes;
     private final List<AuthPostAuthenticateHook> postAuthenticateHooks;
+    private final List<AuthChallengeEvaluator> challengeEvaluators;
     private final SolidAuthProperties authProperties;
     private final ObjectProvider<CaptchaTemplate> captchaTemplateProvider;
     private final RemoteUserService remoteUserService;
@@ -65,7 +74,7 @@ public class AuthService {
     private final ExtensionCapabilityService extensionCapabilityService;
 
     /**
-     * Spring 装配构造器：通过 {@link ObjectProvider} 安全收集 0..N 个认证后置钩子。
+     * Spring 装配构造器：通过 {@link ObjectProvider} 安全收集 0..N 个认证后置钩子与二阶段挑战评估器。
      *
      * @param grantHandlers               容器中全部授权策略处理器
      * @param authProperties              管理端认证配置属性
@@ -76,6 +85,7 @@ public class AuthService {
      * @param authAuditSupport            登录审计发布协作者
      * @param extensionCapabilityService  扩展能力探测与裁决协作者
      * @param postAuthenticateHooksProvider 认证后置钩子提供者
+     * @param challengeEvaluatorsProvider 二阶段挑战评估器提供者
      */
     @Autowired
     public AuthService(
@@ -87,7 +97,8 @@ public class AuthService {
             TenantResolutionSupport tenantResolutionSupport,
             AuthAuditSupport authAuditSupport,
             ExtensionCapabilityService extensionCapabilityService,
-            ObjectProvider<AuthPostAuthenticateHook> postAuthenticateHooksProvider
+            ObjectProvider<AuthPostAuthenticateHook> postAuthenticateHooksProvider,
+            ObjectProvider<AuthChallengeEvaluator> challengeEvaluatorsProvider
     ) {
         this(
                 grantHandlers,
@@ -100,12 +111,15 @@ public class AuthService {
                 extensionCapabilityService,
                 postAuthenticateHooksProvider != null
                         ? postAuthenticateHooksProvider.stream().toList()
+                        : Collections.emptyList(),
+                challengeEvaluatorsProvider != null
+                        ? challengeEvaluatorsProvider.stream().toList()
                         : Collections.emptyList()
         );
     }
 
     /**
-     * 构造认证服务并建立不可变授权策略路由表与按 {@code Ordered} 排好序的后置钩子列表。
+     * 向后兼容构造器：保留原有 9 参数签名，默认不装配二阶段挑战评估器。
      *
      * @param grantHandlers              容器中全部授权策略处理器
      * @param authProperties             管理端认证配置属性
@@ -127,6 +141,46 @@ public class AuthService {
             AuthAuditSupport authAuditSupport,
             ExtensionCapabilityService extensionCapabilityService,
             List<AuthPostAuthenticateHook> postAuthenticateHooks
+    ) {
+        this(
+                grantHandlers,
+                authProperties,
+                captchaTemplateProvider,
+                remoteUserService,
+                remotePermissionService,
+                tenantResolutionSupport,
+                authAuditSupport,
+                extensionCapabilityService,
+                postAuthenticateHooks,
+                Collections.emptyList()
+        );
+    }
+
+    /**
+     * 构造认证服务并建立不可变授权策略路由表与按 {@code Ordered} 排好序的钩子/挑战评估器列表。
+     *
+     * @param grantHandlers              容器中全部授权策略处理器
+     * @param authProperties             管理端认证配置属性
+     * @param captchaTemplateProvider    图形验证码模板提供者
+     * @param remoteUserService          远程用户服务契约
+     * @param remotePermissionService    远程权限与路由契约
+     * @param tenantResolutionSupport    认证域租户解析协作者
+     * @param authAuditSupport           登录审计发布协作者
+     * @param extensionCapabilityService 扩展能力探测与裁决协作者
+     * @param postAuthenticateHooks      认证后置协作钩子集合（可空）
+     * @param challengeEvaluators        二阶段认证挑战评估器集合（可空）
+     */
+    public AuthService(
+            List<AuthGrantHandler> grantHandlers,
+            SolidAuthProperties authProperties,
+            ObjectProvider<CaptchaTemplate> captchaTemplateProvider,
+            RemoteUserService remoteUserService,
+            RemotePermissionService remotePermissionService,
+            TenantResolutionSupport tenantResolutionSupport,
+            AuthAuditSupport authAuditSupport,
+            ExtensionCapabilityService extensionCapabilityService,
+            List<AuthPostAuthenticateHook> postAuthenticateHooks,
+            List<AuthChallengeEvaluator> challengeEvaluators
     ) {
         if (grantHandlers == null || grantHandlers.isEmpty()) {
             this.grantHandlerMap = Collections.emptyMap();
@@ -150,22 +204,15 @@ public class AuthService {
                             "检测到重复注册的 AuthGrantHandler (loginType=" + loginType + ", grantType=" + grantType + ")"
                     );
                 }
-                if (SolidConstants.ADMIN_LOGIN_TYPE.equals(loginType)) {
+                if (SolidConstants.ADMIN_LOGIN_TYPE.equals(loginType) && handler.isPrimaryLoginGrant()) {
                     adminTypes.add(grantType);
                 }
             }
             this.grantHandlerMap = Collections.unmodifiableMap(handlerMap);
             this.adminGrantTypes = adminTypes.isEmpty() ? Collections.emptyList() : List.copyOf(adminTypes);
         }
-        if (CollectionUtils.isEmpty(postAuthenticateHooks)) {
-            this.postAuthenticateHooks = Collections.emptyList();
-        } else {
-            List<AuthPostAuthenticateHook> sortedHooks = new ArrayList<>(postAuthenticateHooks.stream()
-                    .filter(Objects::nonNull)
-                    .toList());
-            AnnotationAwareOrderComparator.sort(sortedHooks);
-            this.postAuthenticateHooks = sortedHooks.isEmpty() ? Collections.emptyList() : List.copyOf(sortedHooks);
-        }
+        this.postAuthenticateHooks = sortOrderedList(postAuthenticateHooks);
+        this.challengeEvaluators = sortOrderedList(challengeEvaluators);
         this.authProperties = authProperties;
         this.captchaTemplateProvider = captchaTemplateProvider;
         this.remoteUserService = remoteUserService;
@@ -251,15 +298,35 @@ public class AuthService {
 
         AuthGrantCommand command = buildGrantCommand(request, grantType, tenantIdHeader, clientIp, userAgent);
 
-        // 1. 委派对应授权策略核验身份并按序执行认证后置钩子，任何失败均安全发布登录失败审计后再原样重抛
+        // 1. 委派对应授权策略核验身份，合并跨阶段恢复参数并按序评估二阶段认证挑战
         AuthenticatedPrincipal principal;
+        AuthGrantCommand effectiveCommand = command;
         try {
             principal = handler.authenticate(command);
             if (principal == null) {
                 throw new IllegalStateException("AuthGrantHandler 未返回有效的认证主体");
             }
+            Map<String, Object> recoveredExtras = handler.resolveRecoveredExtras(command, principal);
+            if (!CollectionUtils.isEmpty(recoveredExtras)) {
+                effectiveCommand = mergeRecoveredExtras(command, recoveredExtras);
+            }
+            if (handler.isPrimaryLoginGrant() && !challengeEvaluators.isEmpty()) {
+                AuthChallengeContext challengeContext = AuthChallengeContext.builder()
+                        .command(command)
+                        .grantType(grantType)
+                        .primaryLoginGrant(true)
+                        .principal(principal)
+                        .preservedExtras(extractPreservedExtras(command))
+                        .build();
+                for (AuthChallengeEvaluator evaluator : challengeEvaluators) {
+                    AuthChallengeDecision decision = evaluator.evaluate(challengeContext);
+                    if (decision != null && decision.isChallengeRequired()) {
+                        return buildChallengeLoginVO(principal, decision);
+                    }
+                }
+            }
             for (AuthPostAuthenticateHook hook : postAuthenticateHooks) {
-                hook.afterAuthenticate(command, principal);
+                hook.afterAuthenticate(effectiveCommand, principal);
             }
         } catch (RuntimeException ex) {
             authAuditSupport.publishLoginFailure(command, resolveSafeAuditUsername(handler, command), ex);
@@ -268,7 +335,7 @@ public class AuthService {
 
         // 2. 签发 satoken-admin 会话并发布登录成功审计事件
         AdminLoginVO loginVO = issueAdminSession(principal, clientIp);
-        authAuditSupport.publishLoginSuccess(principal, resolveSafeSuccessMessage(handler), clientIp, userAgent);
+        authAuditSupport.publishLoginSuccess(principal, resolveSafeSuccessMessage(handler, principal), clientIp, userAgent);
         return loginVO;
     }
 
@@ -399,14 +466,108 @@ public class AuthService {
         return sanitized.isEmpty() ? Collections.emptyMap() : Collections.unmodifiableMap(sanitized);
     }
 
+    private static <T> List<T> sortOrderedList(List<T> items) {
+        if (CollectionUtils.isEmpty(items)) {
+            return Collections.emptyList();
+        }
+        List<T> sorted = new ArrayList<>(items.stream()
+                .filter(Objects::nonNull)
+                .toList());
+        if (sorted.isEmpty()) {
+            return Collections.emptyList();
+        }
+        AnnotationAwareOrderComparator.sort(sorted);
+        return List.copyOf(sorted);
+    }
+
+    private static Map<String, String> extractPreservedExtras(AuthGrantCommand command) {
+        if (command == null || CollectionUtils.isEmpty(command.getExtras())) {
+            return Collections.emptyMap();
+        }
+        Map<String, String> preserved = new LinkedHashMap<>();
+        for (String key : PRESERVED_EXTRA_KEYS) {
+            Object raw = command.getExtras().get(key);
+            if (raw instanceof String value && StringUtils.hasText(value) && value.length() <= MAX_EXTRAS_VALUE_LENGTH) {
+                preserved.put(key, value);
+            }
+        }
+        return preserved.isEmpty() ? Collections.emptyMap() : Collections.unmodifiableMap(preserved);
+    }
+
+    private static AuthGrantCommand mergeRecoveredExtras(AuthGrantCommand baseCommand, Map<String, Object> recoveredExtras) {
+        Map<String, Object> merged = new LinkedHashMap<>();
+        if (!CollectionUtils.isEmpty(baseCommand.getExtras())) {
+            merged.putAll(baseCommand.getExtras());
+        }
+        recoveredExtras.forEach((key, value) -> {
+            if (StringUtils.hasText(key) && value != null) {
+                merged.putIfAbsent(key, value);
+            }
+        });
+        return AuthGrantCommand.builder()
+                .grantType(baseCommand.getGrantType())
+                .loginType(baseCommand.getLoginType())
+                .tenantCode(baseCommand.getTenantCode())
+                .tenantIdHeader(baseCommand.getTenantIdHeader())
+                .username(baseCommand.getUsername())
+                .password(baseCommand.getPassword())
+                .captchaKey(baseCommand.getCaptchaKey())
+                .captchaCode(baseCommand.getCaptchaCode())
+                .clientIp(baseCommand.getClientIp())
+                .userAgent(baseCommand.getUserAgent())
+                .extras(Collections.unmodifiableMap(merged))
+                .build();
+    }
+
+    private static AdminLoginVO buildChallengeLoginVO(AuthenticatedPrincipal principal, AuthChallengeDecision decision) {
+        String challengeType = decision.getChallengeType();
+        boolean mfaChallenge = !StringUtils.hasText(challengeType)
+                || CHALLENGE_TYPE_MFA.equalsIgnoreCase(challengeType.trim());
+        List<String> methods = CollectionUtils.isEmpty(decision.getAvailableMethods())
+                ? Collections.emptyList()
+                : List.copyOf(decision.getAvailableMethods());
+        return AdminLoginVO.builder()
+                .tokenName(null)
+                .tokenValue(null)
+                .expireIn(0L)
+                .tenantId(principal.getTenantId())
+                .tenantName(principal.getTenantName())
+                .mfaRequired(mfaChallenge)
+                .mfaSetupRequired(decision.isSetupRequired())
+                .mfaChallengeToken(decision.getChallengeToken())
+                .mfaMethods(methods)
+                .mfaChallengeExpireSeconds(decision.getExpireSeconds())
+                .mfaRecoveryCodes(null)
+                .build();
+    }
+
     private static String resolveSafeAuditUsername(AuthGrantHandler handler, AuthGrantCommand command) {
         String auditUsername = handler.resolveAuditUsername(command);
         return StringUtils.hasText(auditUsername) ? auditUsername.trim() : "";
     }
 
-    private static String resolveSafeSuccessMessage(AuthGrantHandler handler) {
+    private static String resolveSafeSuccessMessage(AuthGrantHandler handler, AuthenticatedPrincipal principal) {
+        if (principal != null && StringUtils.hasText(principal.getAuditLoginSuccessMessage())) {
+            return principal.getAuditLoginSuccessMessage().trim();
+        }
         String message = handler.resolveLoginSuccessMessage();
         return StringUtils.hasText(message) ? message.trim() : "登录成功";
+    }
+
+    private static List<String> extractMfaRecoveryCodes(Map<String, Object> sessionMetadata) {
+        if (CollectionUtils.isEmpty(sessionMetadata)) {
+            return null;
+        }
+        Object rawCodes = sessionMetadata.get(SESSION_METADATA_MFA_RECOVERY_CODES);
+        if (!(rawCodes instanceof Collection<?> collection) || collection.isEmpty()) {
+            return null;
+        }
+        List<String> codes = collection.stream()
+                .filter(String.class::isInstance)
+                .map(String.class::cast)
+                .filter(StringUtils::hasText)
+                .toList();
+        return codes.isEmpty() ? null : List.copyOf(codes);
     }
 
     private AdminLoginVO issueAdminSession(AuthenticatedPrincipal principal, String clientIp) {
@@ -435,6 +596,7 @@ public class AuthService {
                 .expireIn(LoginHelper.getTokenTimeout(SolidConstants.ADMIN_LOGIN_TYPE))
                 .tenantId(principal.getTenantId())
                 .tenantName(principal.getTenantName())
+                .mfaRecoveryCodes(extractMfaRecoveryCodes(principal.getSessionMetadata()))
                 .build();
     }
 

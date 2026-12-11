@@ -4,11 +4,13 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import lombok.ToString;
 
 import java.io.Serial;
 import java.io.Serializable;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 认证策略核验通过后的标准化用户主体，交由认证服务统一签发会话令牌与发布审计事件。
@@ -20,6 +22,7 @@ import java.util.List;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
+@ToString(exclude = "sessionMetadata")
 public class AuthenticatedPrincipal implements Serializable {
 
     @Serial
@@ -76,4 +79,15 @@ public class AuthenticatedPrincipal implements Serializable {
      */
     @Builder.Default
     private List<String> permissions = Collections.emptyList();
+
+    /**
+     * 可选覆盖单次登录成功审计描述文案（为空时回退授权策略默认文案）
+     */
+    private String auditLoginSuccessMessage;
+
+    /**
+     * 认证过程中产生的会话级一次性附加元数据（例如强制首绑成功后一次性下发的 {@code mfaRecoveryCodes}，默认为空映射）
+     */
+    @Builder.Default
+    private Map<String, Object> sessionMetadata = Collections.emptyMap();
 }
