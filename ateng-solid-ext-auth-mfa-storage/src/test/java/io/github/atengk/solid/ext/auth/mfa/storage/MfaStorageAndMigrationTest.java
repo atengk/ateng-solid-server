@@ -152,7 +152,14 @@ class MfaStorageAndMigrationTest {
     @Test
     @DisplayName("MySQL 与 PostgreSQL 双库 Flyway 迁移脚本应在 H2 双模下建表成功并幂等写入 54000~54002 菜单种子")
     void shouldMigrateMysqlAndPostgresqlSchemasAndSeedMenusIdempotently() {
-        FlywayModuleRegistration registration = new ExtAuthMfaStorageAutoConfiguration().extAuthMfaFlywayRegistration();
+        ExtAuthMfaStorageAutoConfiguration autoConfiguration = new ExtAuthMfaStorageAutoConfiguration();
+        var descriptor = autoConfiguration.extAuthMfaDescriptor();
+        assertThat(descriptor.getExtensionId()).isEqualTo("auth-mfa");
+        assertThat(descriptor.exposeBeforeLogin()).isFalse();
+        assertThat(descriptor.isMonolithOnlyForFrontend()).isFalse();
+        assertThat(descriptor.isTenantPackageGated()).isFalse();
+
+        FlywayModuleRegistration registration = autoConfiguration.extAuthMfaFlywayRegistration();
         assertThat(registration.getName()).isEqualTo("ext_auth_mfa");
         assertThat(registration.getTable()).isEqualTo("flyway_schema_history_ext_auth_mfa");
         assertThat(registration.getOrder()).isEqualTo(140);

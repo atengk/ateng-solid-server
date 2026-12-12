@@ -1,8 +1,11 @@
 package io.github.atengk.solid.ext.notice.interceptor;
 
 import io.github.atengk.boot.core.exception.BusinessException;
+import io.github.atengk.boot.realtime.auth.RealtimeHandshakeContext;
 import io.github.atengk.boot.realtime.model.RealtimeMessage;
+import io.github.atengk.boot.realtime.properties.RealtimeProperties;
 import io.github.atengk.boot.realtime.template.RealtimeTemplate;
+import io.github.atengk.solid.ext.notice.autoconfigure.ExtNoticeRealtimeTenantAutoConfiguration;
 import io.github.atengk.solid.ext.notice.enums.ExtNoticeResultCode;
 import io.github.atengk.solid.ext.notice.enums.NoticeTargetTypeEnum;
 import io.github.atengk.solid.ext.notice.properties.SolidExtNoticeProperties;
@@ -15,11 +18,15 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.ApplicationContext;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -125,5 +132,32 @@ class ExtNoticeSseGuardAndSenderUnitTest {
 
         verify(template).sendToUser(eq("101"), eq(2001L), any(RealtimeMessage.class));
         verify(template).sendToUser(eq("102"), eq(2001L), any(RealtimeMessage.class));
+    }
+
+    @Test
+    @DisplayName("通知 SSE 流租户解析器在携带 X-Tenant-Id 跨租户观察头时仍锁定原始归属租户")
+    @SuppressWarnings("unchecked")
+    void shouldLockOriginTenantIdForNoticeSseStreamDespiteSwitchHeader() {
+        RealtimeProperties realtimeProperties = new RealtimeProperties();
+        realtimeProperties.getSse().setPath("/admin/ext/notice/stream");
+        ObjectProvider<RealtimeProperties> provider = Mockito.mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(realtimeProperties);
+        ApplicationContext applicationContext = Mockito.mock(ApplicationContext.class);
+
+        var resolver = new ExtNoticeRealtimeTenantAutoConfiguration()
+                .extNoticeRealtimeTenantResolver(provider, applicationContext);
+
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/admin/ext/notice/stream");
+        request.addHeader("X-Tenant-Id", "9701");
+        RealtimeHandshakeContext context = RealtimeHandshakeContext.ofSse(
+                request,
+                "/admin/ext/notice/stream",
+                Collections.emptyMap(),
+                Collections.emptySet(),
+                Map.of()
+        );
+
+        Long resolved = resolver.resolveTenantId(context, "admin", "1", 0L, null);
+        assertThat(resolved).isEqualTo(0L);
     }
 }
