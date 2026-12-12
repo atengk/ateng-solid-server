@@ -307,6 +307,7 @@ public class ExtOpenPlatformAutoConfiguration {
      * @param cacheService             热点缓存服务
      * @param properties               开放平台配置属性
      * @param tenantPropertiesProvider 多租户配置属性提供器
+     * @param nonceRateLimitSupport    防重放与动态限流协调器
      * @return {@link OpenAppManageService}
      */
     @Bean
@@ -317,7 +318,8 @@ public class ExtOpenPlatformAutoConfiguration {
             OpenPlatformScopeRegistry scopeRegistry,
             OpenPlatformCacheService cacheService,
             SolidExtOpenPlatformProperties properties,
-            ObjectProvider<SolidTenantProperties> tenantPropertiesProvider
+            ObjectProvider<SolidTenantProperties> tenantPropertiesProvider,
+            OpenPlatformNonceRateLimitSupport nonceRateLimitSupport
     ) {
         return new OpenAppManageService(
                 extOpenAppMapper,
@@ -325,7 +327,8 @@ public class ExtOpenPlatformAutoConfiguration {
                 scopeRegistry,
                 cacheService,
                 properties,
-                tenantPropertiesProvider
+                tenantPropertiesProvider,
+                nonceRateLimitSupport
         );
     }
 

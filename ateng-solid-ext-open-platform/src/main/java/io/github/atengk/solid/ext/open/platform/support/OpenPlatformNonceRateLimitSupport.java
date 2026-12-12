@@ -10,6 +10,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
@@ -88,19 +90,61 @@ public class OpenPlatformNonceRateLimitSupport implements DisposableBean {
      * @return 允许放行返回 {@code true}，触发限流返回 {@code false}
      */
     public boolean tryAcquireRateLimit(String appKey, Integer appLimitPerMinute) {
-        if (appKey == null || appKey.isBlank()) {
+        String normalizedKey = OpenPlatformContextSupport.trimToNull(appKey);
+        if (normalizedKey == null) {
             return false;
         }
         long effectiveLimit = (appLimitPerMinute != null && appLimitPerMinute > 0)
                 ? appLimitPerMinute
                 : Math.max(1, properties.getDefaultRateLimitPerMinute());
-        String key = RATE_LIMIT_KEY_PREFIX + appKey;
+        String key = RATE_LIMIT_KEY_PREFIX + normalizedKey;
         RateLimiterStore store = resolveRateLimiterStore();
         try {
             return store.tryAcquire(key, effectiveLimit, RATE_LIMIT_WINDOW_SECONDS, TimeUnit.SECONDS);
         } catch (RuntimeException ex) {
-            log.warn("开放平台应用限流评估异常，已拒绝请求: appKey={}, error={}", appKey, ex.getMessage());
+            log.warn("开放平台应用限流评估异常，已拒绝请求: appKey={}, error={}", normalizedKey, ex.getMessage());
             return false;
+        }
+    }
+
+    /**
+     * 在当前数据库事务提交后（无活跃事务时立即）重置指定应用的限流桶，使新配额即时生效。
+     *
+     * @param appKey 应用公钥标识
+     */
+    public void resetRateLimitAfterCommit(String appKey) {
+        String normalizedKey = OpenPlatformContextSupport.trimToNull(appKey);
+        if (normalizedKey == null) {
+            return;
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    resetRateLimit(normalizedKey);
+                }
+            });
+            return;
+        }
+        resetRateLimit(normalizedKey);
+    }
+
+    /**
+     * 立即清除指定应用关联的限流存储桶（{@code open:rl:<appKey>}），异常仅记告警日志而不阻断主流程。
+     *
+     * @param appKey 应用公钥标识
+     */
+    public void resetRateLimit(String appKey) {
+        String normalizedKey = OpenPlatformContextSupport.trimToNull(appKey);
+        if (normalizedKey == null) {
+            return;
+        }
+        String key = RATE_LIMIT_KEY_PREFIX + normalizedKey;
+        RateLimiterStore store = resolveRateLimiterStore();
+        try {
+            store.reset(key);
+        } catch (RuntimeException ex) {
+            log.warn("重置开放平台应用限流桶失败: appKey={}, error={}", normalizedKey, ex.getMessage());
         }
     }
 

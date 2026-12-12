@@ -28,6 +28,7 @@ import io.github.atengk.boot.webhook.transport.WebhookHttpTransport;
 import io.github.atengk.solid.common.event.UserDeletedEvent;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
 import io.github.atengk.solid.common.spi.open.OpenWebhookEventDescriptor;
+import io.github.atengk.solid.ext.open.platform.entity.ExtOpenApp;
 import io.github.atengk.solid.ext.open.platform.entity.ExtOpenCallLog;
 import io.github.atengk.solid.ext.open.platform.entity.ExtOpenWebhook;
 import io.github.atengk.solid.ext.open.platform.entity.ExtOpenWebhookLog;
@@ -150,6 +151,7 @@ class OpenWebhookEngineTest {
     static void initMybatisPlusTableInfo() {
         MybatisConfiguration config = new MybatisConfiguration();
         MapperBuilderAssistant assistant = new MapperBuilderAssistant(config, "");
+        TableInfoHelper.initTableInfo(assistant, ExtOpenApp.class);
         TableInfoHelper.initTableInfo(assistant, ExtOpenWebhook.class);
         TableInfoHelper.initTableInfo(assistant, ExtOpenWebhookLog.class);
         TableInfoHelper.initTableInfo(assistant, ExtOpenCallLog.class);
@@ -318,18 +320,18 @@ class OpenWebhookEngineTest {
         assertThat(sigHeader).contains(",v1=").contains(",v0=");
 
         WebhookVerifyResult primaryOk = localTestWebhookTemplate.verify(
-                captured.body(), sigHeader, whId, tsHeader, List.of(PRIMARY_WHSEC), Duration.ofMinutes(10)
+                captured.body(), whId, tsHeader, sigHeader, List.of(PRIMARY_WHSEC), Duration.ofMinutes(10)
         );
         WebhookVerifyResult secondaryOk = localTestWebhookTemplate.verify(
-                captured.body(), sigHeader, whId, tsHeader, List.of(SECONDARY_WHSEC), Duration.ofMinutes(10)
+                captured.body(), whId, tsHeader, sigHeader, List.of(SECONDARY_WHSEC), Duration.ofMinutes(10)
         );
         // 对齐确定性 clock：直接使用 WebhookSigner(clock) 验证双密钥
         WebhookSigner clockSigner = new WebhookSigner(clock);
         assertThat(clockSigner.verify(
-                captured.body(), sigHeader, whId, tsHeader, List.of(PRIMARY_WHSEC), Duration.ofMinutes(10)
+                captured.body(), whId, tsHeader, sigHeader, List.of(PRIMARY_WHSEC), Duration.ofMinutes(10)
         ).valid()).isTrue();
         assertThat(clockSigner.verify(
-                captured.body(), sigHeader, whId, tsHeader, List.of(SECONDARY_WHSEC), Duration.ofMinutes(10)
+                captured.body(), whId, tsHeader, sigHeader, List.of(SECONDARY_WHSEC), Duration.ofMinutes(10)
         ).valid()).isTrue();
         assertThat(primaryOk).isNotNull();
         assertThat(secondaryOk).isNotNull();
@@ -427,8 +429,9 @@ class OpenWebhookEngineTest {
         // 再模拟 400 客户端不可重试错误直接进 DEAD_LETTER
         serverStatusCode.set(400);
         deliveryService.dispatchEventNow(40L, "evt_4xx_1", "open.ping.test", Map.of("bad", true), null);
-        verify(webhookLogMapper, times(2)).insert(firstLogCaptor.capture());
-        assertThat(firstLogCaptor.getAllValues().get(1).getDeliveryStatus())
+        ArgumentCaptor<ExtOpenWebhookLog> allLogsCaptor = ArgumentCaptor.forClass(ExtOpenWebhookLog.class);
+        verify(webhookLogMapper, times(2)).insert(allLogsCaptor.capture());
+        assertThat(allLogsCaptor.getAllValues().get(1).getDeliveryStatus())
                 .isEqualTo(OpenWebhookDeliveryStatusEnum.DEAD_LETTER.getCode());
     }
 

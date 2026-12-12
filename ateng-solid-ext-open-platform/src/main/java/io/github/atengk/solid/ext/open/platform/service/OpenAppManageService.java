@@ -22,11 +22,11 @@ import io.github.atengk.solid.ext.open.platform.request.OpenAppUpdateRequest;
 import io.github.atengk.solid.ext.open.platform.request.SecretRotateRequest;
 import io.github.atengk.solid.ext.open.platform.support.OpenPlatformCacheService;
 import io.github.atengk.solid.ext.open.platform.support.OpenPlatformContextSupport;
+import io.github.atengk.solid.ext.open.platform.support.OpenPlatformNonceRateLimitSupport;
 import io.github.atengk.solid.ext.open.platform.support.OpenPlatformScopeRegistry;
 import io.github.atengk.solid.ext.open.platform.support.OpenPlatformSecretSupport;
 import io.github.atengk.solid.ext.open.platform.vo.OpenAppSecretCreatedVO;
 import io.github.atengk.solid.ext.open.platform.vo.OpenAppVO;
-import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
@@ -42,7 +42,6 @@ import java.util.Objects;
  * @author Ateng
  * @since 2026-12-12
  */
-@RequiredArgsConstructor
 public class OpenAppManageService {
 
     private final ExtOpenAppMapper extOpenAppMapper;
@@ -51,6 +50,44 @@ public class OpenAppManageService {
     private final OpenPlatformCacheService cacheService;
     private final SolidExtOpenPlatformProperties properties;
     private final ObjectProvider<SolidTenantProperties> tenantPropertiesProvider;
+    private final OpenPlatformNonceRateLimitSupport nonceRateLimitSupport;
+
+    public OpenAppManageService(
+            ExtOpenAppMapper extOpenAppMapper,
+            ExtOpenWebhookMapper extOpenWebhookMapper,
+            OpenPlatformScopeRegistry scopeRegistry,
+            OpenPlatformCacheService cacheService,
+            SolidExtOpenPlatformProperties properties,
+            ObjectProvider<SolidTenantProperties> tenantPropertiesProvider
+    ) {
+        this(
+                extOpenAppMapper,
+                extOpenWebhookMapper,
+                scopeRegistry,
+                cacheService,
+                properties,
+                tenantPropertiesProvider,
+                null
+        );
+    }
+
+    public OpenAppManageService(
+            ExtOpenAppMapper extOpenAppMapper,
+            ExtOpenWebhookMapper extOpenWebhookMapper,
+            OpenPlatformScopeRegistry scopeRegistry,
+            OpenPlatformCacheService cacheService,
+            SolidExtOpenPlatformProperties properties,
+            ObjectProvider<SolidTenantProperties> tenantPropertiesProvider,
+            OpenPlatformNonceRateLimitSupport nonceRateLimitSupport
+    ) {
+        this.extOpenAppMapper = extOpenAppMapper;
+        this.extOpenWebhookMapper = extOpenWebhookMapper;
+        this.scopeRegistry = scopeRegistry;
+        this.cacheService = cacheService;
+        this.properties = properties;
+        this.tenantPropertiesProvider = tenantPropertiesProvider;
+        this.nonceRateLimitSupport = nonceRateLimitSupport;
+    }
 
     /**
      * 分页检索当前工作租户下的开放应用（返回永久脱敏摘要，绝不含明文密钥）。
@@ -146,6 +183,7 @@ public class OpenAppManageService {
     public void updateApp(Long id, OpenAppUpdateRequest request) {
         Long tenantId = requireTenantId();
         ExtOpenApp existing = requireAppInTenant(tenantId, id);
+        Integer previousRateLimit = existing.getRateLimitPerMinute();
         List<String> validScopes = scopeRegistry.validateScopes(request.getScopes());
         String normalizedWhitelist = OpenPlatformSecretSupport.validateAndNormalizeIpWhitelist(
                 request.getIpWhitelist()
@@ -163,6 +201,9 @@ public class OpenAppManageService {
             throw new BusinessException(ExtOpenPlatformResultCode.OPEN_CONFIG_PARAM_INVALID, "应用数据并发变更，请刷新重试");
         }
         cacheService.evictAppAfterCommit(existing.getAppKey());
+        if (nonceRateLimitSupport != null && !Objects.equals(previousRateLimit, request.getRateLimitPerMinute())) {
+            nonceRateLimitSupport.resetRateLimitAfterCommit(existing.getAppKey());
+        }
     }
 
     /**
@@ -217,6 +258,9 @@ public class OpenAppManageService {
         }
         cacheService.evictAppAfterCommit(existing.getAppKey());
         cacheService.evictWebhooksByTenantAfterCommit(tenantId);
+        if (nonceRateLimitSupport != null) {
+            nonceRateLimitSupport.resetRateLimitAfterCommit(existing.getAppKey());
+        }
     }
 
     /**

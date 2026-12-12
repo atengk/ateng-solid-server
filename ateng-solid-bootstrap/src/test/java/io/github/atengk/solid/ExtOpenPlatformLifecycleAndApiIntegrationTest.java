@@ -117,6 +117,9 @@ class ExtOpenPlatformLifecycleAndApiIntegrationTest {
                     .andExpect(jsonPath("$.code").value(404));
             mockMvc.perform(get("/open/v1/ping"))
                     .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(401));
+            mockMvc.perform(get("/open/v1/ping").header(ADMIN_TOKEN_HEADER, token))
+                    .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(404));
         }
     }
@@ -277,8 +280,11 @@ class ExtOpenPlatformLifecycleAndApiIntegrationTest {
             MvcResult newKeyPing = performSignedPing(mockMvc, appKey, secondSecret, "n_ping_4", null, null);
             assertThat(newKeyPing.getResponse().getStatus()).isEqualTo(200);
 
-            // 6. 第 5 次命中（配额 rateLimitPerMinute=4）触发 429
-            MvcResult rateLimitedPing = performSignedPing(mockMvc, appKey, secondSecret, "n_ping_5", null, null);
+            // 6. 验签失败（n_ping_3）不扣减配额，故 n_ping_5 为第 4 次有效调用（仍放行 200），第 5 次有效调用 n_ping_6 触发 429
+            MvcResult fourthValidPing = performSignedPing(mockMvc, appKey, secondSecret, "n_ping_5", null, null);
+            assertThat(fourthValidPing.getResponse().getStatus()).isEqualTo(200);
+
+            MvcResult rateLimitedPing = performSignedPing(mockMvc, appKey, secondSecret, "n_ping_6", null, null);
             assertThat(rateLimitedPing.getResponse().getStatus()).isEqualTo(429);
 
             // 7. 异步调用审计日志落库可查

@@ -242,9 +242,9 @@ class ExtOpenPlatformWebhookIntegrationTest {
             String whIdHdr = testHttp.headers().getFirst(WebhookHeaderConstants.WEBHOOK_ID);
             String tsHdr = testHttp.headers().getFirst(WebhookHeaderConstants.WEBHOOK_TIMESTAMP);
             WebhookVerifyResult verifyOld = webhookTemplate.verify(
-                    testHttp.body(), sigHeader, whIdHdr, tsHdr, List.of(firstWhsec), Duration.ofMinutes(5));
+                    testHttp.body(), whIdHdr, tsHdr, sigHeader, List.of(firstWhsec), Duration.ofMinutes(5));
             WebhookVerifyResult verifyNew = webhookTemplate.verify(
-                    testHttp.body(), sigHeader, whIdHdr, tsHdr, List.of(secondWhsec), Duration.ofMinutes(5));
+                    testHttp.body(), whIdHdr, tsHdr, sigHeader, List.of(secondWhsec), Duration.ofMinutes(5));
             assertThat(verifyOld.valid()).isTrue();
             assertThat(verifyNew.valid()).isTrue();
 
@@ -255,7 +255,7 @@ class ExtOpenPlatformWebhookIntegrationTest {
                     .andExpect(jsonPath("$.code").value(200));
 
             TransactionTemplate txTemplate = ctx.getBean(TransactionTemplate.class);
-            ApplicationEventPublisher eventPublisher = ctx.getBean(ApplicationEventPublisher.class);
+            ApplicationEventPublisher eventPublisher = ctx;
             captured.clear();
 
             // 5.1 事务回滚：绝不外发 Webhook

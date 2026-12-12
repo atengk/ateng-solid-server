@@ -1,5 +1,7 @@
 package io.github.atengk.solid.ext.open.platform;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.boot.core.util.DigestUtil;
 import io.github.atengk.boot.satoken.annotation.Anonymous;
@@ -14,17 +16,24 @@ import io.github.atengk.solid.common.spi.open.OpenPlatformScope;
 import io.github.atengk.solid.common.spi.open.ScopeMatchMode;
 import io.github.atengk.solid.ext.open.platform.entity.ExtOpenApp;
 import io.github.atengk.solid.ext.open.platform.entity.ExtOpenCallLog;
+import io.github.atengk.solid.ext.open.platform.entity.ExtOpenWebhook;
 import io.github.atengk.solid.ext.open.platform.enums.ExtOpenPlatformResultCode;
 import io.github.atengk.solid.ext.open.platform.mapper.ExtOpenAppMapper;
 import io.github.atengk.solid.ext.open.platform.mapper.ExtOpenCallLogMapper;
+import io.github.atengk.solid.ext.open.platform.mapper.ExtOpenWebhookMapper;
 import io.github.atengk.solid.ext.open.platform.properties.SolidExtOpenPlatformProperties;
+import io.github.atengk.solid.ext.open.platform.request.OpenAppUpdateRequest;
+import io.github.atengk.solid.ext.open.platform.service.OpenAppManageService;
 import io.github.atengk.solid.ext.open.platform.service.OpenCallLogService;
 import io.github.atengk.solid.ext.open.platform.support.OpenPlatformCacheService;
 import io.github.atengk.solid.ext.open.platform.support.OpenPlatformNonceRateLimitSupport;
+import io.github.atengk.solid.ext.open.platform.support.OpenPlatformScopeRegistry;
 import io.github.atengk.solid.ext.open.platform.web.OpenPlatformAuthFilter;
 import io.github.atengk.solid.ext.open.platform.web.OpenPlatformScopeInterceptor;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -43,7 +52,9 @@ import org.springframework.web.method.HandlerMethod;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -51,9 +62,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -87,6 +100,14 @@ class OpenPlatformAuthFilterTest {
     private OpenCallLogService callLogService;
     private OpenPlatformAuthFilter filter;
     private OpenPlatformScopeInterceptor scopeInterceptor;
+
+    @BeforeAll
+    static void initMybatisPlusTableInfo() {
+        MybatisConfiguration config = new MybatisConfiguration();
+        MapperBuilderAssistant assistant = new MapperBuilderAssistant(config, "");
+        TableInfoHelper.initTableInfo(assistant, ExtOpenApp.class);
+        TableInfoHelper.initTableInfo(assistant, ExtOpenWebhook.class);
+    }
 
     @BeforeEach
     void setUp() {
@@ -365,6 +386,82 @@ class OpenPlatformAuthFilterTest {
             }
         });
         assertThat(res3.getStatus()).isEqualTo(HttpStatus.OK.value());
+    }
+
+    @Test
+    @DisplayName("动态修改应用限流配额或删除应用时重置粘性限流桶并使新限额立即生效")
+    void shouldResetRateLimiterBucketWhenAppQuotaChangesOrDeleted() {
+        ConcurrentHashMap<String, long[]> stickyBuckets = new ConcurrentHashMap<>();
+        RateLimiterStore stickyStore = mock(RateLimiterStore.class);
+        when(stickyStore.tryAcquire(anyString(), anyLong(), anyLong(), any(TimeUnit.class)))
+                .thenAnswer(invocation -> {
+                    String key = invocation.getArgument(0);
+                    long requestedLimit = invocation.getArgument(1);
+                    long[] bucket = stickyBuckets.computeIfAbsent(key, ignored -> new long[]{requestedLimit});
+                    if (bucket[0] <= 0L) {
+                        return false;
+                    }
+                    bucket[0] = bucket[0] - 1L;
+                    return true;
+                });
+        doAnswer(invocation -> {
+            String key = invocation.getArgument(0);
+            stickyBuckets.remove(key);
+            return null;
+        }).when(stickyStore).reset(anyString());
+        beanFactory.addBean("rateLimiterStore", stickyStore);
+
+        // 1. 首次按默认配额（600）初始化粘性桶，模拟 Redisson trySetRate 仅首次写入限额
+        assertThat(nonceRateLimitSupport.tryAcquireRateLimit(APP_KEY, null)).isTrue();
+        assertThat(stickyBuckets).containsKey("open:rl:" + APP_KEY);
+
+        ExtOpenApp storedApp = validApp(10L, "[\"open:ping:read\"]");
+        storedApp.setRateLimitPerMinute(null);
+        ExtOpenWebhookMapper webhookMapper = mock(ExtOpenWebhookMapper.class);
+        OpenPlatformScopeRegistry scopeRegistry = mock(OpenPlatformScopeRegistry.class);
+        when(scopeRegistry.validateScopes(any())).thenReturn(List.of("open:ping:read"));
+        when(extOpenAppMapper.selectOne(any())).thenReturn(storedApp);
+        when(extOpenAppMapper.updateById(any(ExtOpenApp.class))).thenReturn(1);
+        when(extOpenAppMapper.deleteById(storedApp.getId())).thenReturn(1);
+
+        OpenAppManageService manageService = new OpenAppManageService(
+                extOpenAppMapper,
+                webhookMapper,
+                scopeRegistry,
+                cacheService,
+                properties,
+                beanFactory.getBeanProvider(SolidTenantProperties.class),
+                nonceRateLimitSupport
+        );
+        TenantContextHolder.setTenantId(10L);
+
+        // 2. 下调配额至 3：应重置 open:rl:<appKey> 桶并立即按新配额限流
+        OpenAppUpdateRequest shrinkReq = new OpenAppUpdateRequest();
+        shrinkReq.setAppName("单测应用");
+        shrinkReq.setScopes(List.of("open:ping:read"));
+        shrinkReq.setRateLimitPerMinute(3);
+        shrinkReq.setRemark("下调配额");
+        manageService.updateApp(storedApp.getId(), shrinkReq);
+
+        verify(stickyStore, times(1)).reset("open:rl:" + APP_KEY);
+        assertThat(nonceRateLimitSupport.tryAcquireRateLimit(APP_KEY, 3)).isTrue();
+        assertThat(nonceRateLimitSupport.tryAcquireRateLimit(APP_KEY, 3)).isTrue();
+        assertThat(nonceRateLimitSupport.tryAcquireRateLimit(APP_KEY, 3)).isTrue();
+        assertThat(nonceRateLimitSupport.tryAcquireRateLimit(APP_KEY, 3)).isFalse();
+
+        // 3. 配额未变更时（仅改备注）不应多余重置限流桶
+        OpenAppUpdateRequest unchangedReq = new OpenAppUpdateRequest();
+        unchangedReq.setAppName("单测应用");
+        unchangedReq.setScopes(List.of("open:ping:read"));
+        unchangedReq.setRateLimitPerMinute(3);
+        unchangedReq.setRemark("仅修改备注");
+        manageService.updateApp(storedApp.getId(), unchangedReq);
+
+        verify(stickyStore, times(1)).reset("open:rl:" + APP_KEY);
+
+        // 4. 删除应用时应无条件重置关联限流桶
+        manageService.deleteApp(storedApp.getId());
+        verify(stickyStore, times(2)).reset("open:rl:" + APP_KEY);
     }
 
     private void assertReject(
