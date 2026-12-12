@@ -3,9 +3,11 @@ package io.github.atengk.solid.ext.screen.controller;
 import cn.dev33.satoken.annotation.SaCheckLogin;
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import cn.dev33.satoken.annotation.SaMode;
+import cn.dev33.satoken.stp.StpLogic;
 import io.github.atengk.boot.core.audit.OperateTypeEnum;
 import io.github.atengk.boot.core.model.PageResult;
 import io.github.atengk.boot.core.model.Result;
+import io.github.atengk.boot.satoken.model.LoginUser;
 import io.github.atengk.boot.satoken.util.LoginHelper;
 import io.github.atengk.boot.web.annotation.OperateLog;
 import io.github.atengk.solid.common.constant.SolidConstants;
@@ -14,11 +16,14 @@ import io.github.atengk.solid.ext.screen.request.ScreenDraftSaveRequest;
 import io.github.atengk.solid.ext.screen.request.ScreenImportRequest;
 import io.github.atengk.solid.ext.screen.request.ScreenMetricPreviewRequest;
 import io.github.atengk.solid.ext.screen.request.ScreenPageQuery;
+import io.github.atengk.solid.ext.screen.request.ScreenShareCreateRequest;
 import io.github.atengk.solid.ext.screen.request.ScreenUpdateRequest;
 import io.github.atengk.solid.ext.screen.request.ScreenVersionActionRequest;
+import io.github.atengk.solid.ext.screen.request.ScreenWsTicketRequest;
 import io.github.atengk.solid.ext.screen.schema.ScreenSchema;
 import io.github.atengk.solid.ext.screen.service.ScreenManageService;
 import io.github.atengk.solid.ext.screen.service.ScreenMetricQueryService;
+import io.github.atengk.solid.ext.screen.service.ScreenShareManageService;
 import io.github.atengk.solid.ext.screen.support.ScreenContextSupport;
 import io.github.atengk.solid.ext.screen.support.ScreenPresetTemplateFactory;
 import io.github.atengk.solid.ext.screen.vo.ScreenDetailVO;
@@ -26,11 +31,15 @@ import io.github.atengk.solid.ext.screen.vo.ScreenExportVO;
 import io.github.atengk.solid.ext.screen.vo.ScreenMetricGroupVO;
 import io.github.atengk.solid.ext.screen.vo.ScreenPageItemVO;
 import io.github.atengk.solid.ext.screen.vo.ScreenRuntimeVO;
+import io.github.atengk.solid.ext.screen.vo.ScreenShareCreatedVO;
+import io.github.atengk.solid.ext.screen.vo.ScreenShareVO;
 import io.github.atengk.solid.ext.screen.vo.ScreenSnapshotVO;
 import io.github.atengk.solid.ext.screen.vo.ScreenWidgetMetricResultVO;
+import io.github.atengk.solid.ext.screen.vo.ScreenWsTicketVO;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -41,7 +50,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 实时数据大屏管理端全生命周期控制器（路由前缀：{@code /admin/ext/screen}）。
@@ -58,6 +70,7 @@ public class ScreenAdminController {
 
     private final ScreenManageService screenManageService;
     private final ScreenMetricQueryService screenMetricQueryService;
+    private final ScreenShareManageService screenShareManageService;
 
     /**
      * 获取当前容器已注册的全部白名单指标分组目录。
@@ -298,5 +311,110 @@ public class ScreenAdminController {
             LoginHelper.getStpLogic(SolidConstants.ADMIN_LOGIN_TYPE).checkPermission("ext:screen:design");
         }
         return Result.success(screenManageService.snapshot(id, mode));
+    }
+
+    /**
+     * 基于当前后台登录态与工作租户签发 15 秒一次性 {@code rtkt_} WebSocket 握手短票据。
+     *
+     * @param request 可选目标大屏与运行模式参数
+     * @return 一次性短票据响应视图
+     */
+    @SaCheckPermission("ext:screen:list")
+    @PostMapping("/ws-ticket")
+    public Result<ScreenWsTicketVO> issueWsTicket(
+            @RequestBody(required = false) ScreenWsTicketRequest request
+    ) {
+        StpLogic adminLogic = LoginHelper.getStpLogic(SolidConstants.ADMIN_LOGIN_TYPE);
+        String mode = request != null ? ScreenContextSupport.trimToNull(request.getMode()) : null;
+        if ("draft".equalsIgnoreCase(mode)) {
+            adminLogic.checkPermission("ext:screen:design");
+        }
+        LoginUser loginUser = LoginHelper.getLoginUser(SolidConstants.ADMIN_LOGIN_TYPE);
+        String userId = loginUser != null && StringUtils.hasText(loginUser.getUserId())
+                ? loginUser.getUserId()
+                : adminLogic.getLoginIdAsString();
+        Long originTenantId = parseLongSafely(loginUser != null ? loginUser.getTenantId() : null);
+        Set<String> roles = (loginUser != null && !loginUser.getRoles().isEmpty())
+                ? loginUser.getRoles()
+                : new LinkedHashSet<>(adminLogic.getRoleList());
+        Set<String> permissions = (loginUser != null && !loginUser.getPermissions().isEmpty())
+                ? loginUser.getPermissions()
+                : new LinkedHashSet<>(adminLogic.getPermissionList());
+
+        return Result.success(screenShareManageService.issueAdminWsTicket(
+                userId,
+                originTenantId,
+                roles != null ? roles : Collections.emptySet(),
+                permissions != null ? permissions : Collections.emptySet(),
+                request
+        ));
+    }
+
+    /**
+     * 列出指定大屏关联的受控投屏分享记录（永久脱敏，不含明文令牌）。
+     *
+     * @param id 大屏主键
+     * @return 脱敏分享列表
+     */
+    @SaCheckPermission("ext:screen:share")
+    @GetMapping("/{id}/shares")
+    public Result<List<ScreenShareVO>> listShares(@PathVariable Long id) {
+        return Result.success(screenShareManageService.listShares(id));
+    }
+
+    /**
+     * 创建受控免登录投屏分享（仅生成瞬间唯一一次返回完整 {@code shareToken} 与路径）。
+     *
+     * @param id      大屏主键
+     * @param request 创建参数
+     * @return 含一次性明文令牌的创建视图
+     */
+    @SaCheckPermission("ext:screen:share")
+    @OperateLog(module = "实时大屏", type = OperateTypeEnum.INSERT, description = "创建大屏投屏分享")
+    @PostMapping("/{id}/shares")
+    public Result<ScreenShareCreatedVO> createShare(
+            @PathVariable Long id,
+            @Valid @RequestBody ScreenShareCreateRequest request
+    ) {
+        return Result.success(screenShareManageService.createShare(id, request));
+    }
+
+    /**
+     * 手动撤销指定投屏分享并即时踢断全部关联在线投屏会话。
+     *
+     * @param shareId 分享主键
+     * @return 空成功响应
+     */
+    @SaCheckPermission("ext:screen:share")
+    @OperateLog(module = "实时大屏", type = OperateTypeEnum.UPDATE, description = "撤销大屏投屏分享")
+    @PostMapping("/shares/{shareId}/revoke")
+    public Result<Void> revokeShare(@PathVariable Long shareId) {
+        screenShareManageService.revokeShare(shareId);
+        return Result.success();
+    }
+
+    /**
+     * 逻辑删除指定投屏分享并即时清理在线会话与访问票据。
+     *
+     * @param shareId 分享主键
+     * @return 空成功响应
+     */
+    @SaCheckPermission("ext:screen:share")
+    @OperateLog(module = "实时大屏", type = OperateTypeEnum.DELETE, description = "删除大屏投屏分享")
+    @DeleteMapping("/shares/{shareId}")
+    public Result<Void> deleteShare(@PathVariable Long shareId) {
+        screenShareManageService.deleteShare(shareId);
+        return Result.success();
+    }
+
+    private static Long parseLongSafely(String raw) {
+        if (!StringUtils.hasText(raw)) {
+            return null;
+        }
+        try {
+            return Long.parseLong(raw.trim());
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 }

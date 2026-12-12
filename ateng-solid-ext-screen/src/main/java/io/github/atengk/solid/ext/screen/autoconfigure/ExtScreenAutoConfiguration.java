@@ -1,32 +1,58 @@
 package io.github.atengk.solid.ext.screen.autoconfigure;
 
 import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
+import io.github.atengk.boot.realtime.auth.RealtimeHandshakeTicketService;
+import io.github.atengk.boot.realtime.group.RealtimeGroupManager;
+import io.github.atengk.boot.realtime.template.RealtimeTemplate;
+import io.github.atengk.boot.satoken.spi.SaTokenWhitelistProvider;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
 import io.github.atengk.solid.common.spi.extension.ExtensionFlywayConventions;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
 import io.github.atengk.solid.common.spi.screen.SolidMetricDataProvider;
 import io.github.atengk.solid.ext.screen.controller.ScreenAdminController;
+import io.github.atengk.solid.ext.screen.controller.ScreenPublicController;
+import io.github.atengk.solid.ext.screen.guard.ExtScreenProdFailFastGuard;
 import io.github.atengk.solid.ext.screen.mapper.ExtScreenMapper;
 import io.github.atengk.solid.ext.screen.mapper.ExtScreenShareMapper;
 import io.github.atengk.solid.ext.screen.metric.DemoScreenMetricDataProvider;
 import io.github.atengk.solid.ext.screen.properties.SolidExtScreenProperties;
+import io.github.atengk.solid.ext.screen.realtime.RealtimeScreenMetricPublisher;
+import io.github.atengk.solid.ext.screen.realtime.ScreenClusterLockSupport;
+import io.github.atengk.solid.ext.screen.realtime.ScreenMetricSamplingScheduler;
+import io.github.atengk.solid.ext.screen.realtime.ScreenRealtimeCoordinator;
+import io.github.atengk.solid.ext.screen.realtime.ScreenRealtimeGroupAuthProvider;
 import io.github.atengk.solid.ext.screen.service.ScreenManageService;
 import io.github.atengk.solid.ext.screen.service.ScreenMetricQueryService;
+import io.github.atengk.solid.ext.screen.service.ScreenPublicService;
+import io.github.atengk.solid.ext.screen.service.ScreenShareManageService;
+import io.github.atengk.solid.ext.screen.support.RedisShareKvBackend;
+import io.github.atengk.solid.ext.screen.support.ScreenActiveGroupTracker;
 import io.github.atengk.solid.ext.screen.support.ScreenLifecycleHook;
 import io.github.atengk.solid.ext.screen.support.ScreenMetricRegistry;
+import io.github.atengk.solid.ext.screen.support.ScreenRealtimeBridge;
 import io.github.atengk.solid.ext.screen.support.ScreenSchemaValidator;
+import io.github.atengk.solid.ext.screen.support.ScreenShareStateStore;
+import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import org.mybatis.spring.annotation.MapperScan;
+import org.redisson.api.RedissonClient;
+import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.env.Environment;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 import java.time.Clock;
 import java.util.List;
+import java.util.Set;
 
 /**
  * {@code ext-screen} 实时数据大屏中心与受控免登投屏扩展自动装配入口。
@@ -39,13 +65,18 @@ import java.util.List;
  * @since 2026-12-12
  */
 @AutoConfiguration(
-        afterName = "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration"
+        beforeName = "io.github.atengk.solid.common.autoconfigure.ScreenCommonAutoConfiguration",
+        afterName = {
+                "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration",
+                "io.github.atengk.boot.realtime.autoconfigure.AtengRealtimeAutoConfiguration"
+        }
 )
 @ConditionalOnProperty(prefix = "ateng.solid.ext.screen", name = "enabled", havingValue = "true")
 @EnableConfigurationProperties(SolidExtScreenProperties.class)
 @MapperScan("io.github.atengk.solid.ext.screen.mapper")
 @Import({
-        ScreenAdminController.class
+        ScreenAdminController.class,
+        ScreenPublicController.class
 })
 public class ExtScreenAutoConfiguration {
 
@@ -209,5 +240,277 @@ public class ExtScreenAutoConfiguration {
                 lifecycleHooksProvider,
                 clockProvider.getIfAvailable(Clock::systemDefaultZone)
         );
+    }
+
+    /**
+     * 动态向 Sa-Token 放行公开免登录投屏端点与后台 WS 升级握手路径（不覆写内核白名单）。
+     *
+     * @return {@link SaTokenWhitelistProvider}
+     */
+    @Bean
+    @ConditionalOnMissingBean(name = "extScreenSaTokenWhitelistProvider")
+    public SaTokenWhitelistProvider extScreenSaTokenWhitelistProvider() {
+        return () -> Set.of("/admin/ext/screen/ws", "/public/ext/screen/**");
+    }
+
+    /**
+     * 注册受控分享访问凭证与口令防爆破状态存储。
+     *
+     * @param kvBackendProvider 可选 Redis 存储后端提供器
+     * @param clockProvider     可选时钟提供器
+     * @return {@link ScreenShareStateStore}
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public ScreenShareStateStore screenShareStateStore(
+            ObjectProvider<ScreenShareStateStore.KvBackend> kvBackendProvider,
+            ObjectProvider<Clock> clockProvider
+    ) {
+        return new ScreenShareStateStore(
+                kvBackendProvider.getIfAvailable(),
+                clockProvider.getIfAvailable(Clock::systemDefaultZone)
+        );
+    }
+
+    /**
+     * 注册活跃屏幕订阅群组跟踪器。
+     *
+     * @param kvBackendProvider 可选 Redis 存储后端提供器
+     * @return {@link ScreenActiveGroupTracker}
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public ScreenActiveGroupTracker screenActiveGroupTracker(
+            ObjectProvider<ScreenShareStateStore.KvBackend> kvBackendProvider
+    ) {
+        return new ScreenActiveGroupTracker(kvBackendProvider.getIfAvailable());
+    }
+
+    /**
+     * 注册投屏分享治理与管理端 WS 短票据签发服务。
+     *
+     * @param extScreenMapper          大屏主表映射器
+     * @param extScreenShareMapper     分享主表映射器
+     * @param shareStateStore          分享状态存储
+     * @param properties               大屏配置属性
+     * @param tenantPropertiesProvider 多租户配置属性提供器
+     * @param realtimeBridgeProvider   可选实时桥接提供器
+     * @param clockProvider            可选时钟提供器
+     * @return {@link ScreenShareManageService}
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public ScreenShareManageService screenShareManageService(
+            ExtScreenMapper extScreenMapper,
+            ExtScreenShareMapper extScreenShareMapper,
+            ScreenShareStateStore shareStateStore,
+            SolidExtScreenProperties properties,
+            ObjectProvider<SolidTenantProperties> tenantPropertiesProvider,
+            ObjectProvider<ScreenRealtimeBridge> realtimeBridgeProvider,
+            ObjectProvider<Clock> clockProvider
+    ) {
+        return new ScreenShareManageService(
+                extScreenMapper,
+                extScreenShareMapper,
+                shareStateStore,
+                properties,
+                tenantPropertiesProvider,
+                realtimeBridgeProvider,
+                clockProvider.getIfAvailable(Clock::systemDefaultZone)
+        );
+    }
+
+    /**
+     * 注册公开免登录投屏两步解锁、只读快照与断线换票服务。
+     *
+     * @param extScreenShareMapper      分享主表映射器
+     * @param extScreenMapper           大屏主表映射器
+     * @param schemaValidator           画布校验器
+     * @param metricQueryService        指标查询服务
+     * @param shareStateStore           分享状态存储
+     * @param properties                大屏配置属性
+     * @param remoteTenantServiceProvider 租户可用性检查服务提供器
+     * @param realtimeBridgeProvider    可选实时桥接提供器
+     * @param clockProvider             可选时钟提供器
+     * @return {@link ScreenPublicService}
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public ScreenPublicService screenPublicService(
+            ExtScreenShareMapper extScreenShareMapper,
+            ExtScreenMapper extScreenMapper,
+            ScreenSchemaValidator schemaValidator,
+            ScreenMetricQueryService metricQueryService,
+            ScreenShareStateStore shareStateStore,
+            SolidExtScreenProperties properties,
+            ObjectProvider<RemoteTenantService> remoteTenantServiceProvider,
+            ObjectProvider<ScreenRealtimeBridge> realtimeBridgeProvider,
+            ObjectProvider<Clock> clockProvider
+    ) {
+        return new ScreenPublicService(
+                extScreenShareMapper,
+                extScreenMapper,
+                schemaValidator,
+                metricQueryService,
+                shareStateStore,
+                properties,
+                remoteTenantServiceProvider,
+                realtimeBridgeProvider,
+                clockProvider.getIfAvailable(Clock::systemDefaultZone)
+        );
+    }
+
+    /**
+     * 注册生产环境实时大屏分布式依赖 Fail-Fast 守卫。
+     *
+     * @param properties  大屏配置属性
+     * @param environment Spring 环境
+     * @param beanFactory 容器 Bean 工厂
+     * @return {@link ExtScreenProdFailFastGuard}
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public ExtScreenProdFailFastGuard extScreenProdFailFastGuard(
+            SolidExtScreenProperties properties,
+            Environment environment,
+            ListableBeanFactory beanFactory
+    ) {
+        return new ExtScreenProdFailFastGuard(properties, environment, beanFactory);
+    }
+
+    /**
+     * 可选 Redis 状态存取后端装配配置（仅在引入 {@code StringRedisTemplate} 且容器存在 Bean 时激活）。
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "org.springframework.data.redis.core.StringRedisTemplate")
+    static class ScreenRedisBackendConfiguration {
+
+        @Bean
+        @ConditionalOnBean(StringRedisTemplate.class)
+        @ConditionalOnMissingBean(ScreenShareStateStore.KvBackend.class)
+        public ScreenShareStateStore.KvBackend screenRedisKvBackend(StringRedisTemplate redisTemplate) {
+            return new RedisShareKvBackend(redisTemplate);
+        }
+    }
+
+    /**
+     * 可选 Redisson 采样槽短锁装配配置（仅在存在 {@code RedissonClient} Bean 时激活）。
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "org.redisson.api.RedissonClient")
+    static class ScreenRedissonLockConfiguration {
+
+        @Bean
+        @ConditionalOnBean(RedissonClient.class)
+        @ConditionalOnMissingBean(ScreenClusterLockSupport.class)
+        public ScreenClusterLockSupport redissonScreenClusterLockSupport(RedissonClient redissonClient) {
+            return new ScreenClusterLockSupport.RedissonSlotLockSupport(redissonClient);
+        }
+    }
+
+    /**
+     * 可选实时通信协同装配配置（仅在引入 {@code ateng-boot-realtime} 时加载）。
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "io.github.atengk.boot.realtime.template.RealtimeTemplate")
+    static class ScreenRealtimeConfiguration {
+
+        @Bean
+        @ConditionalOnMissingBean
+        public ScreenRealtimeCoordinator screenRealtimeCoordinator(
+                ObjectProvider<RealtimeTemplate> realtimeTemplateProvider,
+                ObjectProvider<RealtimeHandshakeTicketService> ticketServiceProvider,
+                ExtScreenShareMapper extScreenShareMapper,
+                ScreenShareStateStore shareStateStore,
+                ScreenActiveGroupTracker activeGroupTracker,
+                ObjectProvider<Clock> clockProvider
+        ) {
+            return new ScreenRealtimeCoordinator(
+                    realtimeTemplateProvider,
+                    ticketServiceProvider,
+                    extScreenShareMapper,
+                    shareStateStore,
+                    activeGroupTracker,
+                    clockProvider.getIfAvailable(Clock::systemDefaultZone)
+            );
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        public ScreenRealtimeGroupAuthProvider screenRealtimeGroupAuthProvider(
+                ExtScreenMapper extScreenMapper,
+                ExtScreenShareMapper extScreenShareMapper,
+                ObjectProvider<RemoteTenantService> remoteTenantServiceProvider,
+                ScreenActiveGroupTracker activeGroupTracker,
+                ObjectProvider<Clock> clockProvider
+        ) {
+            return new ScreenRealtimeGroupAuthProvider(
+                    extScreenMapper,
+                    extScreenShareMapper,
+                    remoteTenantServiceProvider,
+                    activeGroupTracker,
+                    clockProvider.getIfAvailable(Clock::systemDefaultZone)
+            );
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        public RealtimeScreenMetricPublisher realtimeScreenMetricPublisher(
+                SolidExtScreenProperties properties,
+                ObjectProvider<RealtimeTemplate> realtimeTemplateProvider,
+                ScreenActiveGroupTracker activeGroupTracker,
+                ExtScreenMapper extScreenMapper,
+                ScreenSchemaValidator schemaValidator,
+                ScreenMetricRegistry metricRegistry,
+                ObjectProvider<Clock> clockProvider
+        ) {
+            return new RealtimeScreenMetricPublisher(
+                    properties,
+                    realtimeTemplateProvider,
+                    activeGroupTracker,
+                    extScreenMapper,
+                    schemaValidator,
+                    metricRegistry,
+                    clockProvider.getIfAvailable(Clock::systemDefaultZone)
+            );
+        }
+    }
+
+    /**
+     * 大屏 1 秒去重单点采样调度装配配置（仅在启用实时通道时激活定时调度）。
+     */
+    @Configuration(proxyBeanMethods = false)
+    @EnableScheduling
+    @ConditionalOnClass(name = "io.github.atengk.boot.realtime.template.RealtimeTemplate")
+    @ConditionalOnProperty(prefix = "ateng.solid.ext.screen", name = "realtime-enabled", havingValue = "true")
+    static class ScreenSamplingSchedulingConfiguration {
+
+        @Bean
+        @ConditionalOnMissingBean
+        public ScreenMetricSamplingScheduler screenMetricSamplingScheduler(
+                SolidExtScreenProperties properties,
+                ObjectProvider<RealtimeTemplate> realtimeTemplateProvider,
+                ObjectProvider<RealtimeGroupManager> groupManagerProvider,
+                ScreenActiveGroupTracker activeGroupTracker,
+                ExtScreenMapper extScreenMapper,
+                ScreenSchemaValidator schemaValidator,
+                ScreenMetricRegistry metricRegistry,
+                ObjectProvider<ScreenClusterLockSupport> clusterLockSupportProvider,
+                ObjectProvider<RemoteTenantService> remoteTenantServiceProvider,
+                ObjectProvider<Clock> clockProvider
+        ) {
+            return new ScreenMetricSamplingScheduler(
+                    properties,
+                    realtimeTemplateProvider,
+                    groupManagerProvider,
+                    activeGroupTracker,
+                    extScreenMapper,
+                    schemaValidator,
+                    metricRegistry,
+                    clusterLockSupportProvider.getIfAvailable(ScreenClusterLockSupport.LocalNoopLockSupport::new),
+                    remoteTenantServiceProvider,
+                    clockProvider.getIfAvailable(Clock::systemDefaultZone)
+            );
+        }
     }
 }
