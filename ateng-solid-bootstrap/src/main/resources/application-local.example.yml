@@ -66,16 +66,10 @@ ateng:
       # local:
       #   base-path: ${SOLID_STORAGE_LOCAL_PATH:./data/storage}
       #   secret-key: ${SOLID_STORAGE_LOCAL_SECRET:YOUR_LOCAL_STORAGE_SECRET}
-    # === EXT:NOTICE_CFG:START ===
+    # === EXT:REALTIME_SHARED_CFG:START ===
     realtime:
-      # 与 ext.notice.realtime-enabled 联动控制，默认关闭，开启后独占 SSE 通道（禁用 WebSocket 与通配 CORS）
-      enabled: ${SOLID_EXT_NOTICE_REALTIME_ENABLED:false}
-      websocket:
-        enabled: false
-      sse:
-        enabled: true
-        path: /admin/ext/notice/stream
-        default-timeout: 30m
+      # enabled / sse.enabled / websocket.enabled 由 ExtNotice/ExtScreen EnvironmentPostProcessor 布尔 OR 自动推导（默认全关，显式配置优先）
+      cluster-mode: AUTO
       cors:
         allowed-origins: []
         allow-credentials: false
@@ -85,7 +79,14 @@ ateng:
         allow-anonymous: false
       heartbeat:
         interval: 25s
-    # === EXT:NOTICE_CFG:END ===
+      coalesce:
+        window: 300ms
+      # === EXT:NOTICE_CFG:START ===
+      sse:
+        path: /admin/ext/notice/stream
+        default-timeout: 30m
+      # === EXT:NOTICE_CFG:END ===
+    # === EXT:REALTIME_SHARED_CFG:END ===
     # === EXT:AUTH_OTP_CFG:START ===
     sms:
       # 默认非侵入关闭，防止引入 ext-auth-otp 后默认激活 Mock 短信；启用短信登录或独立用短信时改为 true

@@ -334,10 +334,10 @@ public class ExtNoticeAutoConfiguration {
         }
 
         /**
-         * 仅在主开关与实时子开关同时启用且底座实时能力开启时挂载 SSE 通道实现。
+         * 仅在主开关、SSE 实时子开关同时启用，且共享实时底座已装配 SSE 控制器时挂载 SSE 通道实现。
          */
         @Configuration(proxyBeanMethods = false)
-        @ConditionalOnClass(RealtimeTemplate.class)
+        @ConditionalOnClass({RealtimeTemplate.class, AtengSseController.class})
         @ConditionalOnProperty(prefix = "ateng.solid.ext.notice", name = "realtime-enabled", havingValue = "true")
         static class SseChannelConfiguration {
 
@@ -350,7 +350,13 @@ public class ExtNoticeAutoConfiguration {
              */
             @Bean
             @ConditionalOnMissingBean(SseNoticeChannelSender.class)
-            @ConditionalOnProperty(prefix = "ateng.boot.realtime", name = "enabled", havingValue = "true", matchIfMissing = true)
+            @ConditionalOnProperty(
+                    prefix = "ateng.boot.realtime",
+                    name = {"enabled", "sse.enabled"},
+                    havingValue = "true",
+                    matchIfMissing = true
+            )
+            @ConditionalOnBean({RealtimeTemplate.class, AtengSseController.class})
             public SseNoticeChannelSender sseNoticeChannelSender(
                     RealtimeTemplate realtimeTemplate,
                     SolidExtNoticeProperties noticeProperties

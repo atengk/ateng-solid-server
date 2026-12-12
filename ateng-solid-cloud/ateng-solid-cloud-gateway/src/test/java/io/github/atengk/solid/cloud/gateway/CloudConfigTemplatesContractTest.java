@@ -510,7 +510,8 @@ class CloudConfigTemplatesContractTest {
             excludeParams.add(val.toString());
         }
         assertThat(excludeParams)
-                .contains("appSecret", "secondarySecret", "webhookSecret", "secondaryWebhookSecret");
+                .contains("appSecret", "secondarySecret", "webhookSecret", "secondaryWebhookSecret",
+                        "passcode", "shareToken", "shareAccessToken");
         assertForbiddenPrefixes(system, "ateng.solid.auth.");
     }
 

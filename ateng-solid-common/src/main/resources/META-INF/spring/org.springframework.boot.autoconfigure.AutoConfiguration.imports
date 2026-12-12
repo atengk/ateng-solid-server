@@ -1,1 +1,2 @@
 io.github.atengk.solid.common.autoconfigure.OpenPlatformCommonAutoConfiguration
+io.github.atengk.solid.common.autoconfigure.ScreenCommonAutoConfiguration

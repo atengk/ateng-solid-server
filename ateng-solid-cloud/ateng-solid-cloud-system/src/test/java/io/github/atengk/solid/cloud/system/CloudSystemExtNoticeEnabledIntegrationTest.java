@@ -45,7 +45,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 "ateng.solid.init.enabled=true",
                 "ateng.solid.ext.notice.enabled=true",
                 "ateng.solid.ext.notice.realtime-enabled=true",
-                "ateng.boot.realtime.enabled=true",
                 "ateng.boot.satoken.same-token.enabled=true",
                 "ateng.boot.satoken.same-token.global-check=true",
                 "spring.datasource.url=jdbc:h2:mem:cloud_system_ext_notice_on;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"

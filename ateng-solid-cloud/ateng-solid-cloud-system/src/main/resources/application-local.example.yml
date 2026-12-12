@@ -67,15 +67,10 @@ ateng:
         region: ${SOLID_S3_REGION:us-east-1}
         path-style: ${SOLID_S3_PATH_STYLE:true}
         auto-create-bucket: ${SOLID_S3_AUTO_CREATE_BUCKET:true}
-    # === EXT:NOTICE_CFG:START ===
+    # === EXT:REALTIME_SHARED_CFG:START ===
     realtime:
-      enabled: ${SOLID_EXT_NOTICE_REALTIME_ENABLED:false}
-      websocket:
-        enabled: false
-      sse:
-        enabled: true
-        path: /admin/ext/notice/stream
-        default-timeout: 30m
+      # enabled / sse.enabled / websocket.enabled 由 ExtNotice/ExtScreen EnvironmentPostProcessor 布尔 OR 自动推导（默认全关，显式配置优先）
+      cluster-mode: AUTO
       cors:
         allowed-origins: []
         allow-credentials: false
@@ -85,7 +80,14 @@ ateng:
         allow-anonymous: false
       heartbeat:
         interval: 25s
-    # === EXT:NOTICE_CFG:END ===
+      coalesce:
+        window: 300ms
+      # === EXT:NOTICE_CFG:START ===
+      sse:
+        path: /admin/ext/notice/stream
+        default-timeout: 30m
+      # === EXT:NOTICE_CFG:END ===
+    # === EXT:REALTIME_SHARED_CFG:END ===
     # === EXT:JOB_LOCAL_CFG:START ===
     job:
       local:

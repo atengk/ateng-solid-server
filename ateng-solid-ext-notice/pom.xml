@@ -45,6 +45,7 @@
         <dependency>
             <groupId>io.github.atengk</groupId>
             <artifactId>ateng-boot-realtime</artifactId>
+            <optional>true</optional>
         </dependency>
 
         <dependency>

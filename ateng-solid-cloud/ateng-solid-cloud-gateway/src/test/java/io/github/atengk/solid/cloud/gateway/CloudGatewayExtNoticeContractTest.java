@@ -76,12 +76,18 @@ class CloudGatewayExtNoticeContractTest {
                 .isEqualTo("${SOLID_EXT_NOTICE_ENABLED:false}");
         assertThat(nacosSystem.getProperty("ateng.solid.ext.notice.realtime-enabled"))
                 .isEqualTo("${SOLID_EXT_NOTICE_REALTIME_ENABLED:false}");
-        assertThat(nacosSystem.getProperty("ateng.boot.realtime.enabled"))
-                .isEqualTo("${SOLID_EXT_NOTICE_REALTIME_ENABLED:false}");
-        assertThat(nacosSystem.getProperty("ateng.boot.realtime.websocket.enabled")).isEqualTo(false);
+        // 由 EnvironmentPostProcessor 布尔 OR 推导，Nacos 模板禁硬编码开关
+        assertThat(nacosSystem.getProperty("ateng.boot.realtime.enabled")).isNull();
+        assertThat(nacosSystem.getProperty("ateng.boot.realtime.sse.enabled")).isNull();
+        assertThat(nacosSystem.getProperty("ateng.boot.realtime.websocket.enabled")).isNull();
+        assertThat(nacosSystem.getProperty("ateng.boot.realtime.cluster-mode")).isEqualTo("AUTO");
+        assertThat(nacosSystem.getProperty("ateng.boot.realtime.coalesce.window")).isEqualTo("300ms");
         assertThat(nacosSystem.getProperty("ateng.boot.realtime.sse.path")).isEqualTo("/admin/ext/notice/stream");
+        assertThat(nacosSystem.getProperty("ateng.boot.realtime.sse.default-timeout")).isEqualTo("30m");
         assertThat(nacosSystem.getProperty("ateng.boot.realtime.auth.login-type")).isEqualTo("admin");
         assertThat(nacosSystem.getProperty("ateng.boot.realtime.auth.token-name")).isEqualTo("satoken-admin");
+        assertThat(nacosSystem.getProperty("ateng.boot.realtime.auth.allow-anonymous")).isEqualTo(false);
+        assertThat(nacosSystem.getProperty("ateng.boot.realtime.cors.allow-credentials")).isEqualTo(false);
         assertThat(nacosSystem.getProperty("ateng.boot.realtime.heartbeat.interval")).isEqualTo("25s");
         assertThat(nacosSystem.getProperty("ateng.boot.realtime.heartbeat.idle-timeout")).isNull();
     }

@@ -7,6 +7,7 @@ import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -21,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CloudSystemExtNoticeAssemblyIntegrationTest {
 
     @Test
-    @DisplayName("Cloud 系统壳基础 YAML 应当声明 ext-notice 开关与 SSE 独占锁定占位符")
+    @DisplayName("Cloud 系统壳基础 YAML 应当拆分共享实时底座与 SSE 专属围栏并包含大屏脱敏参数")
     void shouldDeclareExtNoticeAndRealtimeBaselineInCloudSystemYaml() throws IOException {
         YamlPropertySourceLoader loader = new YamlPropertySourceLoader();
         List<PropertySource<?>> sources = loader.load("base", new ClassPathResource("application.yml"));
@@ -31,13 +32,29 @@ class CloudSystemExtNoticeAssemblyIntegrationTest {
                 .isEqualTo("${SOLID_EXT_NOTICE_ENABLED:false}");
         assertThat(base.getProperty("ateng.solid.ext.notice.realtime-enabled"))
                 .isEqualTo("${SOLID_EXT_NOTICE_REALTIME_ENABLED:false}");
-        assertThat(base.getProperty("ateng.boot.realtime.enabled"))
-                .isEqualTo("${SOLID_EXT_NOTICE_REALTIME_ENABLED:false}");
-        assertThat(base.getProperty("ateng.boot.realtime.websocket.enabled")).isEqualTo(false);
+        // 由 ExtNoticeEnvironmentPostProcessor / ExtScreenEnvironmentPostProcessor 布尔 OR 推导，静态 YAML 禁硬编码
+        assertThat(base.getProperty("ateng.boot.realtime.enabled")).isNull();
+        assertThat(base.getProperty("ateng.boot.realtime.sse.enabled")).isNull();
+        assertThat(base.getProperty("ateng.boot.realtime.websocket.enabled")).isNull();
+        assertThat(base.getProperty("ateng.boot.realtime.cluster-mode")).isEqualTo("AUTO");
+        assertThat(base.getProperty("ateng.boot.realtime.coalesce.window")).isEqualTo("300ms");
         assertThat(base.getProperty("ateng.boot.realtime.sse.path")).isEqualTo("/admin/ext/notice/stream");
+        assertThat(base.getProperty("ateng.boot.realtime.sse.default-timeout")).isEqualTo("30m");
         assertThat(base.getProperty("ateng.boot.realtime.auth.login-type")).isEqualTo("admin");
         assertThat(base.getProperty("ateng.boot.realtime.auth.token-name")).isEqualTo("satoken-admin");
+        assertThat(base.getProperty("ateng.boot.realtime.auth.allow-anonymous")).isEqualTo(false);
+        assertThat(base.getProperty("ateng.boot.realtime.cors.allow-credentials")).isEqualTo(false);
         assertThat(base.getProperty("ateng.boot.realtime.heartbeat.interval")).isEqualTo("25s");
         assertThat(base.getProperty("ateng.boot.realtime.heartbeat.idle-timeout")).isNull();
+
+        List<String> excludeParams = new ArrayList<>();
+        for (int i = 0; i < 64; i++) {
+            Object val = base.getProperty("ateng.boot.web.operate-log.default-exclude-params[" + i + "]");
+            if (val == null) {
+                break;
+            }
+            excludeParams.add(val.toString());
+        }
+        assertThat(excludeParams).contains("passcode", "shareToken", "shareAccessToken");
     }
 }

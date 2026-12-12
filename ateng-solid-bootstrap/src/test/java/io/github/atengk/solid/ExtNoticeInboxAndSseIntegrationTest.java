@@ -8,6 +8,7 @@ import io.github.atengk.boot.mybatisplus.context.DataPermissionContextHolder;
 import io.github.atengk.boot.realtime.properties.RealtimeProperties;
 import io.github.atengk.boot.realtime.sse.AtengSseController;
 import io.github.atengk.boot.realtime.template.RealtimeTemplate;
+import io.github.atengk.boot.realtime.websocket.AtengWebSocketHandler;
 import io.github.atengk.solid.ext.notice.entity.ExtNotice;
 import io.github.atengk.solid.ext.notice.entity.ExtNoticeReceipt;
 import io.github.atengk.solid.ext.notice.enums.NoticeLevelEnum;
@@ -44,6 +45,8 @@ import org.springframework.web.context.WebApplicationContext;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -77,7 +80,7 @@ class ExtNoticeInboxAndSseIntegrationTest {
     void shouldNotAssembleRealtimeEndpointsWhenRealtimeDisabled() throws Exception {
         String dbUrl = "jdbc:h2:mem:ext_notice_rt_off_" + System.nanoTime()
                 + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
-        try (ConfigurableApplicationContext ctx = startContext(dbUrl, true, false, false, true)) {
+        try (ConfigurableApplicationContext ctx = startContext(dbUrl, true, false, true)) {
             assertThat(ctx.getBeansOfType(AtengSseController.class)).isEmpty();
             assertThat(ctx.getBeansOfType(RealtimeTemplate.class)).isEmpty();
             assertThat(ctx.getBeansOfType(SseNoticeChannelSender.class)).isEmpty();
@@ -99,11 +102,45 @@ class ExtNoticeInboxAndSseIntegrationTest {
     }
 
     @Test
+    @DisplayName("仅开启 screen 实时而关闭 notice 实时时应当激活共享实时底座与 WS 且不装配 AtengSseController")
+    void shouldSupportFourSharedRealtimeStatesWithoutManualMasterToggle() throws Exception {
+        String dbUrl = "jdbc:h2:mem:ext_notice_rt_ws_only_" + System.nanoTime()
+                + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
+        try (ConfigurableApplicationContext ctx = startContext(
+                dbUrl, true, false, true,
+                "--ateng.solid.ext.screen.enabled=true",
+                "--ateng.solid.ext.screen.realtime-enabled=true"
+        )) {
+            RealtimeProperties rtProps = ctx.getBean(RealtimeProperties.class);
+            assertThat(rtProps.isEnabled()).isTrue();
+            assertThat(rtProps.getSse().isEnabled()).isFalse();
+            assertThat(rtProps.getWebsocket().isEnabled()).isTrue();
+            assertThat(rtProps.getCoalesce().getWindow()).isEqualTo(Duration.ofMillis(300));
+
+            assertThat(ctx.getBeansOfType(RealtimeTemplate.class)).isNotEmpty();
+            assertThat(ctx.getBeansOfType(AtengWebSocketHandler.class)).isNotEmpty();
+            assertThat(ctx.getBeansOfType(AtengSseController.class)).isEmpty();
+            assertThat(ctx.getBeansOfType(SseNoticeChannelSender.class)).isEmpty();
+
+            MockMvc mockMvc = buildMockMvc(ctx);
+            ObjectMapper mapper = ctx.getBean(ObjectMapper.class);
+            String token = Spec4TestFixtures.loginAsSuperAdmin(mockMvc, mapper);
+            mockMvc.perform(get("/admin/ext/notice/stream").header("satoken-admin", token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(404));
+        }
+    }
+
+    @Test
     @DisplayName("关闭主开关而仅开启 realtime 时前置拦截器应当精准拦截 /admin/ext/notice/stream")
     void shouldRejectSseWhenOnlyRealtimeEnabledWithoutNoticeMainSwitch() throws Exception {
         String dbUrl = "jdbc:h2:mem:ext_notice_rt_mis_" + System.nanoTime()
                 + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
-        try (ConfigurableApplicationContext ctx = startContext(dbUrl, false, true, true, false)) {
+        try (ConfigurableApplicationContext ctx = startContext(
+                dbUrl, false, true, false,
+                "--ateng.boot.realtime.enabled=true",
+                "--ateng.boot.realtime.sse.enabled=true"
+        )) {
             MockMvc mockMvc = buildMockMvc(ctx);
             ObjectMapper mapper = ctx.getBean(ObjectMapper.class);
             String token = Spec4TestFixtures.loginAsSuperAdmin(mockMvc, mapper);
@@ -121,12 +158,14 @@ class ExtNoticeInboxAndSseIntegrationTest {
         String dbUrl = "jdbc:h2:mem:ext_notice_inbox_" + h2Mode.toLowerCase() + "_" + System.nanoTime()
                 + ";MODE=" + h2Mode + ";DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
 
-        try (ConfigurableApplicationContext ctx = startContext(dbUrl, true, true, true, true)) {
-            // 1. 核对实时配置安全基线锁定
+        try (ConfigurableApplicationContext ctx = startContext(dbUrl, true, true, true)) {
+            // 1. 核对实时配置安全基线锁定与 EnvironmentPostProcessor 自动推导结果
             RealtimeProperties rtProps = ctx.getBean(RealtimeProperties.class);
             assertThat(rtProps.isEnabled()).isTrue();
+            assertThat(rtProps.getSse().isEnabled()).isTrue();
             assertThat(rtProps.getWebsocket().isEnabled()).isFalse();
             assertThat(rtProps.getSse().getPath()).isEqualTo("/admin/ext/notice/stream");
+            assertThat(rtProps.getCoalesce().getWindow()).isEqualTo(Duration.ofMillis(300));
             assertThat(rtProps.getCors().getAllowedOrigins()).isEmpty();
             assertThat(rtProps.getCors().isAllowCredentials()).isFalse();
             assertThat(rtProps.getAuth().getLoginType()).isEqualTo("admin");
@@ -334,26 +373,29 @@ class ExtNoticeInboxAndSseIntegrationTest {
             String dbUrl,
             boolean noticeEnabled,
             boolean noticeRealtimeEnabled,
-            boolean bootRealtimeEnabled,
-            boolean multiTenant
+            boolean multiTenant,
+            String... extraArgs
     ) {
+        List<String> args = new ArrayList<>(List.of(
+                "--spring.profiles.active=test",
+                "--server.port=0",
+                "--spring.main.banner-mode=off",
+                "--spring.flyway.enabled=true",
+                "--spring.datasource.url=" + dbUrl,
+                "--ateng.solid.init.enabled=true",
+                "--ateng.solid.init.super-admin-password=Ateng@Test2026",
+                "--ateng.solid.auth.captcha-enabled=false",
+                "--ateng.solid.tenant.enabled=" + multiTenant,
+                "--ateng.boot.mybatis-plus.tenant.enabled=" + multiTenant,
+                "--ateng.solid.ext.notice.enabled=" + noticeEnabled,
+                "--ateng.solid.ext.notice.realtime-enabled=" + noticeRealtimeEnabled,
+                "--ateng.solid.ext.notice.schedule-poll-interval=1h"
+        ));
+        if (extraArgs != null && extraArgs.length > 0) {
+            Collections.addAll(args, extraArgs);
+        }
         return new SpringApplicationBuilder(SolidApplication.class)
-                .run(
-                        "--spring.profiles.active=test",
-                        "--server.port=0",
-                        "--spring.main.banner-mode=off",
-                        "--spring.flyway.enabled=true",
-                        "--spring.datasource.url=" + dbUrl,
-                        "--ateng.solid.init.enabled=true",
-                        "--ateng.solid.init.super-admin-password=Ateng@Test2026",
-                        "--ateng.solid.auth.captcha-enabled=false",
-                        "--ateng.solid.tenant.enabled=" + multiTenant,
-                        "--ateng.boot.mybatis-plus.tenant.enabled=" + multiTenant,
-                        "--ateng.solid.ext.notice.enabled=" + noticeEnabled,
-                        "--ateng.solid.ext.notice.realtime-enabled=" + noticeRealtimeEnabled,
-                        "--ateng.boot.realtime.enabled=" + bootRealtimeEnabled,
-                        "--ateng.solid.ext.notice.schedule-poll-interval=1h"
-                );
+                .run(args.toArray(String[]::new));
     }
 
     private static MockMvc buildMockMvc(ConfigurableApplicationContext ctx) {

@@ -31,6 +31,12 @@
             <artifactId>ateng-solid-ext-file</artifactId>
         </dependency>
         <!-- === EXT:FILE_DEP:END === -->
+        <!-- === EXT:REALTIME_SHARED_DEP:START === -->
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-boot-realtime</artifactId>
+        </dependency>
+        <!-- === EXT:REALTIME_SHARED_DEP:END === -->
         <!-- === EXT:NOTICE_DEP:START === -->
         <dependency>
             <groupId>io.github.atengk</groupId>

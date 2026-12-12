@@ -250,6 +250,12 @@ class ArchitectureGuardTest {
             .should(requireOpenPlatformScopeOnOpenPaths())
             .allowEmptyShould(true);
 
+    private static final ArchRule PUBLIC_SCREEN_PATH_ANONYMOUS_RULE = methods()
+            .that().areDeclaredInClassesThat(CONTROLLER_TYPE)
+            .and(HTTP_MAPPING_METHOD)
+            .should(requireAnonymousOnPublicScreenPaths())
+            .allowEmptyShould(true);
+
     private static JavaClasses importedClasses;
 
     @BeforeAll
@@ -436,6 +442,12 @@ class ArchitectureGuardTest {
     }
 
     @Test
+    @DisplayName("20. 所有映射到 /public/ext/screen/** 路径的控制器方法必须在类或方法上显式标注 @Anonymous")
+    void publicScreenControllersMustDeclareAnonymous() {
+        PUBLIC_SCREEN_PATH_ANONYMOUS_RULE.check(importedClasses);
+    }
+
+    @Test
     @DisplayName("守卫自检：规则 5、9、12~18 对正负单点样本必须精确触发或放行（防逻辑空洞与假阳性）")
     void shouldCatchSingleViolationSamplesOnSelfCheck() {
         JavaClasses bootstrapControllerSample = new ClassFileImporter().importClasses(ForbiddenBootstrapController.class);
@@ -593,11 +605,30 @@ class ArchitectureGuardTest {
                 .importClasses(ValidOpenPathWithScopeController.class);
         CONTROLLER_HTTP_MAPPINGS_AUTH_RULE.check(validOpenPathSample);
         OPEN_PLATFORM_PATH_SCOPE_RULE.check(validOpenPathSample);
+
+        JavaClasses forbiddenPublicScreenSample = new ClassFileImporter()
+                .importClasses(ForbiddenPublicScreenWithoutAnonymousController.class);
+        assertThatThrownBy(() -> PUBLIC_SCREEN_PATH_ANONYMOUS_RULE.check(forbiddenPublicScreenSample))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses validPublicScreenSample = new ClassFileImporter()
+                .importClasses(ValidPublicScreenWithAnonymousController.class);
+        CONTROLLER_HTTP_MAPPINGS_AUTH_RULE.check(validPublicScreenSample);
+        PUBLIC_SCREEN_PATH_ANONYMOUS_RULE.check(validPublicScreenSample);
     }
 
     private static boolean hasHttpMappingAnnotation(Collection<? extends JavaAnnotation<?>> annotations) {
         for (JavaAnnotation<?> annotation : annotations) {
             if (HTTP_MAPPING_ANNOTATIONS.contains(annotation.getRawType().getName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasAnonymousAnnotation(Collection<? extends JavaAnnotation<?>> annotations) {
+        for (JavaAnnotation<?> annotation : annotations) {
+            if (Anonymous.class.getName().equals(annotation.getRawType().getName())) {
                 return true;
             }
         }
@@ -650,6 +681,29 @@ class ArchitectureGuardTest {
                     events.add(SimpleConditionEvent.violated(
                             method,
                             String.format("开放平台映射方法 %s（路径 %s）必须在类或方法上显式标注 @OpenPlatformScope",
+                                    method.getFullName(), fullPaths)
+                    ));
+                }
+            }
+        };
+    }
+
+    private static ArchCondition<JavaMethod> requireAnonymousOnPublicScreenPaths() {
+        return new ArchCondition<>("在映射到 /public/ext/screen/** 的公开投屏类或方法上显式标注 @Anonymous") {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                List<String> fullPaths = resolveMethodMappingPaths(method);
+                boolean targetsPublicScreen = fullPaths.stream()
+                        .anyMatch(path -> "/public/ext/screen".equals(path) || path.startsWith("/public/ext/screen/"));
+                if (!targetsPublicScreen) {
+                    return;
+                }
+                boolean hasAnonymous = hasAnonymousAnnotation(method.getAnnotations())
+                        || hasAnonymousAnnotation(method.getOwner().getAnnotations());
+                if (!hasAnonymous) {
+                    events.add(SimpleConditionEvent.violated(
+                            method,
+                            String.format("公开大屏映射方法 %s（路径 %s）必须在类或方法上显式标注 @Anonymous",
                                     method.getFullName(), fullPaths)
                     ));
                 }
@@ -856,6 +910,26 @@ class ArchitectureGuardTest {
         @OpenPlatformScope("open:ping:read")
         @GetMapping("/v1/ok")
         public String ok() {
+            return "ok";
+        }
+    }
+
+    @RestController
+    @RequestMapping("/public/ext/screen")
+    private static final class ForbiddenPublicScreenWithoutAnonymousController {
+        @SaCheckLogin
+        @GetMapping("/shares/leak")
+        public String leak() {
+            return "bad";
+        }
+    }
+
+    @RestController
+    @RequestMapping("/public/ext/screen")
+    private static final class ValidPublicScreenWithAnonymousController {
+        @Anonymous
+        @GetMapping("/shares/{shareToken}/meta")
+        public String meta() {
             return "ok";
         }
     }
