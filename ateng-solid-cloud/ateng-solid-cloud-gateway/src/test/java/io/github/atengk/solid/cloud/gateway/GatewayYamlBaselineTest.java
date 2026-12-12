@@ -87,17 +87,21 @@ class GatewayYamlBaselineTest {
         }
         assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[" + expectedExcludePaths.size() + "]"))
                 .isNull();
+        // === EXT:OPEN_PLATFORM_CFG:START ===
         assertThat(expectedExcludePaths).doesNotContain("/open/**");
         assertThat(base.getProperty("ateng.cloud.gateway.security.anonymous-only-paths[0]"))
                 .isEqualTo("/open/**");
         assertThat(base.getProperty("ateng.cloud.gateway.security.anonymous-only-paths[1]"))
                 .isNull();
+        // === EXT:OPEN_PLATFORM_CFG:END ===
         assertThat(base.getProperty("ateng.cloud.gateway.rate-limiter.enabled"))
                 .isEqualTo("${SOLID_GATEWAY_RATE_LIMITER_ENABLED:true}");
+        // === EXT:OPEN_PLATFORM_CFG:START ===
         assertThat(base.getProperty("ateng.cloud.gateway.rate-limiter.header-name"))
                 .isEqualTo("X-App-Key");
         assertThat(base.getProperty("ateng.cloud.gateway.rate-limiter.header-fallback-to-ip"))
                 .isEqualTo(true);
+        // === EXT:OPEN_PLATFORM_CFG:END ===
         assertThat(base.getProperty("ateng.cloud.gateway.security.same-token-enabled")).isEqualTo(true);
         assertThat(base.getProperty("ateng.cloud.gateway.security.sa-token-redis-dao-enabled")).isEqualTo(true);
 

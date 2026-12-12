@@ -372,8 +372,10 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.cloud.gateway.dynamic-route.group", "${SOLID_NACOS_GROUP:DEFAULT_GROUP}"),
                 Map.entry("ateng.cloud.gateway.dynamic-route.timeout", "5s"),
                 Map.entry("ateng.cloud.gateway.rate-limiter.enabled", "${SOLID_GATEWAY_RATE_LIMITER_ENABLED:true}"),
+                // === EXT:OPEN_PLATFORM_CFG:START ===
                 Map.entry("ateng.cloud.gateway.rate-limiter.header-name", "X-App-Key"),
                 Map.entry("ateng.cloud.gateway.rate-limiter.header-fallback-to-ip", true),
+                // === EXT:OPEN_PLATFORM_CFG:END ===
                 Map.entry("ateng.cloud.gateway.endpoint.enabled", true),
                 Map.entry("ateng.cloud.gateway.endpoint.hyphenated-path", false),
                 Map.entry("ateng.cloud.gateway.openapi.enabled", false),
@@ -402,7 +404,9 @@ class CloudConfigTemplatesContractTest {
                 "/admin/ext/auth-social/callback",
                 "/admin/ext/auth-mfa/setup/**"
         );
+        // === EXT:OPEN_PLATFORM_CFG:START ===
         assertListEquals(gw, "ateng.cloud.gateway.security.anonymous-only-paths", "/open/**");
+        // === EXT:OPEN_PLATFORM_CFG:END ===
         assertListEquals(gw, "ateng.cloud.gateway.tenant.platform-tenant-ids", "0");
         assertListEquals(gw, "ateng.cloud.gateway.tenant.super-admin-roles", "super_admin");
         assertForbiddenPrefixes(gw, "spring.datasource.", "ateng.boot.web.", "ateng.boot.satoken.");
@@ -483,8 +487,10 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.solid.user.import-max-rows", 500),
                 Map.entry("ateng.solid.cache.dict-ttl", "30m"),
                 Map.entry("ateng.solid.cache.config-ttl", "30m"),
+                // === EXT:OPEN_PLATFORM_CFG:START ===
                 Map.entry("ateng.boot.webhook.enabled", "${SOLID_EXT_OPEN_PLATFORM_ENABLED:${ateng.solid.ext.open-platform.enabled:false}}"),
                 Map.entry("ateng.solid.ext.open-platform.enabled", "${SOLID_EXT_OPEN_PLATFORM_ENABLED:false}"),
+                // === EXT:OPEN_PLATFORM_CFG:END ===
                 Map.entry("management.server.port", "${SOLID_SYSTEM_MANAGEMENT_PORT:29102}"),
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,dynamicDatasource,redis")
         ));
