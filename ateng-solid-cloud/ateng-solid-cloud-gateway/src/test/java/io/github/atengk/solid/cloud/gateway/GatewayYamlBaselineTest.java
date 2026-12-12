@@ -91,9 +91,18 @@ class GatewayYamlBaselineTest {
         assertThat(expectedExcludePaths).doesNotContain("/open/**");
         assertThat(base.getProperty("ateng.cloud.gateway.security.anonymous-only-paths[0]"))
                 .isEqualTo("/open/**");
-        assertThat(base.getProperty("ateng.cloud.gateway.security.anonymous-only-paths[1]"))
-                .isNull();
         // === EXT:OPEN_PLATFORM_CFG:END ===
+        // === EXT:SCREEN_CFG:START ===
+        assertThat(base.getProperty("ateng.cloud.gateway.security.anonymous-only-paths[1]"))
+                .isEqualTo("/admin/ext/screen/ws");
+        assertThat(base.getProperty("ateng.cloud.gateway.security.anonymous-only-paths[2]"))
+                .isEqualTo("/public/ext/screen/**");
+        assertThat(base.getProperty("ateng.cloud.gateway.security.anonymous-only-paths[3]"))
+                .isNull();
+        assertThat(base.getProperty("ateng.cloud.gateway.security.ws-ticket.enabled")).isEqualTo(false);
+        assertThat(base.getProperty("ateng.cloud.gateway.websocket.max-frame-payload-length")).isEqualTo("512KB");
+        assertThat(base.getProperty("ateng.cloud.gateway.websocket.proxy-ping")).isEqualTo(true);
+        // === EXT:SCREEN_CFG:END ===
         assertThat(base.getProperty("ateng.cloud.gateway.rate-limiter.enabled"))
                 .isEqualTo("${SOLID_GATEWAY_RATE_LIMITER_ENABLED:true}");
         // === EXT:OPEN_PLATFORM_CFG:START ===

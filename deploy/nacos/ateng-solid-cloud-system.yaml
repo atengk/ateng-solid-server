@@ -241,6 +241,35 @@ ateng:
         path: /admin/ext/notice/stream
         default-timeout: 30m
       # === EXT:NOTICE_CFG:END ===
+      # === EXT:SCREEN_CFG:START ===
+      websocket:
+        path: /admin/ext/screen/ws
+        max-text-message-buffer-size: 512KB
+        overflow-policy: DROP_OLDEST_DROPPABLE
+        endpoints:
+          default:
+            path: /admin/ext/screen/ws
+            allowed-auth-types:
+              - ws_ticket
+            allow-anonymous: false
+            read-only: true
+            token-query-param-names:
+              - ticket
+              - ws_ticket
+          screen-public:
+            path: /public/ext/screen/ws
+            allowed-auth-types:
+              - share_ticket
+            allow-anonymous: false
+            read-only: true
+            max-connections-per-user: 0
+            token-query-param-names:
+              - ticket
+              - ws_ticket
+      group:
+        client-subscribe-enabled: true
+        allow-subscribe-on-read-only: true
+      # === EXT:SCREEN_CFG:END ===
     # === EXT:REALTIME_SHARED_CFG:END ===
     # === EXT:JOB_LOCAL_CFG:START ===
     job:
@@ -331,3 +360,18 @@ ateng:
           retry-poll-batch-size: 50
           retry-lease-seconds: 300
       # === EXT:OPEN_PLATFORM_CFG:END ===
+      # === EXT:SCREEN_CFG:START ===
+      screen:
+        enabled: ${SOLID_EXT_SCREEN_ENABLED:false}
+        realtime-enabled: ${SOLID_EXT_SCREEN_REALTIME_ENABLED:false}
+        demo-metrics-enabled: ${SOLID_EXT_SCREEN_DEMO_METRICS_ENABLED:false}
+        ws-ticket-ttl-seconds: 15
+        share-access-ttl-seconds: 7200
+        max-shares-per-screen: 20
+        max-schema-bytes: 524288
+        max-widgets-per-screen: 50
+        sampling-poll-interval-ms: 1000
+        metric-query-timeout-seconds: 3
+        passcode-max-attempts: 5
+        passcode-lock-minutes: 15
+      # === EXT:SCREEN_CFG:END ===

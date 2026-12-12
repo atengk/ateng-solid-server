@@ -212,6 +212,48 @@
     ]
   },
   {
+    "id": "solid-ext-screen-ws",
+    "uri": "lb://ateng-solid-cloud-system",
+    "order": -10,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/admin/ext/screen/ws"
+        }
+      }
+    ],
+    "filters": []
+  },
+  {
+    "id": "solid-ext-screen-public",
+    "uri": "lb://ateng-solid-cloud-system",
+    "order": -10,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/public/ext/screen/**"
+        }
+      }
+    ],
+    "filters": []
+  },
+  {
+    "id": "solid-ext-screen",
+    "uri": "lb://ateng-solid-cloud-system",
+    "order": 0,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/admin/ext/screen/**"
+        }
+      }
+    ],
+    "filters": []
+  },
+  {
     "id": "solid-auth-online",
     "uri": "lb://ateng-solid-cloud-auth",
     "order": -10,

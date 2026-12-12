@@ -376,6 +376,11 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.cloud.gateway.rate-limiter.header-name", "X-App-Key"),
                 Map.entry("ateng.cloud.gateway.rate-limiter.header-fallback-to-ip", true),
                 // === EXT:OPEN_PLATFORM_CFG:END ===
+                // === EXT:SCREEN_CFG:START ===
+                Map.entry("ateng.cloud.gateway.websocket.max-frame-payload-length", "512KB"),
+                Map.entry("ateng.cloud.gateway.websocket.proxy-ping", true),
+                Map.entry("ateng.cloud.gateway.security.ws-ticket.enabled", false),
+                // === EXT:SCREEN_CFG:END ===
                 Map.entry("ateng.cloud.gateway.endpoint.enabled", true),
                 Map.entry("ateng.cloud.gateway.endpoint.hyphenated-path", false),
                 Map.entry("ateng.cloud.gateway.openapi.enabled", false),
@@ -405,7 +410,12 @@ class CloudConfigTemplatesContractTest {
                 "/admin/ext/auth-mfa/setup/**"
         );
         // === EXT:OPEN_PLATFORM_CFG:START ===
-        assertListEquals(gw, "ateng.cloud.gateway.security.anonymous-only-paths", "/open/**");
+        // === EXT:SCREEN_CFG:START ===
+        assertListEquals(gw, "ateng.cloud.gateway.security.anonymous-only-paths",
+                "/open/**",
+                "/admin/ext/screen/ws",
+                "/public/ext/screen/**");
+        // === EXT:SCREEN_CFG:END ===
         // === EXT:OPEN_PLATFORM_CFG:END ===
         assertListEquals(gw, "ateng.cloud.gateway.tenant.platform-tenant-ids", "0");
         assertListEquals(gw, "ateng.cloud.gateway.tenant.super-admin-roles", "super_admin");
@@ -491,6 +501,11 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.boot.webhook.enabled", "${SOLID_EXT_OPEN_PLATFORM_ENABLED:${ateng.solid.ext.open-platform.enabled:false}}"),
                 Map.entry("ateng.solid.ext.open-platform.enabled", "${SOLID_EXT_OPEN_PLATFORM_ENABLED:false}"),
                 // === EXT:OPEN_PLATFORM_CFG:END ===
+                // === EXT:SCREEN_CFG:START ===
+                Map.entry("ateng.solid.ext.screen.enabled", "${SOLID_EXT_SCREEN_ENABLED:false}"),
+                Map.entry("ateng.solid.ext.screen.realtime-enabled", "${SOLID_EXT_SCREEN_REALTIME_ENABLED:false}"),
+                Map.entry("ateng.solid.ext.screen.demo-metrics-enabled", "${SOLID_EXT_SCREEN_DEMO_METRICS_ENABLED:false}"),
+                // === EXT:SCREEN_CFG:END ===
                 Map.entry("management.server.port", "${SOLID_SYSTEM_MANAGEMENT_PORT:29102}"),
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,dynamicDatasource,redis")
         ));

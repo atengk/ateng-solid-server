@@ -121,8 +121,15 @@ class CloudGatewayExtOpenPlatformContractTest {
         }
         assertThat(excludes).noneMatch(p -> p.startsWith("/open"));
 
-        assertThat(gwYaml.getProperty("ateng.cloud.gateway.security.anonymous-only-paths[0]")).isEqualTo("/open/**");
-        assertThat(gwYaml.getProperty("ateng.cloud.gateway.security.anonymous-only-paths[1]")).isNull();
+        List<String> anonymousOnlyPaths = new ArrayList<>();
+        for (int i = 0; i < 32; i++) {
+            Object p = gwYaml.getProperty("ateng.cloud.gateway.security.anonymous-only-paths[" + i + "]");
+            if (p == null) {
+                break;
+            }
+            anonymousOnlyPaths.add(p.toString());
+        }
+        assertThat(anonymousOnlyPaths).contains("/open/**");
     }
 
     private static PropertySource<?> loadYaml(Path path, String name) throws IOException {

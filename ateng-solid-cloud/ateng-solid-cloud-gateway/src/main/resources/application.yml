@@ -123,6 +123,23 @@ spring:
                 redis-rate-limiter.replenishRate: ${SOLID_EXT_OPEN_PLATFORM_GW_REPLENISH:100}
                 redis-rate-limiter.burstCapacity: ${SOLID_EXT_OPEN_PLATFORM_GW_BURST:200}
         # === EXT:OPEN_PLATFORM_CFG:END ===
+        # === EXT:SCREEN_CFG:START ===
+        - id: solid-ext-screen-ws
+          uri: lb://ateng-solid-cloud-system
+          order: -10
+          predicates:
+            - Path=/admin/ext/screen/ws
+        - id: solid-ext-screen-public
+          uri: lb://ateng-solid-cloud-system
+          order: -10
+          predicates:
+            - Path=/public/ext/screen/**
+        - id: solid-ext-screen
+          uri: lb://ateng-solid-cloud-system
+          order: 0
+          predicates:
+            - Path=/admin/ext/screen/**
+        # === EXT:SCREEN_CFG:END ===
         - id: solid-auth-online
           uri: lb://ateng-solid-cloud-auth
           order: -10
@@ -186,6 +203,11 @@ ateng:
         header-name: X-App-Key
         header-fallback-to-ip: true
         # === EXT:OPEN_PLATFORM_CFG:END ===
+      # === EXT:SCREEN_CFG:START ===
+      websocket:
+        max-frame-payload-length: 512KB
+        proxy-ping: true
+      # === EXT:SCREEN_CFG:END ===
       endpoint:
         enabled: true
         # C10: 禁用短横线路径重映射，防止主端口产生无保护 /actuator/ateng-gateway 旁路
@@ -230,10 +252,18 @@ ateng:
           # === EXT:AUTH_MFA_CFG:START ===
           - /admin/ext/auth-mfa/setup/**
           # === EXT:AUTH_MFA_CFG:END ===
-        # === EXT:OPEN_PLATFORM_CFG:START ===
         anonymous-only-paths:
+          # === EXT:OPEN_PLATFORM_CFG:START ===
           - /open/**
-        # === EXT:OPEN_PLATFORM_CFG:END ===
+          # === EXT:OPEN_PLATFORM_CFG:END ===
+          # === EXT:SCREEN_CFG:START ===
+          - /admin/ext/screen/ws
+          - /public/ext/screen/**
+          # === EXT:SCREEN_CFG:END ===
+        # === EXT:SCREEN_CFG:START ===
+        ws-ticket:
+          enabled: false
+        # === EXT:SCREEN_CFG:END ===
       tenant:
         enabled: true
         header-name: X-Tenant-Id

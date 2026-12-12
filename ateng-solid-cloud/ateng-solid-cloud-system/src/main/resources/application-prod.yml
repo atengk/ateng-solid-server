@@ -182,6 +182,10 @@ ateng:
       job-local:
         demo-handler-enabled: ${SOLID_EXT_JOB_LOCAL_DEMO_HANDLER_ENABLED:false}
       # === EXT:JOB_LOCAL_CFG:END ===
+      # === EXT:SCREEN_CFG:START ===
+      screen:
+        demo-metrics-enabled: ${SOLID_EXT_SCREEN_DEMO_METRICS_ENABLED:false}
+      # === EXT:SCREEN_CFG:END ===
 
 logging:
   level:
