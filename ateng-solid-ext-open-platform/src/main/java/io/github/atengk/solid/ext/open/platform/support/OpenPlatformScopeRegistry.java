@@ -148,4 +148,45 @@ public class OpenPlatformScopeRegistry {
                         .thenComparing(OpenWebhookEventDefinition::eventType))
                 .toList();
     }
+
+    /**
+     * 提取当前所有合法注册的 Webhook 事件类型编码集合。
+     *
+     * @return 不可变事件编码集合
+     */
+    public Set<String> getValidEventTypes() {
+        List<OpenWebhookEventDefinition> definitions = listEventDefinitions();
+        if (definitions.isEmpty()) {
+            return Collections.emptySet();
+        }
+        return definitions.stream()
+                .map(OpenWebhookEventDefinition::eventType)
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    /**
+     * 校验待订阅的事件类型列表非空且全部命中已注册事件目录。
+     *
+     * @param eventTypes 待校验事件类型编码集合
+     * @return 规范化且去重后的事件类型列表
+     */
+    public List<String> validateEventTypes(Collection<String> eventTypes) {
+        List<String> normalized = OpenPlatformContextSupport.normalizeStringList(eventTypes);
+        if (normalized.isEmpty()) {
+            throw new BusinessException(
+                    ExtOpenPlatformResultCode.OPEN_CONFIG_PARAM_INVALID,
+                    "至少需要订阅一个出站 Webhook 事件类型"
+            );
+        }
+        Set<String> validTypes = getValidEventTypes();
+        for (String eventType : normalized) {
+            if (!validTypes.contains(eventType)) {
+                throw new BusinessException(
+                        ExtOpenPlatformResultCode.OPEN_CONFIG_PARAM_INVALID,
+                        "包含未在事件目录注册的事件编码: " + eventType
+                );
+            }
+        }
+        return normalized;
+    }
 }

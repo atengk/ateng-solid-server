@@ -22,7 +22,8 @@
 - **[Ext Auth MFA 多因素认证纯契约](./ateng-solid-ext-auth-mfa-api/CONTEXT.md)**（`ateng-solid-ext-auth-mfa-api`）：承载 `ext-auth-mfa` 扩展跨进程边界契约（`RemoteMfaCredentialService`、`115000~115999` 错误码、`MfaEnforcePolicy`、`SolidExtAuthMfaProperties` 与 `ExtAuthMfaEnvironmentPostProcessor`）。
 - **[Ext Auth MFA 认证切片](./ateng-solid-ext-auth-mfa-auth/CONTEXT.md)**（`ateng-solid-ext-auth-mfa-auth`）：无库多因素认证协议切片，负责挑战评估（`MfaAuthChallengeEvaluator`）、互斥 `VERIFY` / `SETUP` 状态机、二阶段 `mfa` 授权策略、匿名限流首绑初始化（`/admin/ext/auth-mfa/setup/init`）与登录前扩展元数据描述符（`auth-mfa`）。
 - **[Ext Auth MFA 存储与自助/管理台](./ateng-solid-ext-auth-mfa-storage/CONTEXT.md)**（`ateng-solid-ext-auth-mfa-storage`）：承载加密 `ext_user_mfa` 与 `ext_user_mfa_recovery` 持久化（Flyway 顺位 `140` + 菜单 `54000~54002`）、同时间步防重放与就地核验 RPC、个人中心/管理台治理及删人事件清除。
-- **[Bootstrap 单体装配中心](./ateng-solid-bootstrap/CONTEXT.md)**（`ateng-solid-bootstrap`）：单体聚合主启动宿主、五档配置文件（`application*.yml`）、本地事件桥接及 18 条共享核 ArchUnit 架构守卫集成点，与同仓 `ateng-solid-cloud/*` 微服务启动壳长期并存。
+- **[Ext Open Platform 开放平台与出站 Webhook](./ateng-solid-ext-open-platform/CONTEXT.md)**（`ateng-solid-ext-open-platform`）：Wave 3 双向开放集成扩展（入站 `/open/**` + 管理台 `/admin/ext/open-platform/**`、错误码段 `116000~116999`、独立 Flyway `ext_open_platform` 顺位 `150` 与 4 表 + 种子 `55000~55007`），承载路径级 Fail-Closed HMAC 验签与 `@OpenPlatformScope` 授权、双密钥平滑轮换与 Redis Pub/Sub 集群热驱逐、基于 `ateng-boot-webhook` 的全链路 SSRF 防护与 DNS Pinning 投递、事务 `afterCommit` 事件驱动、15 秒租约 CAS 退避重试、熔断静默计数/手动复位与不可变死信重放，以及 `prod` 4 项安全基线 Fail-Fast 守卫；单体挂 `bootstrap`、Cloud 挂 `cloud-system` 且网关配 `solid-ext-open-platform-{admin,ingress}` 与 `/open/**` 匿名清洗通道，与 `ext-openapi` 彻底隔离。
+- **[Bootstrap 单体装配中心](./ateng-solid-bootstrap/CONTEXT.md)**（`ateng-solid-bootstrap`）：单体聚合主启动宿主、五档配置文件（`application*.yml`）、本地事件桥接及 19 条共享核 ArchUnit 架构守卫集成点（含 `/open/**` 必标 `@OpenPlatformScope`），与同仓 `ateng-solid-cloud/*` 微服务启动壳长期并存。
 - **[Cloud 微服务启动壳群](./ateng-solid-cloud/CONTEXT.md)**（`ateng-solid-cloud/{gateway,auth,system}`）：基于 `ateng-cloud` 极简三件套（`gateway` + `nacos` + `dubbo`）的分布式启动壳群，仅承载边缘网关鉴权/路由、薄 `@DubboService` 门面（`autowireCandidate=false`）、跨服异步审计桥接、3 套壳边界 ArchUnit 守卫、`dubbo.application.register-mode: interface` 多协议注册隔离与停机/双端口隐身装配。
 
 ---
@@ -48,6 +49,7 @@ flowchart TD
     EXT_MFA_API["ateng-solid-ext-auth-mfa-api<br/>(纯契约/属性 · 115xxx)"]
     EXT_MFA_AUTH["ateng-solid-ext-auth-mfa-auth<br/>(/setup/init & mfa grant · 无库)"]
     EXT_MFA_STORAGE["ateng-solid-ext-auth-mfa-storage<br/>(/personal/** & /admin/** · ext_user_mfa)"]
+    EXT_OPEN_PLATFORM["ateng-solid-ext-open-platform<br/>(/open/** & /admin/ext/open-platform/** · 116xxx)"]
     SYS["ateng-solid-system<br/>(/admin/system/** · sys_*)"]
     SEC["ateng-solid-security<br/>(跨壳安全护栏 · 零持久层)"]
     SYS_API["ateng-solid-system-api<br/>(Remote*Service · DTO/Command · 102xxx)"]
@@ -63,6 +65,7 @@ flowchart TD
     BOOT --> EXT_JOB_LOCAL
     BOOT --> EXT_MFA_AUTH
     BOOT --> EXT_MFA_STORAGE
+    BOOT --> EXT_OPEN_PLATFORM
     BOOT --> SYS
     BOOT --> SEC
 
@@ -78,6 +81,7 @@ flowchart TD
     CSYS --> EXT_SOCIAL_STORAGE
     CSYS --> EXT_JOB_LOCAL
     CSYS --> EXT_MFA_STORAGE
+    CSYS --> EXT_OPEN_PLATFORM
     CSYS --> SYS
     CSYS --> SEC
 
@@ -89,6 +93,7 @@ flowchart TD
     EXT_SOCIAL_STORAGE -->|仅依赖纯契约| SYS_API
     EXT_JOB_LOCAL -->|仅依赖纯契约| SYS_API
     EXT_MFA_STORAGE -->|仅依赖纯契约| SYS_API
+    EXT_OPEN_PLATFORM -->|仅依赖纯契约| SYS_API
     SYS -->|实现契约| SYS_API
     SEC -->|仅依赖纯契约| SYS_API
     EXT_SOCIAL_AUTH -->|消费契约| EXT_SOCIAL_API
@@ -96,6 +101,7 @@ flowchart TD
     EXT_SOCIAL_STORAGE -->|响应 UserDeletedEvent| COMMON
     EXT_MFA_STORAGE -->|实现契约| EXT_MFA_API
     EXT_MFA_STORAGE -->|响应 UserDeletedEvent| COMMON
+    EXT_OPEN_PLATFORM -->|响应 UserDeletedEvent & 实现 OpenWebhookEventPublisher| COMMON
     EXT_MFA_AUTH -->|消费契约| EXT_MFA_API
     EXT_MFA_AUTH -->|SPI 接入认证核| AUTH
     SYS -->|发布 UserDeletedEvent| COMMON
@@ -113,7 +119,7 @@ flowchart TD
     SYS_API --> COMMON
 
     GW -.->|"HTTP /admin/{auth,ext/auth-otp,ext/auth-social/{authorize,callback},ext/auth-mfa/setup}/** + SA-SAME-TOKEN"| CAUTH
-    GW -.->|"HTTP /admin/{system,ext}/** & ext/auth-social/bindings/** (-10) & ext/auth-mfa/{personal,admin}/** (-10) & /storage/local/download"| CSYS
+    GW -.->|"HTTP /admin/{system,ext}/** & ext/auth-social/bindings/** (-10) & ext/auth-mfa/{personal,admin}/** (-10) & /open/** (C14匿名清洗) & /storage/local/download"| CSYS
     CAUTH -.->|"Dubbo 3 Triple + 异步审计 + RemoteSocialBindingService / RemoteMfaCredentialService"| CSYS
 ```
 

@@ -1,24 +1,39 @@
 package io.github.atengk.solid.ext.open.platform.autoconfigure;
 
 import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
+import io.github.atengk.boot.mybatisplus.properties.MybatisPlusProperties;
 import io.github.atengk.boot.web.idempotent.store.IdempotentKeyStore;
 import io.github.atengk.boot.web.ratelimit.store.RateLimiterStore;
+import io.github.atengk.boot.webhook.core.WebhookJsonSerializer;
+import io.github.atengk.boot.webhook.properties.WebhookProperties;
+import io.github.atengk.boot.webhook.template.WebhookTemplate;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
 import io.github.atengk.solid.common.spi.extension.ExtensionFlywayConventions;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
 import io.github.atengk.solid.common.spi.open.OpenPlatformScopeDescriptor;
 import io.github.atengk.solid.common.spi.open.OpenWebhookEventDescriptor;
+import io.github.atengk.solid.common.spi.open.OpenWebhookEventPublisher;
 import io.github.atengk.solid.ext.open.platform.controller.OpenAppController;
 import io.github.atengk.solid.ext.open.platform.controller.OpenCallLogController;
 import io.github.atengk.solid.ext.open.platform.controller.OpenPingController;
 import io.github.atengk.solid.ext.open.platform.controller.OpenPlatformMetadataController;
+import io.github.atengk.solid.ext.open.platform.controller.OpenWebhookController;
+import io.github.atengk.solid.ext.open.platform.controller.OpenWebhookLogController;
+import io.github.atengk.solid.ext.open.platform.guard.ExtOpenPlatformProdFailFastGuard;
+import io.github.atengk.solid.ext.open.platform.listener.OpenWebhookUserDeletedListener;
 import io.github.atengk.solid.ext.open.platform.mapper.ExtOpenAppMapper;
 import io.github.atengk.solid.ext.open.platform.mapper.ExtOpenCallLogMapper;
+import io.github.atengk.solid.ext.open.platform.mapper.ExtOpenWebhookLogMapper;
 import io.github.atengk.solid.ext.open.platform.mapper.ExtOpenWebhookMapper;
 import io.github.atengk.solid.ext.open.platform.properties.SolidExtOpenPlatformProperties;
+import io.github.atengk.solid.ext.open.platform.scheduler.OpenPlatformLogCleanupScheduler;
+import io.github.atengk.solid.ext.open.platform.scheduler.OpenWebhookRetryScheduler;
 import io.github.atengk.solid.ext.open.platform.service.OpenAppManageService;
 import io.github.atengk.solid.ext.open.platform.service.OpenCallLogService;
+import io.github.atengk.solid.ext.open.platform.service.OpenWebhookDeliveryService;
+import io.github.atengk.solid.ext.open.platform.service.OpenWebhookManageService;
 import io.github.atengk.solid.ext.open.platform.support.BuiltinOpenPlatformScopeDescriptor;
+import io.github.atengk.solid.ext.open.platform.support.BuiltinOpenWebhookEventDescriptor;
 import io.github.atengk.solid.ext.open.platform.support.OpenPlatformCacheEvictRegistrar;
 import io.github.atengk.solid.ext.open.platform.support.OpenPlatformCacheService;
 import io.github.atengk.solid.ext.open.platform.support.OpenPlatformNonceRateLimitSupport;
@@ -28,6 +43,7 @@ import io.github.atengk.solid.ext.open.platform.web.OpenPlatformScopeInterceptor
 import io.github.atengk.solid.ext.open.platform.web.OpenPlatformWebMvcConfigurer;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import org.mybatis.spring.annotation.MapperScan;
+import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -38,12 +54,16 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.Ordered;
+import org.springframework.core.env.Environment;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
+import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
+import java.time.Clock;
 import java.util.List;
 import java.util.concurrent.Executor;
 
@@ -57,11 +77,13 @@ import java.util.concurrent.Executor;
  * @author Ateng
  * @since 2026-12-12
  */
-@AutoConfiguration(afterName = {
-        "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration",
-        "io.github.atengk.boot.webhook.autoconfigure.AtengWebhookAutoConfiguration",
-        "io.github.atengk.solid.common.autoconfigure.OpenPlatformCommonAutoConfiguration"
-})
+@AutoConfiguration(
+        beforeName = "io.github.atengk.solid.common.autoconfigure.OpenPlatformCommonAutoConfiguration",
+        afterName = {
+                "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration",
+                "io.github.atengk.boot.webhook.autoconfigure.AtengWebhookAutoConfiguration"
+        }
+)
 @ConditionalOnProperty(prefix = "ateng.solid.ext.open-platform", name = "enabled", havingValue = "true")
 @EnableConfigurationProperties(SolidExtOpenPlatformProperties.class)
 @MapperScan("io.github.atengk.solid.ext.open.platform.mapper")
@@ -69,7 +91,9 @@ import java.util.concurrent.Executor;
         OpenPingController.class,
         OpenPlatformMetadataController.class,
         OpenAppController.class,
-        OpenCallLogController.class
+        OpenCallLogController.class,
+        OpenWebhookController.class,
+        OpenWebhookLogController.class
 })
 public class ExtOpenPlatformAutoConfiguration {
 
@@ -143,6 +167,17 @@ public class ExtOpenPlatformAutoConfiguration {
     }
 
     /**
+     * 注册内置出站 Webhook 标准事件目录声明器（{@code open.ping.test} 与 {@code system.user.deleted}）。
+     *
+     * @return {@link BuiltinOpenWebhookEventDescriptor}
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public BuiltinOpenWebhookEventDescriptor builtinOpenWebhookEventDescriptor() {
+        return new BuiltinOpenWebhookEventDescriptor();
+    }
+
+    /**
      * 注册开放平台 Scope 与 Webhook 事件目录聚合中心。
      *
      * @param scopeDescriptorsProvider Scope 目录 SPI 集合提供器
@@ -159,9 +194,10 @@ public class ExtOpenPlatformAutoConfiguration {
     }
 
     /**
-     * 注册开放平台热点应用本地缓存与 Redis Pub/Sub 集群驱逐服务。
+     * 注册开放平台热点应用与订阅 60 秒本地缓存及 Redis Pub/Sub 集群驱逐服务。
      *
      * @param extOpenAppMapper      应用 Mapper
+     * @param extOpenWebhookMapper  Webhook 订阅 Mapper
      * @param properties            开放平台配置属性
      * @param redisTemplateProvider 可选 Redis 模板提供器
      * @return {@link OpenPlatformCacheService}
@@ -170,10 +206,16 @@ public class ExtOpenPlatformAutoConfiguration {
     @ConditionalOnMissingBean
     public OpenPlatformCacheService openPlatformCacheService(
             ExtOpenAppMapper extOpenAppMapper,
+            ExtOpenWebhookMapper extOpenWebhookMapper,
             SolidExtOpenPlatformProperties properties,
             ObjectProvider<StringRedisTemplate> redisTemplateProvider
     ) {
-        return new OpenPlatformCacheService(extOpenAppMapper, properties, redisTemplateProvider);
+        return new OpenPlatformCacheService(
+                extOpenAppMapper,
+                extOpenWebhookMapper,
+                properties,
+                redisTemplateProvider
+        );
     }
 
     /**
@@ -346,5 +388,214 @@ public class ExtOpenPlatformAutoConfiguration {
             OpenPlatformScopeInterceptor openPlatformScopeInterceptor
     ) {
         return new OpenPlatformWebMvcConfigurer(openPlatformScopeInterceptor);
+    }
+
+    /**
+     * 注册出站 Webhook 异步投递专用线程池（停机时等待排空，最多等待 10 秒）。
+     *
+     * @return 出站 Webhook 异步投递执行器
+     */
+    @Bean("extOpenWebhookExecutor")
+    @ConditionalOnMissingBean(name = "extOpenWebhookExecutor")
+    public ThreadPoolTaskExecutor extOpenWebhookExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(4);
+        executor.setMaxPoolSize(8);
+        executor.setQueueCapacity(2000);
+        executor.setThreadNamePrefix("ext-open-webhook-");
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(10);
+        executor.initialize();
+        return executor;
+    }
+
+    /**
+     * 注册真实出站 Webhook 事件异步发布与投递引擎，覆盖公共模块的 {@code Noop} 空实现。
+     *
+     * @param webhookMapper               Webhook 订阅 Mapper
+     * @param webhookLogMapper            Webhook 投递日志 Mapper
+     * @param cacheService                集群缓存协同服务
+     * @param webhookTemplate             底座全链路安全投递模板
+     * @param webhookJsonSerializer       底座信封 JSON 序列化器
+     * @param properties                  开放平台配置属性
+     * @param tenantPropertiesProvider    多租户配置属性提供器
+     * @param remoteTenantServiceProvider 租户可用性远程契约提供器
+     * @param webhookExecutor             出站 Webhook 专用异步线程池
+     * @param clockProvider               可选确定性时钟提供器
+     * @return {@link OpenWebhookDeliveryService}
+     */
+    @Bean
+    @ConditionalOnMissingBean(OpenWebhookDeliveryService.class)
+    public OpenWebhookDeliveryService openWebhookDeliveryService(
+            ExtOpenWebhookMapper webhookMapper,
+            ExtOpenWebhookLogMapper webhookLogMapper,
+            OpenPlatformCacheService cacheService,
+            WebhookTemplate webhookTemplate,
+            WebhookJsonSerializer webhookJsonSerializer,
+            SolidExtOpenPlatformProperties properties,
+            ObjectProvider<SolidTenantProperties> tenantPropertiesProvider,
+            ObjectProvider<RemoteTenantService> remoteTenantServiceProvider,
+            @Qualifier("extOpenWebhookExecutor") Executor webhookExecutor,
+            ObjectProvider<Clock> clockProvider
+    ) {
+        return new OpenWebhookDeliveryService(
+                webhookMapper,
+                webhookLogMapper,
+                cacheService,
+                webhookTemplate,
+                webhookJsonSerializer,
+                properties,
+                tenantPropertiesProvider,
+                remoteTenantServiceProvider,
+                webhookExecutor,
+                clockProvider.getIfAvailable(Clock::systemDefaultZone)
+        );
+    }
+
+    /**
+     * 注册出站 Webhook 订阅端点管理治理服务。
+     *
+     * @param extOpenWebhookMapper     Webhook 订阅 Mapper
+     * @param extOpenAppMapper         开放应用 Mapper
+     * @param scopeRegistry            目录聚合注册中心
+     * @param cacheService             集群缓存协同服务
+     * @param webhookTemplate          底座 Webhook 基础设施模板
+     * @param deliveryService          出站 Webhook 投递引擎
+     * @param properties               开放平台配置属性
+     * @param tenantPropertiesProvider 多租户配置属性提供器
+     * @return {@link OpenWebhookManageService}
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public OpenWebhookManageService openWebhookManageService(
+            ExtOpenWebhookMapper extOpenWebhookMapper,
+            ExtOpenAppMapper extOpenAppMapper,
+            OpenPlatformScopeRegistry scopeRegistry,
+            OpenPlatformCacheService cacheService,
+            WebhookTemplate webhookTemplate,
+            OpenWebhookDeliveryService deliveryService,
+            SolidExtOpenPlatformProperties properties,
+            ObjectProvider<SolidTenantProperties> tenantPropertiesProvider
+    ) {
+        return new OpenWebhookManageService(
+                extOpenWebhookMapper,
+                extOpenAppMapper,
+                scopeRegistry,
+                cacheService,
+                webhookTemplate,
+                deliveryService,
+                properties,
+                tenantPropertiesProvider
+        );
+    }
+
+    /**
+     * 注册系统用户删除事件到零 PII {@code system.user.deleted} Webhook 监听器。
+     *
+     * @param openWebhookEventPublisher 出站 Webhook 事件发布门面
+     * @return {@link OpenWebhookUserDeletedListener}
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public OpenWebhookUserDeletedListener openWebhookUserDeletedListener(
+            OpenWebhookEventPublisher openWebhookEventPublisher
+    ) {
+        return new OpenWebhookUserDeletedListener(openWebhookEventPublisher);
+    }
+
+    /**
+     * 注册 15 秒租约式 CAS 后台退避重试扫描调度器。
+     *
+     * @param webhookLogMapper 投递日志 Mapper
+     * @param deliveryService  投递引擎
+     * @param properties       开放平台配置属性
+     * @param clockProvider    可选确定性时钟提供器
+     * @return {@link OpenWebhookRetryScheduler}
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public OpenWebhookRetryScheduler openWebhookRetryScheduler(
+            ExtOpenWebhookLogMapper webhookLogMapper,
+            OpenWebhookDeliveryService deliveryService,
+            SolidExtOpenPlatformProperties properties,
+            ObjectProvider<Clock> clockProvider
+    ) {
+        return new OpenWebhookRetryScheduler(
+                webhookLogMapper,
+                deliveryService,
+                properties,
+                clockProvider.getIfAvailable(Clock::systemDefaultZone)
+        );
+    }
+
+    /**
+     * 注册每日 03:30 开放平台双日志表低峰分批清理调度器。
+     *
+     * @param callLogMapper         入站调用日志 Mapper
+     * @param webhookLogMapper      出站投递日志 Mapper
+     * @param properties            开放平台配置属性
+     * @param redisTemplateProvider 可选 Redis 模板提供器
+     * @param clockProvider         可选确定性时钟提供器
+     * @return {@link OpenPlatformLogCleanupScheduler}
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public OpenPlatformLogCleanupScheduler openPlatformLogCleanupScheduler(
+            ExtOpenCallLogMapper callLogMapper,
+            ExtOpenWebhookLogMapper webhookLogMapper,
+            SolidExtOpenPlatformProperties properties,
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+            ObjectProvider<Clock> clockProvider
+    ) {
+        return new OpenPlatformLogCleanupScheduler(
+                callLogMapper,
+                webhookLogMapper,
+                properties,
+                redisTemplateProvider,
+                clockProvider.getIfAvailable(Clock::systemDefaultZone)
+        );
+    }
+
+    /**
+     * 注册生产环境安全基线启动期 Fail-Fast 防呆守卫。
+     *
+     * @param openPlatformProperties       开放平台配置属性
+     * @param environment                  Spring 环境
+     * @param beanFactory                  容器 Bean 工厂
+     * @param rateLimiterStoreProvider     限流存储提供器
+     * @param idempotentKeyStoreProvider   防重放幂等存储提供器
+     * @param webhookPropertiesProvider    底座 Webhook 配置属性提供器
+     * @param mybatisPlusPropertiesProvider MyBatis-Plus 加密属性提供器
+     * @return {@link ExtOpenPlatformProdFailFastGuard}
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public ExtOpenPlatformProdFailFastGuard extOpenPlatformProdFailFastGuard(
+            SolidExtOpenPlatformProperties openPlatformProperties,
+            Environment environment,
+            ListableBeanFactory beanFactory,
+            ObjectProvider<RateLimiterStore> rateLimiterStoreProvider,
+            ObjectProvider<IdempotentKeyStore> idempotentKeyStoreProvider,
+            ObjectProvider<WebhookProperties> webhookPropertiesProvider,
+            ObjectProvider<MybatisPlusProperties> mybatisPlusPropertiesProvider
+    ) {
+        return new ExtOpenPlatformProdFailFastGuard(
+                openPlatformProperties,
+                environment,
+                beanFactory,
+                rateLimiterStoreProvider,
+                idempotentKeyStoreProvider,
+                webhookPropertiesProvider,
+                mybatisPlusPropertiesProvider
+        );
+    }
+
+    /**
+     * 仅在开放平台扩展启用时激活定时任务调度支撑，驱动租约式重试扫描与夜间日志清理。
+     */
+    @Configuration(proxyBeanMethods = false)
+    @EnableScheduling
+    @ConditionalOnProperty(prefix = "ateng.solid.ext.open-platform", name = "enabled", havingValue = "true")
+    static class OpenPlatformSchedulingConfiguration {
     }
 }

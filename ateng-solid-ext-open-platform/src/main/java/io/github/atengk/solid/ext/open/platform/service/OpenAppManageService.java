@@ -216,6 +216,7 @@ public class OpenAppManageService {
             throw new BusinessException(ExtOpenPlatformResultCode.OPEN_APP_NOT_FOUND);
         }
         cacheService.evictAppAfterCommit(existing.getAppKey());
+        cacheService.evictWebhooksByTenantAfterCommit(tenantId);
     }
 
     /**
