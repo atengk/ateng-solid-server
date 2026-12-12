@@ -92,6 +92,24 @@ spring:
           predicates:
             - Path=/admin/ext/auth-mfa/setup/**
         # === EXT:AUTH_MFA_CFG:END ===
+        # === EXT:OPEN_PLATFORM_CFG:START ===
+        - id: solid-ext-open-platform-admin
+          uri: lb://ateng-solid-cloud-system
+          order: 0
+          predicates:
+            - Path=/admin/ext/open-platform/**
+        - id: solid-ext-open-platform-ingress
+          uri: lb://ateng-solid-cloud-system
+          order: 0
+          predicates:
+            - Path=/open/**
+          filters:
+            - name: RequestRateLimiter
+              args:
+                key-resolver: "#{@headerKeyResolver}"
+                redis-rate-limiter.replenishRate: ${SOLID_EXT_OPEN_PLATFORM_GW_REPLENISH:100}
+                redis-rate-limiter.burstCapacity: ${SOLID_EXT_OPEN_PLATFORM_GW_BURST:200}
+        # === EXT:OPEN_PLATFORM_CFG:END ===
         - id: solid-auth-online
           uri: lb://ateng-solid-cloud-auth
           order: -10
@@ -156,6 +174,10 @@ ateng:
         timeout: 5s
       rate-limiter:
         enabled: ${SOLID_GATEWAY_RATE_LIMITER_ENABLED:true}
+        # === EXT:OPEN_PLATFORM_CFG:START ===
+        header-name: X-App-Key
+        header-fallback-to-ip: true
+        # === EXT:OPEN_PLATFORM_CFG:END ===
       endpoint:
         enabled: true
         # C10: 禁用短横线路径重映射，避免主端口产生无保护 /actuator/ateng-gateway 旁路
@@ -200,6 +222,10 @@ ateng:
           # === EXT:AUTH_MFA_CFG:START ===
           - /admin/ext/auth-mfa/setup/**
           # === EXT:AUTH_MFA_CFG:END ===
+        # === EXT:OPEN_PLATFORM_CFG:START ===
+        anonymous-only-paths:
+          - /open/**
+        # === EXT:OPEN_PLATFORM_CFG:END ===
       tenant:
         enabled: true
         header-name: X-Tenant-Id

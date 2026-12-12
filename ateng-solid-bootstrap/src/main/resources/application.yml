@@ -150,6 +150,10 @@ ateng:
           - recoveryCode
           - totpSecret
           - verifyCode
+          - appSecret
+          - secondarySecret
+          - webhookSecret
+          - secondaryWebhookSecret
       security-headers:
         enabled: true
         content-type-options: true
@@ -329,6 +333,10 @@ ateng:
       replay:
         failure-policy: FAIL_CLOSED
     # === EXT:AUTH_MFA_CFG:END ===
+    # === EXT:OPEN_PLATFORM_CFG:START ===
+    webhook:
+      enabled: ${SOLID_EXT_OPEN_PLATFORM_ENABLED:${ateng.solid.ext.open-platform.enabled:false}}
+    # === EXT:OPEN_PLATFORM_CFG:END ===
   solid:
     tenant:
       enabled: ${SOLID_TENANT_ENABLED:false}
@@ -423,6 +431,22 @@ ateng:
         sensitive-op-max-attempts: 5
         sensitive-op-lock-seconds: 900
       # === EXT:AUTH_MFA_CFG:END ===
+      # === EXT:OPEN_PLATFORM_CFG:START ===
+      open-platform:
+        enabled: ${SOLID_EXT_OPEN_PLATFORM_ENABLED:false}
+        timestamp-tolerance-seconds: 300
+        max-body-size: 1MB
+        default-rate-limit-per-minute: ${SOLID_EXT_OPEN_PLATFORM_DEFAULT_RL_PER_MIN:600}
+        cache-ttl-seconds: 60
+        log-unknown-app: false
+        log-retention-days: ${SOLID_EXT_OPEN_PLATFORM_LOG_RETENTION_DAYS:30}
+        default-grace-period-hours: 24
+        webhook:
+          circuit-breaker-threshold: 10
+          max-retries: 5
+          retry-poll-batch-size: 50
+          retry-lease-seconds: 300
+      # === EXT:OPEN_PLATFORM_CFG:END ===
 
 logging:
   charset:

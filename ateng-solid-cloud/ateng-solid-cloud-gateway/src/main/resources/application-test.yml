@@ -10,6 +10,8 @@ spring:
         enabled: false
       config:
         enabled: false
+    gateway:
+      fail-on-route-definition-error: false
 
 management:
   endpoint:

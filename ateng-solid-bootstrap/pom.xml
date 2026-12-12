@@ -79,6 +79,12 @@
             <artifactId>ateng-solid-ext-auth-mfa-storage</artifactId>
         </dependency>
         <!-- === EXT:AUTH_MFA_DEP:END === -->
+        <!-- === EXT:OPEN_PLATFORM_DEP:START === -->
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-solid-ext-open-platform</artifactId>
+        </dependency>
+        <!-- === EXT:OPEN_PLATFORM_DEP:END === -->
 
         <!-- 迁移底座（已随 ateng-boot:1.2.0 正式发布并锁版启用） -->
         <dependency>

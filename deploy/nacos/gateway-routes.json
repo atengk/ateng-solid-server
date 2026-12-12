@@ -175,6 +175,43 @@
     "filters": []
   },
   {
+    "id": "solid-ext-open-platform-admin",
+    "uri": "lb://ateng-solid-cloud-system",
+    "order": 0,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/admin/ext/open-platform/**"
+        }
+      }
+    ],
+    "filters": []
+  },
+  {
+    "id": "solid-ext-open-platform-ingress",
+    "uri": "lb://ateng-solid-cloud-system",
+    "order": 0,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/open/**"
+        }
+      }
+    ],
+    "filters": [
+      {
+        "name": "RequestRateLimiter",
+        "args": {
+          "key-resolver": "#{@headerKeyResolver}",
+          "redis-rate-limiter.replenishRate": "100",
+          "redis-rate-limiter.burstCapacity": "200"
+        }
+      }
+    ]
+  },
+  {
     "id": "solid-auth-online",
     "uri": "lb://ateng-solid-cloud-auth",
     "order": -10,

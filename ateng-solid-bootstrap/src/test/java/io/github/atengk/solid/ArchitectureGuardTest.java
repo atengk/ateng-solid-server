@@ -16,6 +16,7 @@ import com.tngtech.archunit.lang.CompositeArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
 import io.github.atengk.boot.satoken.annotation.Anonymous;
+import io.github.atengk.solid.common.spi.open.OpenPlatformScope;
 import io.github.atengk.solid.cloud.ArchGuardCloudShellStub;
 import io.github.atengk.solid.common.ArchGuardForbiddenCommonToBootstrapSample;
 import io.github.atengk.solid.common.ArchGuardForbiddenCommonToCloudSample;
@@ -47,7 +48,9 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 import java.io.Serializable;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
 
@@ -241,6 +244,12 @@ class ArchitectureGuardTest {
             )
             .allowEmptyShould(true);
 
+    private static final ArchRule OPEN_PLATFORM_PATH_SCOPE_RULE = methods()
+            .that().areDeclaredInClassesThat(CONTROLLER_TYPE)
+            .and(HTTP_MAPPING_METHOD)
+            .should(requireOpenPlatformScopeOnOpenPaths())
+            .allowEmptyShould(true);
+
     private static JavaClasses importedClasses;
 
     @BeforeAll
@@ -421,6 +430,12 @@ class ArchitectureGuardTest {
     }
 
     @Test
+    @DisplayName("19. 所有映射到 /open/** 路径的控制器方法必须在类或方法上显式标注 @OpenPlatformScope")
+    void openPlatformControllersMustDeclareExplicitScope() {
+        OPEN_PLATFORM_PATH_SCOPE_RULE.check(importedClasses);
+    }
+
+    @Test
     @DisplayName("守卫自检：规则 5、9、12~18 对正负单点样本必须精确触发或放行（防逻辑空洞与假阳性）")
     void shouldCatchSingleViolationSamplesOnSelfCheck() {
         JavaClasses bootstrapControllerSample = new ClassFileImporter().importClasses(ForbiddenBootstrapController.class);
@@ -568,6 +583,16 @@ class ArchitectureGuardTest {
                 .importClasses(ArchGuardExtForbiddenToBootstrapSample.class, SolidApplication.class);
         assertThatThrownBy(() -> SHARED_CORE_ISOLATION_RULE.check(forbiddenExtToBootstrapSample))
                 .isInstanceOf(AssertionError.class);
+
+        JavaClasses forbiddenOpenPathSample = new ClassFileImporter()
+                .importClasses(ForbiddenOpenPathWithoutScopeController.class);
+        assertThatThrownBy(() -> OPEN_PLATFORM_PATH_SCOPE_RULE.check(forbiddenOpenPathSample))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses validOpenPathSample = new ClassFileImporter()
+                .importClasses(ValidOpenPathWithScopeController.class);
+        CONTROLLER_HTTP_MAPPINGS_AUTH_RULE.check(validOpenPathSample);
+        OPEN_PLATFORM_PATH_SCOPE_RULE.check(validOpenPathSample);
     }
 
     private static boolean hasHttpMappingAnnotation(Collection<? extends JavaAnnotation<?>> annotations) {
@@ -607,6 +632,111 @@ class ArchitectureGuardTest {
                 }
             }
         };
+    }
+
+    private static ArchCondition<JavaMethod> requireOpenPlatformScopeOnOpenPaths() {
+        return new ArchCondition<>("在映射到 /open/** 的开放接口类或方法上显式标注 @OpenPlatformScope") {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                List<String> fullPaths = resolveMethodMappingPaths(method);
+                boolean targetsOpenPath = fullPaths.stream()
+                        .anyMatch(path -> "/open".equals(path) || path.startsWith("/open/"));
+                if (!targetsOpenPath) {
+                    return;
+                }
+                boolean hasScope = hasOpenPlatformScopeAnnotation(method.getAnnotations())
+                        || hasOpenPlatformScopeAnnotation(method.getOwner().getAnnotations());
+                if (!hasScope) {
+                    events.add(SimpleConditionEvent.violated(
+                            method,
+                            String.format("开放平台映射方法 %s（路径 %s）必须在类或方法上显式标注 @OpenPlatformScope",
+                                    method.getFullName(), fullPaths)
+                    ));
+                }
+            }
+        };
+    }
+
+    private static boolean hasOpenPlatformScopeAnnotation(Collection<? extends JavaAnnotation<?>> annotations) {
+        for (JavaAnnotation<?> annotation : annotations) {
+            if (OpenPlatformScope.class.getName().equals(annotation.getRawType().getName())) {
+                Object value = annotation.getProperties().get("value");
+                if (value instanceof String[] arr) {
+                    return arr.length > 0;
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<String> resolveMethodMappingPaths(JavaMethod method) {
+        List<String> classPrefixes = extractAnnotationPaths(method.getOwner().getAnnotations(), RequestMapping.class.getName());
+        if (classPrefixes.isEmpty()) {
+            classPrefixes = List.of("");
+        }
+        List<String> methodPaths = new ArrayList<>();
+        for (JavaAnnotation<?> annotation : method.getAnnotations()) {
+            if (HTTP_MAPPING_ANNOTATIONS.contains(annotation.getRawType().getName())) {
+                methodPaths.addAll(extractPathsFromSingleAnnotation(annotation));
+            }
+        }
+        if (methodPaths.isEmpty()) {
+            methodPaths.add("");
+        }
+        List<String> resolved = new ArrayList<>();
+        for (String prefix : classPrefixes) {
+            for (String sub : methodPaths) {
+                resolved.add(joinPaths(prefix, sub));
+            }
+        }
+        return resolved;
+    }
+
+    private static List<String> extractAnnotationPaths(
+            Collection<? extends JavaAnnotation<?>> annotations,
+            String annotationTypeName
+    ) {
+        List<String> paths = new ArrayList<>();
+        for (JavaAnnotation<?> annotation : annotations) {
+            if (annotationTypeName.equals(annotation.getRawType().getName())) {
+                paths.addAll(extractPathsFromSingleAnnotation(annotation));
+            }
+        }
+        return paths;
+    }
+
+    private static List<String> extractPathsFromSingleAnnotation(JavaAnnotation<?> annotation) {
+        List<String> paths = new ArrayList<>();
+        Object valueProp = annotation.getProperties().get("value");
+        Object pathProp = annotation.getProperties().get("path");
+        if (valueProp instanceof String[] arr && arr.length > 0) {
+            for (String item : arr) {
+                if (item != null) {
+                    paths.add(item);
+                }
+            }
+        }
+        if (paths.isEmpty() && pathProp instanceof String[] arr && arr.length > 0) {
+            for (String item : arr) {
+                if (item != null) {
+                    paths.add(item);
+                }
+            }
+        }
+        return paths;
+    }
+
+    private static String joinPaths(String prefix, String sub) {
+        String raw = (prefix == null ? "" : prefix.trim()) + "/" + (sub == null ? "" : sub.trim());
+        String normalized = raw.replaceAll("/+", "/");
+        if (!normalized.startsWith("/")) {
+            normalized = "/" + normalized;
+        }
+        if (normalized.length() > 1 && normalized.endsWith("/")) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        return normalized;
     }
 
     private static ArchCondition<JavaMethod> forbidTypeInSignature(
@@ -706,6 +836,27 @@ class ArchitectureGuardTest {
         @Override
         public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
             return true;
+        }
+    }
+
+    @RestController
+    @RequestMapping("/open")
+    private static final class ForbiddenOpenPathWithoutScopeController {
+        @Anonymous
+        @GetMapping("/v1/leak")
+        public String leak() {
+            return "bad";
+        }
+    }
+
+    @RestController
+    @RequestMapping("/open")
+    private static final class ValidOpenPathWithScopeController {
+        @Anonymous
+        @OpenPlatformScope("open:ping:read")
+        @GetMapping("/v1/ok")
+        public String ok() {
+            return "ok";
         }
     }
 }

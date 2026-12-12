@@ -18,6 +18,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -371,6 +372,8 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.cloud.gateway.dynamic-route.group", "${SOLID_NACOS_GROUP:DEFAULT_GROUP}"),
                 Map.entry("ateng.cloud.gateway.dynamic-route.timeout", "5s"),
                 Map.entry("ateng.cloud.gateway.rate-limiter.enabled", "${SOLID_GATEWAY_RATE_LIMITER_ENABLED:true}"),
+                Map.entry("ateng.cloud.gateway.rate-limiter.header-name", "X-App-Key"),
+                Map.entry("ateng.cloud.gateway.rate-limiter.header-fallback-to-ip", true),
                 Map.entry("ateng.cloud.gateway.endpoint.enabled", true),
                 Map.entry("ateng.cloud.gateway.endpoint.hyphenated-path", false),
                 Map.entry("ateng.cloud.gateway.openapi.enabled", false),
@@ -399,6 +402,7 @@ class CloudConfigTemplatesContractTest {
                 "/admin/ext/auth-social/callback",
                 "/admin/ext/auth-mfa/setup/**"
         );
+        assertListEquals(gw, "ateng.cloud.gateway.security.anonymous-only-paths", "/open/**");
         assertListEquals(gw, "ateng.cloud.gateway.tenant.platform-tenant-ids", "0");
         assertListEquals(gw, "ateng.cloud.gateway.tenant.super-admin-roles", "super_admin");
         assertForbiddenPrefixes(gw, "spring.datasource.", "ateng.boot.web.", "ateng.boot.satoken.");
@@ -479,6 +483,8 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.solid.user.import-max-rows", 500),
                 Map.entry("ateng.solid.cache.dict-ttl", "30m"),
                 Map.entry("ateng.solid.cache.config-ttl", "30m"),
+                Map.entry("ateng.boot.webhook.enabled", "${SOLID_EXT_OPEN_PLATFORM_ENABLED:${ateng.solid.ext.open-platform.enabled:false}}"),
+                Map.entry("ateng.solid.ext.open-platform.enabled", "${SOLID_EXT_OPEN_PLATFORM_ENABLED:false}"),
                 Map.entry("management.server.port", "${SOLID_SYSTEM_MANAGEMENT_PORT:29102}"),
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,dynamicDatasource,redis")
         ));
@@ -489,6 +495,16 @@ class CloudConfigTemplatesContractTest {
         assertListEquals(system, "ateng.boot.mybatis-plus.tenant.ignore-tables",
                 "sys_tenant", "sys_tenant_package", "sys_tenant_package_menu",
                 "sys_menu", "sys_dict_type", "sys_dict_data", "flyway_schema_history");
+        List<String> excludeParams = new ArrayList<>();
+        for (int i = 0; i < 64; i++) {
+            Object val = system.getProperty("ateng.boot.web.operate-log.default-exclude-params[" + i + "]");
+            if (val == null) {
+                break;
+            }
+            excludeParams.add(val.toString());
+        }
+        assertThat(excludeParams)
+                .contains("appSecret", "secondarySecret", "webhookSecret", "secondaryWebhookSecret");
         assertForbiddenPrefixes(system, "ateng.solid.auth.");
     }
 

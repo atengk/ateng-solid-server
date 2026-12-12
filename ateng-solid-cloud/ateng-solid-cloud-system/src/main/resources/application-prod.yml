@@ -161,6 +161,12 @@ ateng:
     openapi:
       enabled: false
     # === EXT:OPENAPI_CFG:END ===
+    # === EXT:OPEN_PLATFORM_CFG:START ===
+    webhook:
+      security:
+        require-https: true
+        block-private-addresses: true
+    # === EXT:OPEN_PLATFORM_CFG:END ===
   solid:
     tenant:
       enabled: ${SOLID_TENANT_ENABLED:false}
