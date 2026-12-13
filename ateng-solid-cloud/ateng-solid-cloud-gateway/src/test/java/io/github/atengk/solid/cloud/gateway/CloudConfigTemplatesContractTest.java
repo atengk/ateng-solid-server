@@ -506,6 +506,11 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.solid.ext.screen.realtime-enabled", "${SOLID_EXT_SCREEN_REALTIME_ENABLED:false}"),
                 Map.entry("ateng.solid.ext.screen.demo-metrics-enabled", "${SOLID_EXT_SCREEN_DEMO_METRICS_ENABLED:false}"),
                 // === EXT:SCREEN_CFG:END ===
+                // === EXT:MESSAGE_CFG:START ===
+                Map.entry("ateng.solid.ext.message.enabled", "${SOLID_EXT_MESSAGE_ENABLED:false}"),
+                Map.entry("ateng.solid.ext.message.allow-platform-fallback", "${SOLID_EXT_MESSAGE_ALLOW_PLATFORM_FALLBACK:false}"),
+                Map.entry("ateng.solid.ext.message.allow-private-webhook-in-non-prod", false),
+                // === EXT:MESSAGE_CFG:END ===
                 Map.entry("management.server.port", "${SOLID_SYSTEM_MANAGEMENT_PORT:29102}"),
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,dynamicDatasource,redis")
         ));

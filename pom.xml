@@ -39,6 +39,7 @@
         <module>ateng-solid-ext-auth-mfa-storage</module>
         <module>ateng-solid-ext-open-platform</module>
         <module>ateng-solid-ext-screen</module>
+        <module>ateng-solid-ext-message</module>
         <module>ateng-solid-bootstrap</module>
         <module>ateng-solid-cloud</module>
     </modules>
@@ -179,6 +180,11 @@
             <dependency>
                 <groupId>io.github.atengk</groupId>
                 <artifactId>ateng-solid-ext-screen</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.atengk</groupId>
+                <artifactId>ateng-solid-ext-message</artifactId>
                 <version>${project.version}</version>
             </dependency>
 

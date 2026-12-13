@@ -127,6 +127,13 @@ spring:
           predicates:
             - Path=/admin/ext/screen/**
         # === EXT:SCREEN_CFG:END ===
+        # === EXT:MESSAGE_CFG:START ===
+        - id: solid-ext-message
+          uri: lb://ateng-solid-cloud-system
+          order: 0
+          predicates:
+            - Path=/admin/ext/message/**
+        # === EXT:MESSAGE_CFG:END ===
         - id: solid-auth-online
           uri: lb://ateng-solid-cloud-auth
           order: -10

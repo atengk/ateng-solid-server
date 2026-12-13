@@ -254,6 +254,20 @@
     "filters": []
   },
   {
+    "id": "solid-ext-message",
+    "uri": "lb://ateng-solid-cloud-system",
+    "order": 0,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/admin/ext/message/**"
+        }
+      }
+    ],
+    "filters": []
+  },
+  {
     "id": "solid-auth-online",
     "uri": "lb://ateng-solid-cloud-auth",
     "order": -10,

@@ -218,3 +218,18 @@ ateng:
         passcode-max-attempts: 5
         passcode-lock-minutes: 15
       # === EXT:SCREEN_CFG:END ===
+      # === EXT:MESSAGE_CFG:START ===
+      message:
+        enabled: ${SOLID_EXT_MESSAGE_ENABLED:false}
+        allow-platform-fallback: ${SOLID_EXT_MESSAGE_ALLOW_PLATFORM_FALLBACK:false}
+        max-receivers-per-batch: 100
+        max-resend-attempts: 3
+        max-resend-payload-bytes: 65536
+        rendered-snippet-max-chars: 4096
+        default-sms-daily-quota: 0
+        webhook-host-whitelist-enabled: true
+        allowed-webhook-hosts: []
+        allow-private-webhook-in-non-prod: false
+        log-retention-days: 30
+        log-cleanup-cron: "0 45 3 * * ?"
+      # === EXT:MESSAGE_CFG:END ===

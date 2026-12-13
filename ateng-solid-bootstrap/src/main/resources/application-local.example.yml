@@ -414,6 +414,24 @@ ateng:
         passcode-max-attempts: 5
         passcode-lock-minutes: 15
       # === EXT:SCREEN_CFG:END ===
+      # === EXT:MESSAGE_CFG:START ===
+      message:
+        # 多通道消息模板与触达中心扩展总开关（默认关闭；本地启用时改为 true 或注入 SOLID_EXT_MESSAGE_ENABLED=true）
+        enabled: ${SOLID_EXT_MESSAGE_ENABLED:false}
+        # 是否允许无自有渠道租户回落平台（tenant_id = 0）显式标记 platform_shared = 1 的 SMS/EMAIL 渠道
+        allow-platform-fallback: ${SOLID_EXT_MESSAGE_ALLOW_PLATFORM_FALLBACK:false}
+        max-receivers-per-batch: 100
+        max-resend-attempts: 3
+        max-resend-payload-bytes: 65536
+        rendered-snippet-max-chars: 4096
+        default-sms-daily-quota: 0
+        webhook-host-whitelist-enabled: true
+        allowed-webhook-hosts: []
+        # 仅非生产环境本地联调 Mock Webhook 可临时置为 true（prod 环境设为 true 将强阻断）
+        allow-private-webhook-in-non-prod: false
+        log-retention-days: 30
+        log-cleanup-cron: "0 45 3 * * ?"
+      # === EXT:MESSAGE_CFG:END ===
     auth:
       # 是否开启登录图形验证码（本地调试可设为 false 免输验证码）
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}

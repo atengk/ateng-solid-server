@@ -183,6 +183,10 @@ ateng:
       screen:
         demo-metrics-enabled: ${SOLID_EXT_SCREEN_DEMO_METRICS_ENABLED:false}
       # === EXT:SCREEN_CFG:END ===
+      # === EXT:MESSAGE_CFG:START ===
+      message:
+        allow-private-webhook-in-non-prod: false
+      # === EXT:MESSAGE_CFG:END ===
 
 logging:
   level:
