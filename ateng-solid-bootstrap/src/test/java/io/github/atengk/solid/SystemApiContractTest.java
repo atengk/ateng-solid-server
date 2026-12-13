@@ -25,6 +25,7 @@ import io.github.atengk.solid.system.api.dto.RecipientRoleOptionDTO;
 import io.github.atengk.solid.system.api.dto.RecipientUserDTO;
 import io.github.atengk.solid.system.api.dto.RouteMenuDTO;
 import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
+import io.github.atengk.solid.system.api.dto.UserContactAddressDTO;
 import io.github.atengk.solid.system.api.enums.ConfigTypeEnum;
 import io.github.atengk.solid.system.api.enums.DataScopeType;
 import io.github.atengk.solid.system.api.enums.MenuTypeEnum;
@@ -86,7 +87,8 @@ class SystemApiContractTest {
                 "updatePersonalProfile",
                 "uploadAvatar",
                 "updatePasswordHash",
-                "upgradePasswordHash"
+                "upgradePasswordHash",
+                "listContactAddresses"
         );
         assertThat(RemoteUserService.class.getDeclaredMethod(
                 "upgradePasswordHash", Long.class, Long.class, String.class
@@ -197,6 +199,7 @@ class SystemApiContractTest {
                 RecipientUserDTO.class.getName(),
                 RouteMenuDTO.class.getName(),
                 TenantAuthDTO.class.getName(),
+                UserContactAddressDTO.class.getName(),
                 LoginAuditCommand.class.getName(),
                 OperateAuditCommand.class.getName(),
                 UpdatePersonalProfileCommand.class.getName(),
@@ -274,6 +277,12 @@ class SystemApiContractTest {
                 .deptName("研发部")
                 .build();
         assertThat(roundTrip(recipientUser)).isEqualTo(recipientUser);
+
+        UserContactAddressDTO contactAddress = new UserContactAddressDTO(
+                1001L, "contract_user", "契约用户", "13800138000", "contract@example.com"
+        );
+        assertThat(roundTrip(contactAddress)).isEqualTo(contactAddress);
+        assertThat(contactAddress.toString()).doesNotContain("13800138000", "contract@example.com");
 
         AvatarUploadDTO avatarUpload = AvatarUploadDTO.builder()
                 .avatarUrl("https://cdn.example.com/inline.png")

@@ -106,7 +106,17 @@ public class ExtMessageProdFailFastGuard implements SmartInitializingSingleton {
         if (mpProps != null && mpProps.getCrypto() != null && StringUtils.hasText(mpProps.getCrypto().getSecretKey())) {
             return mpProps.getCrypto().getSecretKey();
         }
-        return environment != null ? environment.getProperty(CRYPTO_SECRET_KEY_PROPERTY) : null;
+        if (environment == null) {
+            return null;
+        }
+        try {
+            return environment.getProperty(CRYPTO_SECRET_KEY_PROPERTY);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalStateException(
+                    "生产环境禁止使用未解析占位符作为 " + CRYPTO_SECRET_KEY_PROPERTY,
+                    ex
+            );
+        }
     }
 
     private static void validateProductionCryptoSecretKey(String rawKey) {

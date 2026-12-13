@@ -1,10 +1,13 @@
 package io.github.atengk.solid.ext.message.service;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.sun.net.httpserver.HttpServer;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.notification.template.NotificationOperations;
 import io.github.atengk.solid.ext.message.entity.ExtMessageChannel;
 import io.github.atengk.solid.ext.message.entity.ExtMessageLog;
+import io.github.atengk.solid.ext.message.entity.ExtMessageTemplate;
 import io.github.atengk.solid.ext.message.enums.ExtMessageResultCode;
 import io.github.atengk.solid.ext.message.mapper.ExtMessageChannelMapper;
 import io.github.atengk.solid.ext.message.mapper.ExtMessageLogMapper;
@@ -23,6 +26,8 @@ import io.github.atengk.solid.ext.message.support.MessageTemplateRenderEngine;
 import io.github.atengk.solid.ext.message.support.MessageWebhookSecurityGuard;
 import io.github.atengk.solid.ext.message.vo.MessageChannelDetailVO;
 import io.github.atengk.solid.ext.message.vo.MessageChannelTestResultVO;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -55,6 +60,14 @@ import static org.mockito.Mockito.when;
 class MessageChannelAndTemplateServiceTest {
 
     private static final Clock FIXED_CLOCK = Clock.fixed(Instant.parse("2026-12-13T08:00:00Z"), ZoneOffset.UTC);
+
+    @BeforeAll
+    static void initTableInfo() {
+        MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
+        TableInfoHelper.initTableInfo(assistant, ExtMessageChannel.class);
+        TableInfoHelper.initTableInfo(assistant, ExtMessageTemplate.class);
+        TableInfoHelper.initTableInfo(assistant, ExtMessageLog.class);
+    }
 
     @Test
     @DisplayName("编辑渠道凭据留空保持既有密文、显式 clear 置空，且 VO 绝对零明文凭据")

@@ -32,7 +32,12 @@ import io.github.atengk.solid.system.api.dto.UserContactAddressDTO;
 import io.github.atengk.solid.system.api.service.RemoteRecipientService;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
@@ -73,6 +78,14 @@ import static org.mockito.Mockito.when;
 class ExtMessageSendAndResendServiceTest {
 
     private static final Clock FIXED_CLOCK = Clock.fixed(Instant.parse("2026-12-13T10:00:00Z"), ZoneOffset.UTC);
+
+    @BeforeAll
+    static void initTableInfo() {
+        MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
+        TableInfoHelper.initTableInfo(assistant, ExtMessageChannel.class);
+        TableInfoHelper.initTableInfo(assistant, ExtMessageTemplate.class);
+        TableInfoHelper.initTableInfo(assistant, ExtMessageLog.class);
+    }
 
     @AfterEach
     void tearDown() {
@@ -406,7 +419,7 @@ class ExtMessageSendAndResendServiceTest {
             return 1;
         });
 
-        // 模拟根行原子 CAS：未闭环且 retryCount < 3 允许递增，闭环或超次影响 0 行
+        // 模拟根行原子 CAS：未闭环且 retryCount < 3 允许递增，闭环时同时置 retryResolved=1 并清空暂存密文
         AtomicInteger casAttempt = new AtomicInteger(0);
         when(logMapper.update(any(), any())).thenAnswer(inv -> {
             int attempt = casAttempt.incrementAndGet();
@@ -415,7 +428,14 @@ class ExtMessageSendAndResendServiceTest {
                 return 1;
             }
             if (attempt == 2) {
+                LambdaUpdateWrapper<?> wrapper = inv.getArgument(1);
+                assertThat(wrapper.getSqlSet())
+                        .contains("retry_resolved")
+                        .contains("receiver_encrypted")
+                        .contains("resend_payload_json");
                 rootFailed.setRetryResolved(1);
+                rootFailed.setReceiverEncrypted(null);
+                rootFailed.setResendPayloadJson(null);
                 return 1;
             }
             return 0;
@@ -432,6 +452,8 @@ class ExtMessageSendAndResendServiceTest {
         assertThat(childVo.getRetryResolved()).isEqualTo(1);
         assertThat(childVo.getCanResend()).isFalse();
         assertThat(rootFailed.getStatus()).isEqualTo("FAILED");
+        assertThat(rootFailed.getReceiverEncrypted()).isNull();
+        assertThat(rootFailed.getResendPayloadJson()).isNull();
 
         MessageLogDetailVO rootVo = logService.getLogDetail(5000L);
         assertThat(rootVo.getCanResend()).isFalse();
@@ -442,7 +464,12 @@ class ExtMessageSendAndResendServiceTest {
                 .extracting(ex -> ((BusinessException) ex).getCode())
                 .isEqualTo(ExtMessageResultCode.MESSAGE_LOG_RESEND_NOT_ALLOWED.getCode());
 
-        // 渠道停用后拒绝重发 -> 118003
+        // 未闭环台账若对应渠道已停用 -> 拒绝重发并返回 118003
+        rootFailed.setRetryResolved(0);
+        rootFailed.setReceiverEncrypted("user@example.com");
+        rootFailed.setResendPayloadJson("{\"channelType\":\"EMAIL\",\"channelId\":15,\"channelCode\":\"mail_100\","
+                + "\"channelTenantId\":100,\"templateId\":1,\"templateTenantId\":100,\"templateCode\":\"mail_tpl\","
+                + "\"contentType\":\"TEXT\",\"renderedSubject\":\"系统告警\",\"renderedContent\":\"告警正文\"}");
         mailChannel.setStatus(1);
         assertThatThrownBy(() -> logService.resendLog(5000L))
                 .isInstanceOf(BusinessException.class)

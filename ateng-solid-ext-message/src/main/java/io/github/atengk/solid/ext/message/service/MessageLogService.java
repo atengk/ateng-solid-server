@@ -297,19 +297,33 @@ public class MessageLogService {
                 now
         );
 
-        // 5. 若重发成功，标记根行 retry_resolved = 1 正式闭环整条重发链
+        // 5. 若重发成功，标记根行 retry_resolved = 1 并抹除暂存密文，正式闭环整条重发链
         if (outcome != null && outcome.success()) {
             LocalDateTime resolvedTime = LocalDateTime.now(clock);
-            TenantContextHolder.runWithTenant(tenantId, () ->
+            TenantContextHolder.runWithTenant(tenantId, () -> {
+                extMessageLogMapper.update(
+                        null,
+                        new LambdaUpdateWrapper<ExtMessageLog>()
+                                .eq(ExtMessageLog::getId, rootLogId)
+                                .eq(ExtMessageLog::getTenantId, tenantId)
+                                .set(ExtMessageLog::getRetryResolved, 1)
+                                .set(ExtMessageLog::getReceiverEncrypted, null)
+                                .set(ExtMessageLog::getResendPayloadJson, null)
+                                .set(ExtMessageLog::getUpdateTime, resolvedTime)
+                );
+                if (!Objects.equals(targetLog.getId(), rootLogId)) {
                     extMessageLogMapper.update(
                             null,
                             new LambdaUpdateWrapper<ExtMessageLog>()
-                                    .eq(ExtMessageLog::getId, rootLogId)
+                                    .eq(ExtMessageLog::getRootLogId, rootLogId)
                                     .eq(ExtMessageLog::getTenantId, tenantId)
-                                    .set(ExtMessageLog::getRetryResolved, 1)
+                                    .ne(ExtMessageLog::getId, rootLogId)
+                                    .set(ExtMessageLog::getReceiverEncrypted, null)
+                                    .set(ExtMessageLog::getResendPayloadJson, null)
                                     .set(ExtMessageLog::getUpdateTime, resolvedTime)
-                    )
-            );
+                    );
+                }
+            });
         }
 
         if (budgetException != null) {

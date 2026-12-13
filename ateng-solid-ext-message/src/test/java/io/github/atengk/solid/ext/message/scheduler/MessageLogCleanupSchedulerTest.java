@@ -1,9 +1,13 @@
 package io.github.atengk.solid.ext.message.scheduler;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import io.github.atengk.solid.ext.message.entity.ExtMessageLog;
 import io.github.atengk.solid.ext.message.mapper.ExtMessageLogMapper;
 import io.github.atengk.solid.ext.message.properties.SolidExtMessageProperties;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -30,6 +34,11 @@ import static org.mockito.Mockito.when;
 class MessageLogCleanupSchedulerTest {
 
     private static final Clock FIXED_CLOCK = Clock.fixed(Instant.parse("2026-12-13T03:45:00Z"), ZoneOffset.UTC);
+
+    @BeforeAll
+    static void initTableInfo() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), ExtMessageLog.class);
+    }
 
     @Test
     @DisplayName("抢占锁成功时按 ANSI 两步法分批删除过期台账并在 finally 原子释放锁")

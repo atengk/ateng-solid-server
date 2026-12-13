@@ -87,8 +87,8 @@ COMMENT ON COLUMN ext_message_template.channel_type IS '适用通道类型（WEC
 COMMENT ON COLUMN ext_message_template.channel_id IS '可选绑定的默认渠道ID（可空；强校验同租户与同通道类型）';
 COMMENT ON COLUMN ext_message_template.content_type IS '正文体裁（TEXT / MARKDOWN / CARD / HTML）';
 COMMENT ON COLUMN ext_message_template.provider_template_id IS '云短信厂商审核模板ID（SMS通道可用）';
-COMMENT ON COLUMN ext_message_template.title_template IS '标题/邮件主题/卡片标题模板（支持扁平${var}）';
-COMMENT ON COLUMN ext_message_template.content_template IS '正文/预览内容模板（仅支持扁平${var}）';
+COMMENT ON COLUMN ext_message_template.title_template IS '标题/邮件主题/卡片标题模板（支持扁平变量占位符）';
+COMMENT ON COLUMN ext_message_template.content_template IS '正文/预览内容模板（仅支持扁平变量占位符）';
 COMMENT ON COLUMN ext_message_template.variable_schema_json IS '声明变量Schema JSON数组（定义key/label/exampleValue/defaultValue/required）';
 COMMENT ON COLUMN ext_message_template.card_config_json IS '交互卡片扩展结构JSON（headerColor/btnOrientation/按钮列表等）';
 COMMENT ON COLUMN ext_message_template.allow_mention_all IS '群机器人是否允许显式@所有人（0禁止 1允许）';
