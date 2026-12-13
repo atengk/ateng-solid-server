@@ -9,8 +9,6 @@ import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.core.model.PageResult;
 import io.github.atengk.boot.core.util.ValidatorUtil;
 import io.github.atengk.boot.notification.channel.NotificationChannel;
-import io.github.atengk.boot.notification.model.NotificationSendResult;
-import io.github.atengk.boot.notification.model.Platform;
 import io.github.atengk.boot.notification.model.TextMessage;
 import io.github.atengk.boot.notification.template.NotificationOperations;
 import io.github.atengk.solid.common.constant.SolidConstants;
@@ -37,6 +35,7 @@ import io.github.atengk.solid.ext.message.support.MailChannelClient;
 import io.github.atengk.solid.ext.message.support.MessageChannelCodec;
 import io.github.atengk.solid.ext.message.support.MessageChannelEvictPublisher;
 import io.github.atengk.solid.ext.message.support.MessageContextSupport;
+import io.github.atengk.solid.ext.message.support.MessageRobotDispatchSupport;
 import io.github.atengk.solid.ext.message.support.SmsChannelClient;
 import io.github.atengk.solid.ext.message.vo.MessageChannelDetailVO;
 import io.github.atengk.solid.ext.message.vo.MessageChannelOptionVO;
@@ -51,7 +50,6 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
@@ -533,55 +531,9 @@ public class MessageChannelService {
             String content
     ) {
         NotificationOperations operations = notificationOperationsProvider.getIfAvailable();
-        if (operations == null) {
-            return new SmsChannelClient.ChannelDeliveryOutcome(
-                    false,
-                    null,
-                    String.valueOf(ExtMessageResultCode.MESSAGE_DELIVERY_FAILED.getCode()),
-                    "协同通知底座未装配，请检查 ateng.boot.notification.enabled 配置"
-            );
-        }
-
-        Platform platform = Platform.fromCode(channelType.name());
-        NotificationChannel.NotificationChannelBuilder builder = NotificationChannel.builder()
-                .name(logicalName)
-                .platform(platform)
-                .webhook(sec.getWebhookUrl())
-                .secret(channelType == MessageChannelType.WECOM ? null : sec.getWebhookSecret());
-        if (pub.getPermitsPerMinute() != null) {
-            builder.permitsPerMinute(pub.getPermitsPerMinute());
-        }
-        if (pub.getBurstPermitsPerSecond() != null) {
-            builder.burstPermitsPerSecond(pub.getBurstPermitsPerSecond());
-        }
-        if (pub.getConnectTimeoutMs() != null) {
-            builder.connectTimeout(Duration.ofMillis(pub.getConnectTimeoutMs()));
-        }
-        if (pub.getReadTimeoutMs() != null) {
-            builder.readTimeout(Duration.ofMillis(pub.getReadTimeoutMs()));
-        }
-
-        try {
-            NotificationSendResult result = operations.send(builder.build(), TextMessage.of(content));
-            if (result != null && result.isSuccess()) {
-                return new SmsChannelClient.ChannelDeliveryOutcome(true, result.getMessageId(), null, null);
-            }
-            return new SmsChannelClient.ChannelDeliveryOutcome(
-                    false,
-                    result != null ? result.getMessageId() : null,
-                    String.valueOf(ExtMessageResultCode.MESSAGE_DELIVERY_FAILED.getCode()),
-                    result != null
-                            ? MessageContextSupport.sanitizeErrorMessage(result.getErrorMessage())
-                            : "群机器人网关返回空结果"
-            );
-        } catch (Throwable ex) {
-            return new SmsChannelClient.ChannelDeliveryOutcome(
-                    false,
-                    null,
-                    String.valueOf(ExtMessageResultCode.MESSAGE_DELIVERY_FAILED.getCode()),
-                    MessageContextSupport.sanitizeErrorMessage(ex.getMessage())
-            );
-        }
+        NotificationChannel channel = MessageRobotDispatchSupport.buildNotificationChannel(
+                logicalName, channelType, pub, sec, null);
+        return MessageRobotDispatchSupport.dispatchRobot(operations, channel, TextMessage.of(content));
     }
 
     private String resolveTestSubject(MessageChannelType channelType, MessageChannelTestRequest request) {

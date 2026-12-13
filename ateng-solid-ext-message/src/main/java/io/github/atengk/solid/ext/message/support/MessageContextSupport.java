@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -43,6 +44,12 @@ public final class MessageContextSupport {
      * SQL LIKE 查询跨数据库统一转义符
      */
     public static final char LIKE_ESCAPE_CHAR = '!';
+
+    /**
+     * 消息中心专属动态渠道逻辑命名空间正则：{@code extmsg:t{tenantId}:{channelCode}}
+     */
+    public static final Pattern LOGICAL_CHANNEL_NAME_PATTERN =
+            Pattern.compile("^extmsg:t(\\d+):([a-z0-9][a-z0-9_-]{0,63})$");
 
     private static final Pattern SENSITIVE_QUERY_PARAM_PATTERN =
             Pattern.compile("(?i)([?&](?:key|access_token|secret|token|password|pwd)=)([^&\\s]+)");
@@ -108,6 +115,32 @@ public final class MessageContextSupport {
         long safeTenant = tenantId != null ? tenantId : SolidConstants.PLATFORM_TENANT_ID;
         String safeCode = trimToNull(channelCode);
         return "extmsg:t" + safeTenant + ":" + (safeCode != null ? safeCode : "");
+    }
+
+    /**
+     * 严格解析消息中心专属逻辑渠道名（{@code extmsg:t{tenantId}:{channelCode}}），任何非本命名空间的名称直接返回 {@code null}。
+     *
+     * @param logicalChannelName 逻辑渠道名称
+     * @return 规范租户与渠道编码键值对；不匹配时返回 {@code null}
+     */
+    public static LogicalChannelKey parseLogicalChannelName(String logicalChannelName) {
+        String trimmed = trimToNull(logicalChannelName);
+        if (trimmed == null) {
+            return null;
+        }
+        Matcher matcher = LOGICAL_CHANNEL_NAME_PATTERN.matcher(trimmed);
+        if (!matcher.matches()) {
+            return null;
+        }
+        try {
+            long tenantId = Long.parseLong(matcher.group(1));
+            if (tenantId < 0L) {
+                return null;
+            }
+            return new LogicalChannelKey(tenantId, matcher.group(2));
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     /**
@@ -316,5 +349,14 @@ public final class MessageContextSupport {
             }
         }
         return sb.toString();
+    }
+
+    /**
+     * 已解析的消息中心逻辑渠道命名空间键。
+     *
+     * @param tenantId    渠道归属租户主键
+     * @param channelCode 渠道编码
+     */
+    public record LogicalChannelKey(long tenantId, String channelCode) {
     }
 }
