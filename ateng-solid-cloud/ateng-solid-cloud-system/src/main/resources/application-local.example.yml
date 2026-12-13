@@ -117,6 +117,10 @@ ateng:
         allow-subscribe-on-read-only: true
       # === EXT:SCREEN_CFG:END ===
     # === EXT:REALTIME_SHARED_CFG:END ===
+    # === EXT:SMS_MAIL_SHARED_CFG:START ===
+    # ateng.boot.sms.enabled 与 ateng.boot.mail.enabled 由 ExtAuthOtp / ExtMessage EnvironmentPostProcessor
+    # 联合自动推导（默认全关，向下兼容显式 SOLID_SMS_ENABLED=true 及显式 YAML/环境变量覆盖）
+    # === EXT:SMS_MAIL_SHARED_CFG:END ===
     # === EXT:JOB_LOCAL_CFG:START ===
     job:
       local:

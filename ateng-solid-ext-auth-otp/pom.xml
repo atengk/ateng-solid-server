@@ -37,10 +37,12 @@
         <dependency>
             <groupId>io.github.atengk</groupId>
             <artifactId>ateng-boot-sms</artifactId>
+            <optional>true</optional>
         </dependency>
         <dependency>
             <groupId>io.github.atengk</groupId>
             <artifactId>ateng-boot-mail</artifactId>
+            <optional>true</optional>
         </dependency>
         <dependency>
             <groupId>io.github.atengk</groupId>

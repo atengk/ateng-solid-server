@@ -2,12 +2,17 @@ package io.github.atengk.solid.system.service.remote;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import io.github.atengk.boot.core.context.TenantContextHolder;
+import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.storage.model.StorageObject;
 import io.github.atengk.boot.storage.model.StorageUploadRequest;
 import io.github.atengk.boot.storage.template.StorageOperations;
+import io.github.atengk.solid.common.enums.CommonStatusEnum;
+import io.github.atengk.solid.common.result.CommonBizResultCode;
 import io.github.atengk.solid.system.api.command.UploadAvatarCommand;
 import io.github.atengk.solid.system.api.dto.AvatarUploadDTO;
+import io.github.atengk.solid.system.api.dto.UserContactAddressDTO;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import io.github.atengk.solid.system.entity.SysUser;
 import io.github.atengk.solid.system.mapper.SysDeptMapper;
@@ -27,7 +32,11 @@ import org.mockito.InOrder;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
+import java.util.List;
 import java.util.function.Consumer;
 
 import static io.github.atengk.solid.system.support.CacheTestFixtures.providerOf;
@@ -42,6 +51,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -259,5 +269,81 @@ class RemoteUserServiceImplTest {
         } finally {
             io.github.atengk.boot.mybatisplus.handler.EncryptTypeHandler.setGlobalSecretKey(previousSecretKey);
         }
+    }
+
+    @Test
+    @DisplayName("listContactAddresses 应当校验租户非空、空集/去重 <=100 拦截、锁定启用未删除条件并屏蔽 toString 明文")
+    @SuppressWarnings("unchecked")
+    void shouldResolveTenantScopedContactAddressesSafelyWithinBatchLimit() {
+        SysUserMapper userMapper = mock(SysUserMapper.class);
+        RemoteUserServiceImpl service = new RemoteUserServiceImpl(
+                userMapper,
+                mock(SysDeptMapper.class),
+                mock(SysUserRoleMapper.class),
+                mock(SysUserPostMapper.class),
+                mock(RemoteTenantService.class),
+                mock(AvatarStorageHelper.class),
+                mock(UserContactAndDictSupport.class),
+                mock(TransactionTemplate.class)
+        );
+
+        assertThatThrownBy(() -> service.listContactAddresses(null, List.of(1L)))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(CommonBizResultCode.PARAM_INVALID.getCode());
+
+        assertThat(service.listContactAddresses(1001L, null)).isEmpty();
+        assertThat(service.listContactAddresses(1001L, Collections.emptyList())).isEmpty();
+        assertThat(service.listContactAddresses(1001L, Arrays.asList(null, 0L, -1L))).isEmpty();
+        verifyNoInteractions(userMapper);
+
+        List<Long> overflowIds = new ArrayList<>(101);
+        for (long i = 1; i <= 101; i++) {
+            overflowIds.add(i);
+        }
+        assertThatThrownBy(() -> service.listContactAddresses(1001L, overflowIds))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(CommonBizResultCode.PARAM_INVALID.getCode());
+        verifyNoInteractions(userMapper);
+
+        SysUser user2 = new SysUser();
+        user2.setId(202L);
+        user2.setTenantId(1001L);
+        user2.setUsername("bob");
+        user2.setNickname("Bob");
+        user2.setPhone("13900139000");
+        user2.setEmail("bob@example.com");
+
+        SysUser user1 = new SysUser();
+        user1.setId(101L);
+        user1.setTenantId(1001L);
+        user1.setUsername("alice");
+        user1.setNickname("Alice");
+        user1.setPhone("13800138000");
+        user1.setEmail("alice@example.com");
+
+        when(userMapper.selectList(any())).thenReturn(List.of(user2, user1));
+
+        List<UserContactAddressDTO> resolved = service.listContactAddresses(
+                1001L, Arrays.asList(101L, null, 202L, 101L, 303L)
+        );
+        assertThat(resolved).hasSize(2);
+        assertThat(resolved.get(0).userId()).isEqualTo(101L);
+        assertThat(resolved.get(0).phone()).isEqualTo("13800138000");
+        assertThat(resolved.get(0).email()).isEqualTo("alice@example.com");
+        assertThat(resolved.get(1).userId()).isEqualTo(202L);
+
+        String dtoString = resolved.get(0).toString();
+        assertThat(dtoString).contains("userId=101", "username=alice", "hasPhone=true", "hasEmail=true");
+        assertThat(dtoString).doesNotContain("13800138000", "alice@example.com");
+
+        ArgumentCaptor<LambdaQueryWrapper<SysUser>> wrapperCaptor =
+                ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(userMapper).selectList(wrapperCaptor.capture());
+        LambdaQueryWrapper<SysUser> captured = wrapperCaptor.getValue();
+        assertThat(captured.getSqlSegment()).contains("tenant_id", "deleted", "status", "id");
+        assertThat(captured.getParamNameValuePairs().values())
+                .contains(1001L, 0L, CommonStatusEnum.NORMAL.getCode(), 202L);
     }
 }

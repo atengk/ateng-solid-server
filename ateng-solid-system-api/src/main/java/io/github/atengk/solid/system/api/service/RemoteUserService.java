@@ -7,8 +7,10 @@ import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
 import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
 import io.github.atengk.solid.system.api.dto.AvatarUploadDTO;
 import io.github.atengk.solid.system.api.dto.PersonalProfileDTO;
+import io.github.atengk.solid.system.api.dto.UserContactAddressDTO;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 系统用户跨模块远程服务契约，提供认证用户查询、个人资料读写、头像上传与密码哈希落库能力。
@@ -17,6 +19,11 @@ import java.time.LocalDateTime;
  * @since 2026-11-25
  */
 public interface RemoteUserService {
+
+    /**
+     * 单次批量解析内部用户联系地址的最大去重人数上限。
+     */
+    int MAX_CONTACT_ADDRESS_BATCH_SIZE = 100;
 
     /**
      * 在指定租户下按登录账号查询用于认证的用户信息。
@@ -115,4 +122,15 @@ public interface RemoteUserService {
      * @throws BusinessException 目标用户不存在时抛出 {@code 102001}
      */
     void upgradePasswordHash(Long tenantId, Long userId, String encodedPassword);
+
+    /**
+     * 按租户与用户主键批量查询正常在职用户的内存真明文联系地址（仅限服务端后台消息投递消费，
+     * 严禁穿透至前端选人或管理列表接口；去重后单次最多 {@value #MAX_CONTACT_ADDRESS_BATCH_SIZE} 人）。
+     *
+     * @param tenantId 显式定界的租户主键，不可为 {@code null}
+     * @param userIds  待解析的目标用户主键列表（空集合直接返回空集合；去重后超过 100 条抛出 100001 参数非法）
+     * @return 命中且处于启用未删除状态的联系地址列表；无匹配时保底返回空集合
+     * @throws BusinessException {@code tenantId} 为 {@code null} 或去重后用户数超过 {@value #MAX_CONTACT_ADDRESS_BATCH_SIZE} 时抛出 {@code 100001}
+     */
+    List<UserContactAddressDTO> listContactAddresses(Long tenantId, List<Long> userIds);
 }

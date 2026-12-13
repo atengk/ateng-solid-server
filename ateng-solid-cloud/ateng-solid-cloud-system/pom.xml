@@ -79,6 +79,16 @@
             <artifactId>ateng-solid-ext-screen</artifactId>
         </dependency>
         <!-- === EXT:SCREEN_DEP:END === -->
+        <!-- === EXT:SMS_MAIL_SHARED_DEP:START === -->
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-boot-sms</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-boot-mail</artifactId>
+        </dependency>
+        <!-- === EXT:SMS_MAIL_SHARED_DEP:END === -->
 
         <!-- ateng-cloud 注册发现、配置与 Dubbo 3 Triple（显式补全 optional 的 Nacos 注册驱动） -->
         <dependency>

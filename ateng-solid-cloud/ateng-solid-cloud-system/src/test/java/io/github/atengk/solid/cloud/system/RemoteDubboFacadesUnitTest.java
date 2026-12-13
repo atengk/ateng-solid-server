@@ -20,6 +20,7 @@ import io.github.atengk.solid.system.api.dto.RecipientRoleOptionDTO;
 import io.github.atengk.solid.system.api.dto.RecipientUserDTO;
 import io.github.atengk.solid.system.api.dto.RouteMenuDTO;
 import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
+import io.github.atengk.solid.system.api.dto.UserContactAddressDTO;
 import io.github.atengk.solid.system.api.service.RemoteAuditLogService;
 import io.github.atengk.solid.system.api.service.RemoteExtensionService;
 import io.github.atengk.solid.system.api.service.RemotePermissionService;
@@ -48,8 +49,8 @@ import static org.mockito.Mockito.when;
 class RemoteDubboFacadesUnitTest {
 
     @Test
-    @DisplayName("RemoteUserDubboFacade 应当标注 @DubboService 并 1:1 透传全部 10 个方法")
-    void shouldDelegateAll10MethodsOnRemoteUserDubboFacade() {
+    @DisplayName("RemoteUserDubboFacade 应当标注 @DubboService 并 1:1 透传全部 11 个方法")
+    void shouldDelegateAll11MethodsOnRemoteUserDubboFacade() {
         assertThat(RemoteUserDubboFacade.class.isAnnotationPresent(DubboService.class)).isTrue();
         RemoteUserService delegate = mock(RemoteUserService.class);
         RemoteUserDubboFacade facade = new RemoteUserDubboFacade(delegate);
@@ -97,6 +98,14 @@ class RemoteDubboFacadesUnitTest {
 
         facade.upgradePasswordHash(0L, 1L, "upgraded-hash");
         verify(delegate).upgradePasswordHash(0L, 1L, "upgraded-hash");
+
+        List<Long> targetUserIds = List.of(1L, 2L);
+        List<UserContactAddressDTO> contactAddresses = List.of(
+                new UserContactAddressDTO(1L, "superadmin", "超级管理员", "13800138000", "admin@example.com")
+        );
+        when(delegate.listContactAddresses(0L, targetUserIds)).thenReturn(contactAddresses);
+        assertThat(facade.listContactAddresses(0L, targetUserIds)).isSameAs(contactAddresses);
+        verify(delegate).listContactAddresses(0L, targetUserIds);
 
         verifyNoMoreInteractions(delegate);
     }

@@ -14,6 +14,7 @@ import io.github.atengk.solid.common.spi.auth.AuthGrantCommand;
 import io.github.atengk.solid.common.spi.auth.AuthPostAuthenticateHook;
 import io.github.atengk.solid.common.spi.auth.AuthenticatedPrincipal;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.ext.auth.otp.env.ExtAuthOtpEnvironmentPostProcessor;
 import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
 import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
 import io.github.atengk.solid.system.api.service.RemoteAuditLogService;
@@ -24,6 +25,7 @@ import io.github.atengk.solid.system.api.service.RemoteUserService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import org.springframework.boot.SpringApplication;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.test.autoconfigure.web.servlet.SpringBootMockMvcBuilderCustomizer;
@@ -35,12 +37,14 @@ import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.MediaType;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.DefaultMockMvcBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -220,28 +224,35 @@ class CloudAuthExtAuthOtpIntegrationTest {
     }
 
     @Test
-    @DisplayName("Cloud 认证壳配置、本地样例与 Nacos 模板应当完整配置 EXT:AUTH_OTP_CFG 默认关闭围栏")
+    @DisplayName("Cloud 认证壳配置、本地样例与 Nacos 模板应当拆出共享 SMS_MAIL 围栏且支持 PostProcessor 三态推导")
     void shouldMatchAuthOtpConfigFencesAcrossCloudAuthAndNacosTemplates() throws IOException {
         YamlPropertySourceLoader loader = new YamlPropertySourceLoader();
         Path serverRoot = locateServerRoot();
 
-        PropertySource<?> authBase = loadYaml(loader, "auth-base", new ClassPathResource("application.yml"));
-        PropertySource<?> authLocal = loadYaml(
-                loader, "auth-local-ex", new ClassPathResource("application-local.example.yml")
-        );
-        PropertySource<?> cloudLocal = loadYaml(
-                loader,
-                "cloud-local-ex",
-                new FileSystemResource(serverRoot.resolve("ateng-solid-cloud/application-cloud-local.example.yml"))
-        );
-        PropertySource<?> nacosAuth = loadYaml(
-                loader,
-                "nacos-auth",
-                new FileSystemResource(serverRoot.resolve("deploy/nacos/ateng-solid-cloud-auth.yaml"))
-        );
+        org.springframework.core.io.Resource authBaseRes = new ClassPathResource("application.yml");
+        org.springframework.core.io.Resource authLocalRes = new ClassPathResource("application-local.example.yml");
+        org.springframework.core.io.Resource cloudLocalRes =
+                new FileSystemResource(serverRoot.resolve("ateng-solid-cloud/application-cloud-local.example.yml"));
+        org.springframework.core.io.Resource nacosAuthRes =
+                new FileSystemResource(serverRoot.resolve("deploy/nacos/ateng-solid-cloud-auth.yaml"));
+
+        PropertySource<?> authBase = loadYaml(loader, "auth-base", authBaseRes);
+        PropertySource<?> authLocal = loadYaml(loader, "auth-local-ex", authLocalRes);
+        PropertySource<?> cloudLocal = loadYaml(loader, "cloud-local-ex", cloudLocalRes);
+        PropertySource<?> nacosAuth = loadYaml(loader, "nacos-auth", nacosAuthRes);
+
+        for (org.springframework.core.io.Resource res : List.of(authBaseRes, authLocalRes, cloudLocalRes, nacosAuthRes)) {
+            String rawText = res.getContentAsString(StandardCharsets.UTF_8);
+            assertThat(rawText).contains(
+                    "# === EXT:SMS_MAIL_SHARED_CFG:START ===",
+                    "# === EXT:SMS_MAIL_SHARED_CFG:END ===",
+                    "# === EXT:AUTH_OTP_CFG:START ===",
+                    "# === EXT:AUTH_OTP_CFG:END ==="
+            );
+        }
 
         for (PropertySource<?> ps : List.of(authBase, authLocal, cloudLocal, nacosAuth)) {
-            assertThat(ps.getProperty("ateng.boot.sms.enabled")).isEqualTo("${SOLID_SMS_ENABLED:false}");
+            assertThat(ps.getProperty("ateng.boot.sms.enabled")).isNull();
             assertThat(ps.getProperty("ateng.solid.ext.auth-otp.enabled"))
                     .isEqualTo("${SOLID_EXT_AUTH_OTP_ENABLED:false}");
             assertThat(ps.getProperty("ateng.solid.ext.auth-otp.sms.enabled"))
@@ -249,6 +260,26 @@ class CloudAuthExtAuthOtpIntegrationTest {
             assertThat(ps.getProperty("ateng.solid.ext.auth-otp.email.enabled"))
                     .isEqualTo("${SOLID_EXT_AUTH_OTP_EMAIL_ENABLED:false}");
         }
+
+        ExtAuthOtpEnvironmentPostProcessor processor = new ExtAuthOtpEnvironmentPostProcessor();
+
+        MockEnvironment defaultEnv = new MockEnvironment();
+        defaultEnv.getPropertySources().addLast(authBase);
+        processor.postProcessEnvironment(defaultEnv, new SpringApplication(Object.class));
+        assertThat(defaultEnv.getProperty("ateng.boot.sms.enabled", Boolean.class)).isFalse();
+        assertThat(defaultEnv.getProperty("ateng.boot.mail.enabled", Boolean.class)).isFalse();
+
+        MockEnvironment legacySmsEnv = new MockEnvironment().withProperty("SOLID_SMS_ENABLED", "true");
+        legacySmsEnv.getPropertySources().addLast(authBase);
+        processor.postProcessEnvironment(legacySmsEnv, new SpringApplication(Object.class));
+        assertThat(legacySmsEnv.getProperty("ateng.boot.sms.enabled", Boolean.class)).isTrue();
+
+        MockEnvironment otpSmsEnabledEnv = new MockEnvironment()
+                .withProperty("SOLID_EXT_AUTH_OTP_ENABLED", "true")
+                .withProperty("SOLID_EXT_AUTH_OTP_SMS_ENABLED", "true");
+        otpSmsEnabledEnv.getPropertySources().addLast(authBase);
+        processor.postProcessEnvironment(otpSmsEnabledEnv, new SpringApplication(Object.class));
+        assertThat(otpSmsEnabledEnv.getProperty("ateng.boot.sms.enabled", Boolean.class)).isTrue();
     }
 
     private static MockMvc buildMockMvc(ConfigurableApplicationContext ctx) {

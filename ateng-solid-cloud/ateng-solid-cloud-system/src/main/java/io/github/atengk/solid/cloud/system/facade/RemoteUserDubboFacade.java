@@ -6,11 +6,13 @@ import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
 import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
 import io.github.atengk.solid.system.api.dto.AvatarUploadDTO;
 import io.github.atengk.solid.system.api.dto.PersonalProfileDTO;
+import io.github.atengk.solid.system.api.dto.UserContactAddressDTO;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
 import lombok.RequiredArgsConstructor;
 import org.apache.dubbo.config.annotation.DubboService;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 系统用户远程服务 Dubbo 3 Triple 薄门面，仅 1:1 委托至原生 {@link RemoteUserService} 实现。
@@ -72,5 +74,10 @@ public class RemoteUserDubboFacade implements RemoteUserService {
     @Override
     public void upgradePasswordHash(Long tenantId, Long userId, String encodedPassword) {
         remoteUserService.upgradePasswordHash(tenantId, userId, encodedPassword);
+    }
+
+    @Override
+    public List<UserContactAddressDTO> listContactAddresses(Long tenantId, List<Long> userIds) {
+        return remoteUserService.listContactAddresses(tenantId, userIds);
     }
 }

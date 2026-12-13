@@ -5,9 +5,11 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.boot.core.exception.BusinessException;
+import io.github.atengk.boot.mybatisplus.context.DataPermissionContextHolder;
 import io.github.atengk.boot.mybatisplus.util.PessimisticLockUtil;
 import io.github.atengk.boot.storage.template.StorageOperations;
 import io.github.atengk.solid.common.constant.SolidConstants;
+import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.common.result.CommonBizResultCode;
 import io.github.atengk.solid.system.api.command.UpdatePersonalProfileCommand;
 import io.github.atengk.solid.system.api.command.UploadAvatarCommand;
@@ -16,6 +18,7 @@ import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
 import io.github.atengk.solid.system.api.dto.AvatarUploadDTO;
 import io.github.atengk.solid.system.api.dto.PersonalProfileDTO;
 import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
+import io.github.atengk.solid.system.api.dto.UserContactAddressDTO;
 import io.github.atengk.solid.system.api.result.SystemResultCode;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
@@ -37,8 +40,13 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * 系统用户跨模块远程服务实现：覆盖认证用户检索、超管跨租户摘要解析、个人中心密文明文透明维护、事务安全头像上传及改密哈希落库。
@@ -263,6 +271,77 @@ public class RemoteUserServiceImpl implements RemoteUserService {
     @Override
     public void upgradePasswordHash(Long tenantId, Long userId, String encodedPassword) {
         persistPasswordHashInternal(tenantId, userId, encodedPassword, null);
+    }
+
+    @Override
+    public List<UserContactAddressDTO> listContactAddresses(Long tenantId, List<Long> userIds) {
+        if (tenantId == null) {
+            throw new BusinessException(CommonBizResultCode.PARAM_INVALID, "租户主键不能为空");
+        }
+        if (CollectionUtils.isEmpty(userIds)) {
+            return Collections.emptyList();
+        }
+
+        // 1. 过滤无效主键并保序去重，超过批量上限立即快速失败
+        Set<Long> dedupedIds = new LinkedHashSet<>(userIds.size());
+        for (Long id : userIds) {
+            if (id != null && id > 0L) {
+                dedupedIds.add(id);
+            }
+        }
+        if (dedupedIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        if (dedupedIds.size() > MAX_CONTACT_ADDRESS_BATCH_SIZE) {
+            throw new BusinessException(
+                    CommonBizResultCode.PARAM_INVALID,
+                    "单次批量解析内部用户联系地址数量不能超过 " + MAX_CONTACT_ADDRESS_BATCH_SIZE
+            );
+        }
+        List<Long> uniqueIds = List.copyOf(dedupedIds);
+
+        // 2. 绕过个人数据权限并锁定目标租户/未删除/启用态，依赖实体加密映射透明内存解密 phone/email
+        List<SysUser> users = DataPermissionContextHolder.runWithoutPermission(
+                () -> TenantContextHolder.runWithTenant(tenantId, () -> sysUserMapper.selectList(
+                        Wrappers.<SysUser>lambdaQuery()
+                                .select(
+                                        SysUser::getId,
+                                        SysUser::getUsername,
+                                        SysUser::getNickname,
+                                        SysUser::getPhone,
+                                        SysUser::getEmail
+                                )
+                                .eq(SysUser::getTenantId, tenantId)
+                                .eq(SysUser::getDeleted, 0L)
+                                .eq(SysUser::getStatus, CommonStatusEnum.NORMAL.getCode())
+                                .in(SysUser::getId, uniqueIds)
+                ))
+        );
+        if (CollectionUtils.isEmpty(users)) {
+            return Collections.emptyList();
+        }
+
+        // 3. 按去重后的入参顺序输出内存联系地址 DTO，自动跳过不存在、停用或跨租户记录
+        Map<Long, SysUser> userById = new LinkedHashMap<>(users.size());
+        for (SysUser user : users) {
+            if (user != null && user.getId() != null) {
+                userById.putIfAbsent(user.getId(), user);
+            }
+        }
+        List<UserContactAddressDTO> result = new ArrayList<>(userById.size());
+        for (Long id : uniqueIds) {
+            SysUser user = userById.get(id);
+            if (user != null) {
+                result.add(new UserContactAddressDTO(
+                        user.getId(),
+                        user.getUsername(),
+                        user.getNickname(),
+                        user.getPhone(),
+                        user.getEmail()
+                ));
+            }
+        }
+        return result.isEmpty() ? Collections.emptyList() : List.copyOf(result);
     }
 
     private void persistPasswordHashInternal(

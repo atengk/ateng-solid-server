@@ -140,10 +140,9 @@ ateng:
         allow-subscribe-on-read-only: true
       # === EXT:SCREEN_CFG:END ===
     # === EXT:REALTIME_SHARED_CFG:END ===
-    # === EXT:AUTH_OTP_CFG:START ===
+    # === EXT:SMS_MAIL_SHARED_CFG:START ===
     sms:
-      # 认证壳消费纯发信能力时按需开启；默认保持 false 防止激活底座 Mock 短信
-      enabled: ${SOLID_SMS_ENABLED:false}
+      # enabled 由 ExtAuthOtp / ExtMessage EnvironmentPostProcessor 自动推导（向下兼容显式 SOLID_SMS_ENABLED=true 与显式 YAML 配置）
       default-channel: ${SOLID_SMS_DEFAULT_CHANNEL:}
       # channels:
       #   aliyun:
@@ -151,13 +150,13 @@ ateng:
       #     access-key-id: ${SOLID_SMS_ACCESS_KEY_ID:YOUR_SMS_ACCESS_KEY_ID}
       #     access-key-secret: ${SOLID_SMS_ACCESS_KEY_SECRET:YOUR_SMS_ACCESS_KEY_SECRET}
       #     sign-name: ${SOLID_SMS_SIGN_NAME:YOUR_SMS_SIGN_NAME}
-    mail:
-      # 开启邮箱验证码前请配置发信账户或本地受控邮件配置
+    # mail:
+      # 开启静态邮箱发信或邮箱验证码前请配置发信账户或本地受控邮件配置
       # host: ${SOLID_MAIL_HOST:smtp.example.com}
       # port: ${SOLID_MAIL_PORT:465}
       # username: ${SOLID_MAIL_USERNAME:user@example.com}
       # password: ${SOLID_MAIL_PASSWORD:YOUR_MAIL_PASSWORD}
-    # === EXT:AUTH_OTP_CFG:END ===
+    # === EXT:SMS_MAIL_SHARED_CFG:END ===
     # === EXT:JOB_LOCAL_CFG:START ===
     job:
       local:

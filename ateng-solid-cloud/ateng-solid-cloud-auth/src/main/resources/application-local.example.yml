@@ -36,12 +36,11 @@ ateng:
         netty-threads: ${SOLID_REDISSON_NETTY_THREADS:4}
         connection-pool-size: ${SOLID_REDISSON_POOL_MAX:16}
         connection-minimum-idle-size: ${SOLID_REDISSON_POOL_MIN:4}
-    # === EXT:AUTH_OTP_CFG:START ===
+    # === EXT:SMS_MAIL_SHARED_CFG:START ===
     sms:
-      # 为避免引入 ext-auth-otp 后默认激活 Mock 短信，认证壳默认关闭；开启短信登录时置为 true
-      enabled: ${SOLID_SMS_ENABLED:false}
+      # enabled 由 ExtAuthOtpEnvironmentPostProcessor 自动推导（向下兼容显式 SOLID_SMS_ENABLED=true 与显式 YAML 配置）
       default-channel: ${SOLID_SMS_DEFAULT_CHANNEL:}
-    # === EXT:AUTH_OTP_CFG:END ===
+    # === EXT:SMS_MAIL_SHARED_CFG:END ===
     # === EXT:AUTH_SOCIAL_CFG:START ===
     social:
       # 为避免引入 ext-auth-social-auth 后强行接管底座，认证壳默认关闭；开启社交登录时置为 true
