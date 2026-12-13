@@ -8,7 +8,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.boot.SpringApplication;
-import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.mock.env.MockEnvironment;
@@ -80,14 +79,21 @@ class ExtNoticeEnvironmentPostProcessorTest {
     @Test
     @DisplayName("SseNoticeChannelSender 必须同时满足 notice 与 boot.realtime.sse 开启且存在 AtengSseController 才装配")
     void shouldMountSseNoticeChannelSenderOnlyWhenRealtimeAndSseEnabledWithController() {
-        ApplicationContextRunner baseRunner = new ApplicationContextRunner()
-                .withConfiguration(AutoConfigurations.of(ExtNoticeAutoConfiguration.class))
-                .withBean(RealtimeTemplate.class, () -> Mockito.mock(RealtimeTemplate.class));
-
         // 仅启动 SseChannelConfiguration 静态配置验证条件组合
         ApplicationContextRunner sseConfigRunner = new ApplicationContextRunner()
-                .withUserConfiguration(SseChannelConfigHolder.class)
+                .withUserConfiguration(ExtNoticeAutoConfiguration.SseChannelConfiguration.class)
                 .withBean(RealtimeTemplate.class, () -> Mockito.mock(RealtimeTemplate.class));
+
+        // 情形 0：主开关 notice.enabled=false 时即使子开关与实时底座全开也不得装配 SSE 发送器
+        sseConfigRunner
+                .withBean(AtengSseController.class, () -> Mockito.mock(AtengSseController.class))
+                .withPropertyValues(
+                        "ateng.solid.ext.notice.enabled=false",
+                        "ateng.solid.ext.notice.realtime-enabled=true",
+                        "ateng.boot.realtime.enabled=true",
+                        "ateng.boot.realtime.sse.enabled=true"
+                )
+                .run(ctx -> assertThat(ctx).doesNotHaveBean(SseNoticeChannelSender.class));
 
         // 情形 1：单开 WS（realtime=true, sse=false, 无 AtengSseController），即使 notice 配置曾残余 true 也不应装配 SSE 发送器
         sseConfigRunner
@@ -119,8 +125,6 @@ class ExtNoticeEnvironmentPostProcessorTest {
                         "ateng.boot.realtime.sse.enabled=true"
                 )
                 .run(ctx -> assertThat(ctx).hasSingleBean(SseNoticeChannelSender.class));
-
-        assertThat(baseRunner).isNotNull();
     }
 
     private static void assertDerivedStates(
@@ -132,35 +136,5 @@ class ExtNoticeEnvironmentPostProcessorTest {
         assertThat(env.getProperty("ateng.boot.realtime.enabled", Boolean.class)).isEqualTo(expectedRealtime);
         assertThat(env.getProperty("ateng.boot.realtime.sse.enabled", Boolean.class)).isEqualTo(expectedSse);
         assertThat(env.getProperty("ateng.boot.realtime.websocket.enabled", Boolean.class)).isEqualTo(expectedWs);
-    }
-
-    @org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
-    @org.springframework.context.annotation.Import(ExtNoticeAutoConfiguration.class)
-    static class SseChannelConfigHolder {
-
-        @org.springframework.context.annotation.Bean
-        io.github.atengk.solid.ext.notice.mapper.ExtNoticeMapper extNoticeMapper() {
-            return Mockito.mock(io.github.atengk.solid.ext.notice.mapper.ExtNoticeMapper.class);
-        }
-
-        @org.springframework.context.annotation.Bean
-        io.github.atengk.solid.ext.notice.mapper.ExtNoticeReceiptMapper extNoticeReceiptMapper() {
-            return Mockito.mock(io.github.atengk.solid.ext.notice.mapper.ExtNoticeReceiptMapper.class);
-        }
-
-        @org.springframework.context.annotation.Bean
-        io.github.atengk.solid.system.api.service.RemoteRecipientService remoteRecipientService() {
-            return Mockito.mock(io.github.atengk.solid.system.api.service.RemoteRecipientService.class);
-        }
-
-        @org.springframework.context.annotation.Bean
-        io.github.atengk.solid.system.api.service.RemoteUserService remoteUserService() {
-            return Mockito.mock(io.github.atengk.solid.system.api.service.RemoteUserService.class);
-        }
-
-        @org.springframework.context.annotation.Bean
-        io.github.atengk.solid.system.api.service.RemoteExtensionService remoteExtensionService() {
-            return Mockito.mock(io.github.atengk.solid.system.api.service.RemoteExtensionService.class);
-        }
     }
 }

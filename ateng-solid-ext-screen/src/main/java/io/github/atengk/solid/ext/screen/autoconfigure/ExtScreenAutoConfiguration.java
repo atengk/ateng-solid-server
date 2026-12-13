@@ -383,6 +383,7 @@ public class ExtScreenAutoConfiguration {
      */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(name = "org.springframework.data.redis.core.StringRedisTemplate")
+    @ConditionalOnProperty(prefix = "ateng.solid.ext.screen", name = "enabled", havingValue = "true")
     static class ScreenRedisBackendConfiguration {
 
         @Bean
@@ -398,6 +399,7 @@ public class ExtScreenAutoConfiguration {
      */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(name = "org.redisson.api.RedissonClient")
+    @ConditionalOnProperty(prefix = "ateng.solid.ext.screen", name = "enabled", havingValue = "true")
     static class ScreenRedissonLockConfiguration {
 
         @Bean
@@ -413,6 +415,7 @@ public class ExtScreenAutoConfiguration {
      */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(name = "io.github.atengk.boot.realtime.template.RealtimeTemplate")
+    @ConditionalOnProperty(prefix = "ateng.solid.ext.screen", name = "enabled", havingValue = "true")
     static class ScreenRealtimeConfiguration {
 
         @Bean
@@ -482,7 +485,7 @@ public class ExtScreenAutoConfiguration {
     @Configuration(proxyBeanMethods = false)
     @EnableScheduling
     @ConditionalOnClass(name = "io.github.atengk.boot.realtime.template.RealtimeTemplate")
-    @ConditionalOnProperty(prefix = "ateng.solid.ext.screen", name = "realtime-enabled", havingValue = "true")
+    @ConditionalOnProperty(prefix = "ateng.solid.ext.screen", name = {"enabled", "realtime-enabled"}, havingValue = "true")
     static class ScreenSamplingSchedulingConfiguration {
 
         @Bean

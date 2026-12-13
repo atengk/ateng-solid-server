@@ -8,6 +8,7 @@ import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import io.github.atengk.cloud.gateway.filter.SaTokenGatewayFilter;
+import io.github.atengk.cloud.gateway.properties.AtengGatewayProperties;
 import io.github.atengk.cloud.gateway.properties.AtengGatewaySecurityProperties;
 import io.github.atengk.cloud.gateway.properties.AtengGatewayWebSocketProperties;
 import io.github.atengk.cloud.gateway.util.GatewayQuerySanitizer;
@@ -81,10 +82,7 @@ class CloudGatewayExtScreenRouteIntegrationTest {
     private RouteDefinitionLocator routeDefinitionLocator;
 
     @Autowired
-    private AtengGatewayWebSocketProperties webSocketProperties;
-
-    @Autowired
-    private AtengGatewaySecurityProperties securityProperties;
+    private AtengGatewayProperties gatewayProperties;
 
     private final List<String> mintedLoginIds = new ArrayList<>();
 
@@ -125,6 +123,10 @@ class CloudGatewayExtScreenRouteIntegrationTest {
     @Test
     @DisplayName("应当按三路由顺位转发至系统壳、清洗匿名路径携带的管理员/伪造头、保留 WS 512KB 基线并脱敏 ticket 日志")
     void shouldRouteCleanAnonymousHeadersAndPreserveWebSocketBaseline() throws IOException {
+        AtengGatewayWebSocketProperties webSocketProperties = gatewayProperties.getWebsocket();
+        assertThat(webSocketProperties).isNotNull();
+        AtengGatewaySecurityProperties securityProperties = gatewayProperties.getSecurity();
+        assertThat(securityProperties).isNotNull();
         assertThat(webSocketProperties.getMaxFramePayloadLength()).isEqualTo(DataSize.ofKilobytes(512));
         assertThat(webSocketProperties.isProxyPing()).isTrue();
         assertThat(securityProperties.getWsTicket().isEnabled()).isFalse();

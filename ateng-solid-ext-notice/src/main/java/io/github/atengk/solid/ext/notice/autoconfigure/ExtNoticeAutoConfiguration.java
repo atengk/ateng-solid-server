@@ -333,36 +333,42 @@ public class ExtNoticeAutoConfiguration {
             return new ExtNoticeScheduleJob(extNoticeMapper, extNoticeManageService);
         }
 
-        /**
-         * 仅在主开关、SSE 实时子开关同时启用，且共享实时底座已装配 SSE 控制器时挂载 SSE 通道实现。
-         */
-        @Configuration(proxyBeanMethods = false)
-        @ConditionalOnClass({RealtimeTemplate.class, AtengSseController.class})
-        @ConditionalOnProperty(prefix = "ateng.solid.ext.notice", name = "realtime-enabled", havingValue = "true")
-        static class SseChannelConfiguration {
+    }
 
-            /**
-             * 注册事务后 SSE 通知轻量信封通道实现。
-             *
-             * @param realtimeTemplate 实时通信模板
-             * @param noticeProperties 通知扩展强类型配置
-             * @return {@link SseNoticeChannelSender}
-             */
-            @Bean
-            @ConditionalOnMissingBean(SseNoticeChannelSender.class)
-            @ConditionalOnProperty(
-                    prefix = "ateng.boot.realtime",
-                    name = {"enabled", "sse.enabled"},
-                    havingValue = "true",
-                    matchIfMissing = true
-            )
-            @ConditionalOnBean({RealtimeTemplate.class, AtengSseController.class})
-            public SseNoticeChannelSender sseNoticeChannelSender(
-                    RealtimeTemplate realtimeTemplate,
-                    SolidExtNoticeProperties noticeProperties
-            ) {
-                return new SseNoticeChannelSender(realtimeTemplate, noticeProperties);
-            }
+    /**
+     * 仅在主开关、SSE 实时子开关同时启用，且共享实时底座已装配 SSE 控制器时挂载 SSE 通道实现。
+     */
+    @Configuration(proxyBeanMethods = false)
+    @EnableConfigurationProperties(SolidExtNoticeProperties.class)
+    @ConditionalOnClass({RealtimeTemplate.class, AtengSseController.class})
+    @ConditionalOnProperty(
+            prefix = "ateng.solid.ext.notice",
+            name = {"enabled", "realtime-enabled"},
+            havingValue = "true"
+    )
+    public static class SseChannelConfiguration {
+
+        /**
+         * 注册事务后 SSE 通知轻量信封通道实现。
+         *
+         * @param realtimeTemplate 实时通信模板
+         * @param noticeProperties 通知扩展强类型配置
+         * @return {@link SseNoticeChannelSender}
+         */
+        @Bean
+        @ConditionalOnMissingBean(SseNoticeChannelSender.class)
+        @ConditionalOnProperty(
+                prefix = "ateng.boot.realtime",
+                name = {"enabled", "sse.enabled"},
+                havingValue = "true",
+                matchIfMissing = true
+        )
+        @ConditionalOnBean({RealtimeTemplate.class, AtengSseController.class})
+        public SseNoticeChannelSender sseNoticeChannelSender(
+                RealtimeTemplate realtimeTemplate,
+                SolidExtNoticeProperties noticeProperties
+        ) {
+            return new SseNoticeChannelSender(realtimeTemplate, noticeProperties);
         }
     }
 }

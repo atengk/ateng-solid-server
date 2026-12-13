@@ -113,7 +113,7 @@ public class ScreenAdminController {
      * @return 大屏详情视图
      */
     @SaCheckPermission("ext:screen:list")
-    @GetMapping("/{id}")
+    @GetMapping("/{id:\\d+}")
     public Result<ScreenDetailVO> detail(@PathVariable Long id) {
         return Result.success(screenManageService.getScreenDetail(id));
     }
@@ -140,7 +140,7 @@ public class ScreenAdminController {
      */
     @SaCheckPermission("ext:screen:update")
     @OperateLog(module = "实时大屏", type = OperateTypeEnum.UPDATE, description = "编辑大屏元信息")
-    @PutMapping("/{id}")
+    @PutMapping("/{id:\\d+}")
     public Result<ScreenDetailVO> update(
             @PathVariable Long id,
             @Valid @RequestBody ScreenUpdateRequest request
@@ -156,7 +156,7 @@ public class ScreenAdminController {
      */
     @SaCheckPermission("ext:screen:delete")
     @OperateLog(module = "实时大屏", type = OperateTypeEnum.DELETE, description = "删除大屏")
-    @DeleteMapping("/{id}")
+    @DeleteMapping("/{id:\\d+}")
     public Result<Void> delete(@PathVariable Long id) {
         screenManageService.deleteScreen(id);
         return Result.success();

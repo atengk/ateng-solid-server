@@ -6,6 +6,7 @@ import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.solid.common.spi.screen.ScreenMetricPublisher;
 import io.github.atengk.solid.ext.screen.controller.ScreenPublicController;
 import io.github.atengk.solid.system.entity.SysTenant;
+import io.github.atengk.solid.system.support.TenantStatusCache;
 import io.github.atengk.solid.system.mapper.SysRoleMapper;
 import io.github.atengk.solid.system.mapper.SysRoleMenuMapper;
 import io.github.atengk.solid.system.mapper.SysTenantMapper;
@@ -110,6 +111,9 @@ class ExtScreenShareAndRealtimeIntegrationTest {
 
     @Autowired
     private SysUserRoleMapper userRoleMapper;
+
+    @Autowired
+    private TenantStatusCache tenantStatusCache;
 
     @AfterEach
     void clearTenantContext() {
@@ -409,6 +413,7 @@ class ExtScreenShareAndRealtimeIntegrationTest {
         SysTenant disabledTenant = tenantMapper.selectById(9960L);
         disabledTenant.setStatus(1);
         tenantMapper.updateById(disabledTenant);
+        tenantStatusCache.evict(9960L);
 
         mockMvc.perform(get("/public/ext/screen/shares/" + share2Token + "/meta"))
                 .andExpect(status().isOk())
@@ -417,6 +422,7 @@ class ExtScreenShareAndRealtimeIntegrationTest {
         // 恢复租户可用以测试删除
         disabledTenant.setStatus(0);
         tenantMapper.updateById(disabledTenant);
+        tenantStatusCache.evict(9960L);
         mockMvc.perform(delete("/admin/ext/screen/" + screenId).header(ADMIN_TOKEN_HEADER, tenantToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200));
