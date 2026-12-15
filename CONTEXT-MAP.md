@@ -61,6 +61,9 @@ flowchart TD
     EXT_MESSAGE["ateng-solid-ext-message<br/>(/admin/ext/message/** · 118xxx)"]
     EXT_TASK_CENTER["ateng-solid-ext-task-center<br/>(/admin/ext/task-center/** · 119xxx)"]
     EXT_AUDIT_DIFF["ateng-solid-ext-audit-diff<br/>(/admin/ext/audit-diff/** · 121xxx)"]
+    EXT_SSO_API["ateng-solid-ext-sso-server-api<br/>(RemoteSsoServerRuntimeService · 122xxx · 零私钥纯契约)"]
+    EXT_SSO_AUTH["ateng-solid-ext-sso-server-auth<br/>(/.well-known/* & /oauth2/* & /authorize/* · 无库)"]
+    EXT_SSO_STORAGE["ateng-solid-ext-sso-server-storage<br/>(/clients, /grants, /personal/grants, /keys · ext_sso_*)"]
     SYS["ateng-solid-system<br/>(/admin/system/** · sys_*)"]
     SEC["ateng-solid-security<br/>(跨壳安全护栏 · 零持久层)"]
     SYS_API["ateng-solid-system-api<br/>(Remote*Service · DTO/Command · 102xxx)"]
@@ -81,6 +84,8 @@ flowchart TD
     BOOT --> EXT_MESSAGE
     BOOT --> EXT_TASK_CENTER
     BOOT --> EXT_AUDIT_DIFF
+    BOOT --> EXT_SSO_AUTH
+    BOOT --> EXT_SSO_STORAGE
     BOOT --> SYS
     BOOT --> SEC
 
@@ -89,6 +94,7 @@ flowchart TD
     CAUTH --> EXT_OTP
     CAUTH --> EXT_SOCIAL_AUTH
     CAUTH --> EXT_MFA_AUTH
+    CAUTH --> EXT_SSO_AUTH
     CAUTH --> SEC
     CSYS --> EXT_FILE
     CSYS --> EXT_NOTICE
@@ -101,6 +107,7 @@ flowchart TD
     CSYS --> EXT_MESSAGE
     CSYS --> EXT_TASK_CENTER
     CSYS --> EXT_AUDIT_DIFF
+    CSYS --> EXT_SSO_STORAGE
     CSYS --> SYS
     CSYS --> SEC
 
@@ -117,6 +124,8 @@ flowchart TD
     EXT_MESSAGE -->|仅依赖纯契约| SYS_API
     EXT_TASK_CENTER -->|仅依赖纯契约| SYS_API
     EXT_AUDIT_DIFF -->|仅依赖纯契约| SYS_API
+    EXT_SSO_AUTH -->|仅依赖纯契约| SYS_API
+    EXT_SSO_STORAGE -->|仅依赖纯契约| SYS_API
     SYS -->|实现契约| SYS_API
     SEC -->|仅依赖纯契约| SYS_API
     EXT_SOCIAL_AUTH -->|消费契约| EXT_SOCIAL_API
@@ -129,6 +138,9 @@ flowchart TD
     EXT_MESSAGE -->|实现 MessageSendService SPI| COMMON
     EXT_TASK_CENTER -->|实现 SolidAsyncTaskSubmitter SPI & 响应 UserDeletedEvent| COMMON
     EXT_AUDIT_DIFF -->|实现 AuditDiffService SPI| COMMON
+    EXT_SSO_AUTH -->|消费零私钥契约| EXT_SSO_API
+    EXT_SSO_STORAGE -->|实现 9 方法 & JWK 私钥托管| EXT_SSO_API
+    EXT_SSO_STORAGE -->|响应 UserDeletedEvent| COMMON
     EXT_MFA_AUTH -->|消费契约| EXT_MFA_API
     EXT_MFA_AUTH -->|SPI 接入认证核| AUTH
     SYS -->|发布 UserDeletedEvent & 实现 SolidAsyncTaskHandler SPI & 调用 AuditDiffService SPI| COMMON
@@ -141,13 +153,14 @@ flowchart TD
     EXT_SOCIAL_API --> COMMON
     EXT_JOB_LOCAL --> COMMON
     EXT_MFA_API --> COMMON
+    EXT_SSO_API --> COMMON
     SYS --> COMMON
     SEC --> COMMON
     SYS_API --> COMMON
 
-    GW -.->|"HTTP /admin/{auth,ext/auth-otp,ext/auth-social/{authorize,callback},ext/auth-mfa/setup}/** + SA-SAME-TOKEN"| CAUTH
+    GW -.->|"HTTP /.well-known/* & /oauth2/* & /admin/{auth,ext/auth-otp,ext/auth-social/{authorize,callback},ext/auth-mfa/setup,ext/sso-server/authorize}/** + SA-SAME-TOKEN"| CAUTH
     GW -.->|"HTTP /admin/{system,ext}/** & ext/auth-social/bindings/** (-10) & ext/auth-mfa/{personal,admin}/** (-10) & ext/task-center/** (60s) & ext/audit-diff/** & /open/** & /admin/ext/screen/ws & /public/ext/screen/** (C14匿名清洗) & /storage/local/download (60s)"| CSYS
-    CAUTH -.->|"Dubbo 3 Triple + 异步审计 + RemoteSocialBindingService / RemoteMfaCredentialService"| CSYS
+    CAUTH -.->|"Dubbo 3 Triple + 异步审计 + RemoteSocialBindingService / RemoteMfaCredentialService / RemoteSsoServerRuntimeService"| CSYS
 ```
 
 ### 模块边界与演进铁律
