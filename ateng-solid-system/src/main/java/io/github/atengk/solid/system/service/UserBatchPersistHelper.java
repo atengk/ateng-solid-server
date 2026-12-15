@@ -31,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -70,6 +71,53 @@ public class UserBatchPersistHelper {
             return 0;
         }
         tenantQuotaGuard.assertQuotaAvailable(tenantId, preparedUsers.size());
+        try {
+            return persistChunkWithinTransaction(tenantId, preparedUsers);
+        } catch (DuplicateKeyException ex) {
+            throw new BusinessException(
+                    SystemResultCode.DUPLICATE_RESOURCE,
+                    "批量导入存在与现有用户冲突的账号、手机号码或电子邮箱",
+                    ex
+            );
+        }
+    }
+
+    /**
+     * 在短事务内按当前租户剩余可用配额截断落库合法批次（支持 {@code PARTIAL_COMMIT} 大批量分段导入）。
+     * <p>
+     * 当剩余可用名额 {@code 0 < remaining < preparedUsers.size()} 时仅持久化前 {@code remaining} 行并返回截断尾集；
+     * 若触发底层唯一键冲突则直接向上抛出 {@link DuplicateKeyException} 以回滚本短事务，交由外层剔除冲突行后重试。
+     * </p>
+     *
+     * @param tenantId      工作租户主键
+     * @param preparedUsers 已完成并行口令哈希计算的待落库批次
+     * @return 分段写库与配额截断结果
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public PartialBatchPersistResult persistBatchWithPartialQuota(
+            Long tenantId,
+            List<PreparedImportUser> preparedUsers
+    ) {
+        if (CollectionUtils.isEmpty(preparedUsers)) {
+            return new PartialBatchPersistResult(0, Collections.emptyList(), false);
+        }
+        int remaining = tenantQuotaGuard.lockAndResolveRemainingQuota(tenantId);
+        if (remaining <= 0) {
+            return new PartialBatchPersistResult(0, List.copyOf(preparedUsers), true);
+        }
+        boolean quotaExhausted = remaining < preparedUsers.size();
+        List<PreparedImportUser> toInsert = quotaExhausted
+                ? preparedUsers.subList(0, remaining)
+                : preparedUsers;
+        List<PreparedImportUser> quotaRejected = quotaExhausted
+                ? List.copyOf(preparedUsers.subList(remaining, preparedUsers.size()))
+                : Collections.emptyList();
+
+        int inserted = persistChunkWithinTransaction(tenantId, toInsert);
+        return new PartialBatchPersistResult(inserted, quotaRejected, quotaExhausted);
+    }
+
+    private int persistChunkWithinTransaction(Long tenantId, List<PreparedImportUser> preparedUsers) {
         assertReferencesStillActiveInTenant(tenantId, preparedUsers);
 
         List<SysUser> users = new ArrayList<>(preparedUsers.size());
@@ -111,15 +159,7 @@ public class UserBatchPersistHelper {
         }
 
         TenantContextHolder.runWithTenant(tenantId, () -> {
-            try {
-                BatchUtil.insertBatch(sysUserMapper, users);
-            } catch (DuplicateKeyException ex) {
-                throw new BusinessException(
-                        SystemResultCode.DUPLICATE_RESOURCE,
-                        "批量导入存在与现有用户冲突的账号、手机号码或电子邮箱",
-                        ex
-                );
-            }
+            BatchUtil.insertBatch(sysUserMapper, users);
             if (!userPosts.isEmpty()) {
                 BatchUtil.insertBatch(sysUserPostMapper, userPosts);
             }
@@ -190,5 +230,19 @@ public class UserBatchPersistHelper {
      * @param passwordHash 阶段 2 计算完成的 PBKDF2 慢哈希串
      */
     public record PreparedImportUser(ValidatedImportRow row, String passwordHash) {
+    }
+
+    /**
+     * 部分配额截断模式下单批落库结果。
+     *
+     * @param insertedCount  本批成功写入数据库的用户数量
+     * @param quotaRejected  因租户配额已满被截断剔除的尾部待写用户列表
+     * @param quotaExhausted 是否触发租户账号配额上限（含零配额与中途耗尽）
+     */
+    public record PartialBatchPersistResult(
+            int insertedCount,
+            List<PreparedImportUser> quotaRejected,
+            boolean quotaExhausted
+    ) {
     }
 }

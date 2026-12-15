@@ -159,13 +159,38 @@ public class SysUserExcelService {
 
     ExportContext prepareExportContext(UserExportRequest request, long maxExportRows) {
         Long tenantId = contextSupport.requireEffectiveTenantId();
+        AsyncExportPlan plan = prepareAsyncExportPlan(tenantId, request, maxExportRows);
+        return new ExportContext(plan.tenantId(), plan.request(), plan.deptSubtreeIds(), plan.genderCodeToLabel());
+    }
+
+    /**
+     * 校验并规范化异步导出请求参数（供提交期校验及展示参数提取复用）。
+     *
+     * @param request 原始导出筛选请求
+     * @return 规范化且校验通过的新请求实例
+     */
+    public UserExportRequest normalizeAndValidateExportRequest(UserExportRequest request) {
         UserExportRequest safeRequest = normalizeExportRequest(request);
         SystemContextSupport.assertValidTimeRange(safeRequest.getBeginTime(), safeRequest.getEndTime());
+        return safeRequest;
+    }
+
+    /**
+     * 按显式工作租户与行数上限准备用户异步导出执行计划（含精确待导出总行数、部门子树及性别字典映射）。
+     *
+     * @param tenantId      工作租户主键（为空时回退当前上下文解析）
+     * @param request       导出筛选条件
+     * @param maxExportRows 允许导出的最大行数上限
+     * @return 含总条数评估的导出执行计划
+     */
+    public AsyncExportPlan prepareAsyncExportPlan(Long tenantId, UserExportRequest request, long maxExportRows) {
+        Long effectiveTenantId = tenantId != null ? tenantId : contextSupport.requireEffectiveTenantId();
+        UserExportRequest safeRequest = normalizeAndValidateExportRequest(request);
 
         List<Long> deptSubtreeIds = CollectionUtils.isEmpty(safeRequest.getIds())
-                ? sysUserQueryService.resolveDeptSubtreeIds(tenantId, safeRequest.getDeptId())
+                ? sysUserQueryService.resolveDeptSubtreeIds(effectiveTenantId, safeRequest.getDeptId())
                 : Collections.emptyList();
-        long totalRows = sysUserQueryService.countUsersForExport(tenantId, safeRequest, deptSubtreeIds);
+        long totalRows = sysUserQueryService.countUsersForExport(effectiveTenantId, safeRequest, deptSubtreeIds);
         if (totalRows > maxExportRows) {
             throw new BusinessException(
                     CommonBizResultCode.PARAM_INVALID,
@@ -174,7 +199,13 @@ public class SysUserExcelService {
         }
 
         Map<String, String> genderMap = userContactAndDictSupport.loadGenderDictionary().codeToLabel();
-        return new ExportContext(tenantId, safeRequest, Collections.unmodifiableList(deptSubtreeIds), genderMap);
+        return new AsyncExportPlan(
+                effectiveTenantId,
+                safeRequest,
+                Collections.unmodifiableList(deptSubtreeIds),
+                genderMap,
+                totalRows
+        );
     }
 
     private static UserExportRequest normalizeExportRequest(UserExportRequest request) {
@@ -270,7 +301,14 @@ public class SysUserExcelService {
         }
     }
 
-    private List<PreparedImportUser> computeHashesInParallel(List<ValidatedImportRow> rows, String initPassword) {
+    /**
+     * 通过信号量限流与 {@code password-hash} 平台并行线程池计算每行独立随机盐密码哈希（供同步及异步批量导入复用）。
+     *
+     * @param rows         已校验通过的待入库用户行列表
+     * @param initPassword 校验合规的原始初始口令明文
+     * @return 已计算完随机盐密码哈希的待落库载体列表
+     */
+    public List<PreparedImportUser> computeHashesInParallel(List<ValidatedImportRow> rows, String initPassword) {
         if (rows.isEmpty()) {
             return Collections.emptyList();
         }
@@ -436,6 +474,24 @@ public class SysUserExcelService {
             UserExportRequest request,
             List<Long> deptSubtreeIds,
             Map<String, String> genderCodeToLabel
+    ) {
+    }
+
+    /**
+     * 用户异步分页导出只读执行计划（额外携带受权导出总行数驱动进度百分比）。
+     *
+     * @param tenantId          生效工作租户主键
+     * @param request           标准化后的导出筛选条件
+     * @param deptSubtreeIds    预解析部门子树主键集合
+     * @param genderCodeToLabel 性别字典编码到展示文本映射
+     * @param totalRows         本次受权导出总记录数
+     */
+    public record AsyncExportPlan(
+            Long tenantId,
+            UserExportRequest request,
+            List<Long> deptSubtreeIds,
+            Map<String, String> genderCodeToLabel,
+            long totalRows
     ) {
     }
 }

@@ -63,6 +63,40 @@ public class TenantQuotaGuard {
     }
 
     /**
+     * 在活跃写事务内锁定目标租户行并计算当前剩余可建用户配额名额（无上限或单租户返回 {@link Integer#MAX_VALUE}）。
+     *
+     * @param tenantId 目标租户主键
+     * @return 剩余可用新增账号名额（已满或超额返回 {@code 0}）
+     */
+    public int lockAndResolveRemainingQuota(Long tenantId) {
+        if (!contextSupport.isMultiTenantEnabled() || tenantId == null) {
+            return Integer.MAX_VALUE;
+        }
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("TenantQuotaGuard.lockAndResolveRemainingQuota 必须在事务上下文中调用以保证 FOR UPDATE 行锁有效");
+        }
+        SysTenant tenant = TenantContextHolder.runWithoutTenant(() -> {
+            LambdaQueryWrapper<SysTenant> lockQuery = Wrappers.<SysTenant>lambdaQuery()
+                    .eq(SysTenant::getId, tenantId);
+            PessimisticLockUtil.forUpdate(lockQuery);
+            return sysTenantMapper.selectOne(lockQuery);
+        });
+        if (tenant == null) {
+            throw new BusinessException(SystemResultCode.RECORD_NOT_FOUND, "目标租户不存在");
+        }
+        Integer accountCount = tenant.getAccountCount();
+        if (accountCount == null || accountCount <= 0) {
+            return Integer.MAX_VALUE;
+        }
+        long currentCount = countExistingUsersInTenant(tenantId);
+        long remaining = accountCount.longValue() - currentCount;
+        if (remaining <= 0L) {
+            return 0;
+        }
+        return remaining > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) remaining;
+    }
+
+    /**
      * 无锁只读预检当前租户账号配额（专供批量导入阶段 1 在进入耗时 PBKDF2 哈希前快速拒绝明显超额请求）。
      *
      * @param tenantId 目标租户主键

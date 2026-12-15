@@ -120,6 +120,54 @@ public class UserImportValidator {
         return new ValidationOutcome(totalCount, errors.isEmpty() ? validRows : Collections.emptyList(), errors);
     }
 
+    /**
+     * 在流式分批导入场景下校验单行数据，失败时保留原始 {@link UserImportDTO} 至新增 {@link ExcelErrorRow#getRowData()}
+     * 供纠错文件流式输出器直接写出原行数据。
+     *
+     * @param rowIndex              1-based 物理行号
+     * @param dto                   当前行导入模型
+     * @param allowSuperAdminAssign 是否允许授予超管角色
+     * @param actorScope            操作人数据权限快照
+     * @param exceededRoleIds       超出操作人权限的角色主键集合
+     * @param batchCatalog          融合静态目录与当前批次唯一键的参考目录
+     * @param seenUsernames         任务内文件级账号去重表
+     * @param seenPhones            任务内文件级手机号去重表
+     * @param seenEmails            任务内文件级邮箱去重表
+     * @param errors                当前行错误接收容器
+     * @return 校验通过的规范化行；存在任何错误时返回 {@code null}
+     */
+    public ValidatedImportRow validateBatchRow(
+            int rowIndex,
+            UserImportDTO dto,
+            boolean allowSuperAdminAssign,
+            ScopeResolution actorScope,
+            Set<Long> exceededRoleIds,
+            ReferenceCatalog batchCatalog,
+            Map<String, Integer> seenUsernames,
+            Map<String, Integer> seenPhones,
+            Map<String, Integer> seenEmails,
+            List<ExcelErrorRow> errors
+    ) {
+        if (dto == null) {
+            return null;
+        }
+        ScopeResolution effectiveScope = actorScope != null ? actorScope : ScopeResolution.EMPTY;
+        int errorStartIdx = errors.size();
+        ValidatedImportRow validated = validateSingleRow(
+                rowIndex, dto, allowSuperAdminAssign, effectiveScope,
+                exceededRoleIds, batchCatalog, seenUsernames, seenPhones, seenEmails, errors
+        );
+        if (validated == null) {
+            for (int i = errorStartIdx; i < errors.size(); i++) {
+                ExcelErrorRow errorRow = errors.get(i);
+                if (errorRow != null && errorRow.getRowData() == null) {
+                    errorRow.setRowData(dto);
+                }
+            }
+        }
+        return validated;
+    }
+
     private void checkQuotaPreview(Long tenantId, int totalCount, int firstRowNum, List<ExcelErrorRow> errors) {
         try {
             tenantQuotaGuard.checkQuotaPreview(tenantId, totalCount);

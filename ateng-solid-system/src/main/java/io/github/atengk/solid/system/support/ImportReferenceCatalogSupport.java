@@ -21,6 +21,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -296,6 +297,99 @@ public class ImportReferenceCatalogSupport {
     }
 
     /**
+     * 一次性批量装载租户静态参考目录（部门树、全量启用岗位、全量启用角色与动态性别字典），专供万级流式分段导入在任务生命周期内复用。
+     *
+     * @param tenantId 工作租户主键
+     * @return 租户静态参考目录快照
+     */
+    public StaticTenantCatalog loadStaticTenantCatalog(Long tenantId) {
+        Map<String, SysPost> postsByCode = new HashMap<>();
+        Map<String, SysRole> rolesByCode = new HashMap<>();
+        List<SysDept> allDepts = DataPermissionContextHolder.runWithoutPermission(() ->
+                TenantContextHolder.runWithTenant(tenantId, () -> {
+                    List<SysPost> posts = sysPostMapper.selectList(
+                            Wrappers.<SysPost>lambdaQuery()
+                                    .eq(SysPost::getTenantId, tenantId)
+                                    .eq(SysPost::getStatus, CommonStatusEnum.NORMAL.getCode())
+                    );
+                    for (SysPost post : SystemContextSupport.safeList(posts)) {
+                        postsByCode.put(post.getPostCode(), post);
+                    }
+                    List<SysRole> roles = sysRoleMapper.selectList(
+                            Wrappers.<SysRole>lambdaQuery()
+                                    .eq(SysRole::getTenantId, tenantId)
+                                    .eq(SysRole::getStatus, CommonStatusEnum.NORMAL.getCode())
+                    );
+                    for (SysRole role : SystemContextSupport.safeList(roles)) {
+                        rolesByCode.put(role.getRoleKey(), role);
+                    }
+                    return sysDeptMapper.selectList(
+                            Wrappers.<SysDept>lambdaQuery()
+                                    .select(SysDept::getId, SysDept::getParentId, SysDept::getDeptName, SysDept::getStatus)
+                                    .eq(SysDept::getTenantId, tenantId)
+                    );
+                })
+        );
+        DeptLookupIndex deptIndex = ImportDeptPathResolver.buildIndex(allDepts);
+        GenderDictionary genderDict = userContactAndDictSupport.loadGenderDictionary();
+        return new StaticTenantCatalog(
+                deptIndex,
+                Collections.unmodifiableMap(postsByCode),
+                Collections.unmodifiableMap(rolesByCode),
+                genderDict
+        );
+    }
+
+    /**
+     * 仅按当前批次（{@code <= 500} 行）候选唯一键批量查询库内既有登录账号、确定性密文手机号与邮箱，杜绝全表拉库与 N+1。
+     *
+     * @param tenantId        工作租户主键
+     * @param usernames       本批候选登录账号集合
+     * @param encryptedPhones 本批候选确定性密文手机号集合
+     * @param encryptedEmails 本批候选确定性密文邮箱集合
+     * @return 库内既有冲突键集合
+     */
+    public BatchExistingKeys loadBatchExistingKeys(
+            Long tenantId,
+            Collection<String> usernames,
+            Collection<String> encryptedPhones,
+            Collection<String> encryptedEmails
+    ) {
+        if ((usernames == null || usernames.isEmpty())
+                && (encryptedPhones == null || encryptedPhones.isEmpty())
+                && (encryptedEmails == null || encryptedEmails.isEmpty())) {
+            return BatchExistingKeys.EMPTY;
+        }
+        Set<String> existingUsernames = new HashSet<>();
+        Set<String> existingPhones = new HashSet<>();
+        Set<String> existingEmails = new HashSet<>();
+        DataPermissionContextHolder.runWithoutPermission(() ->
+                TenantContextHolder.runWithTenant(tenantId, () -> {
+                    if (usernames != null && !usernames.isEmpty()) {
+                        existingUsernames.addAll(SystemContextSupport.safeList(
+                                sysUserMapper.selectExistingUsernamesInTenant(tenantId, usernames)
+                        ));
+                    }
+                    if (encryptedPhones != null && !encryptedPhones.isEmpty()) {
+                        existingPhones.addAll(SystemContextSupport.safeList(
+                                sysUserMapper.selectExistingPhonesInTenant(tenantId, encryptedPhones)
+                        ));
+                    }
+                    if (encryptedEmails != null && !encryptedEmails.isEmpty()) {
+                        existingEmails.addAll(SystemContextSupport.safeList(
+                                sysUserMapper.selectExistingEmailsInTenant(tenantId, encryptedEmails)
+                        ));
+                    }
+                })
+        );
+        return new BatchExistingKeys(
+                Collections.unmodifiableSet(existingUsernames),
+                Collections.unmodifiableSet(existingPhones),
+                Collections.unmodifiableSet(existingEmails)
+        );
+    }
+
+    /**
      * 阶段 1 批量校验参考目录只读快照。
      *
      * @param existingUsernames       库内既有登录账号集合
@@ -315,5 +409,55 @@ public class ImportReferenceCatalogSupport {
             Map<String, SysRole> activeRolesByCode,
             GenderDictionary genderDict
     ) {
+    }
+
+    /**
+     * 租户静态参考目录快照（跨流式导入多批次复用，不含动态用户唯一键）。
+     *
+     * @param deptIndex         部门名称与层级路径索引
+     * @param activePostsByCode 启用岗位编码映射
+     * @param activeRolesByCode 启用角色编码映射
+     * @param genderDict        动态性别字典映射
+     */
+    public record StaticTenantCatalog(
+            DeptLookupIndex deptIndex,
+            Map<String, SysPost> activePostsByCode,
+            Map<String, SysRole> activeRolesByCode,
+            GenderDictionary genderDict
+    ) {
+        /**
+         * 将静态目录与当前批次查询所得库内唯一键组合成行校验目录。
+         *
+         * @param batchKeys 当前批次库内既有冲突键集合
+         * @return 组合后的 {@link ReferenceCatalog}
+         */
+        public ReferenceCatalog withExistingKeys(BatchExistingKeys batchKeys) {
+            BatchExistingKeys safeKeys = batchKeys != null ? batchKeys : BatchExistingKeys.EMPTY;
+            return new ReferenceCatalog(
+                    safeKeys.existingUsernames(),
+                    safeKeys.existingEncryptedPhones(),
+                    safeKeys.existingEncryptedEmails(),
+                    deptIndex,
+                    activePostsByCode,
+                    activeRolesByCode,
+                    genderDict
+            );
+        }
+    }
+
+    /**
+     * 单批候选在库内命中的唯一键集合。
+     *
+     * @param existingUsernames       库内已存在账号集合
+     * @param existingEncryptedPhones 库内已存在确定性密文手机号集合
+     * @param existingEncryptedEmails 库内已存在确定性密文邮箱集合
+     */
+    public record BatchExistingKeys(
+            Set<String> existingUsernames,
+            Set<String> existingEncryptedPhones,
+            Set<String> existingEncryptedEmails
+    ) {
+        public static final BatchExistingKeys EMPTY =
+                new BatchExistingKeys(Collections.emptySet(), Collections.emptySet(), Collections.emptySet());
     }
 }
