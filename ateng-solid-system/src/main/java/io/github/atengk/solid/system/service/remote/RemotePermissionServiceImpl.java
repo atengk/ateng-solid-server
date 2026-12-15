@@ -2,9 +2,11 @@ package io.github.atengk.solid.system.service.remote;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import io.github.atengk.boot.core.context.TenantContextHolder;
+import io.github.atengk.boot.mybatisplus.context.DataPermissionContextHolder;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
+import io.github.atengk.solid.system.api.dto.ActorExecutionCheckDTO;
 import io.github.atengk.solid.system.api.dto.RouteMenuDTO;
 import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
 import io.github.atengk.solid.system.api.enums.MenuTypeEnum;
@@ -15,11 +17,13 @@ import io.github.atengk.solid.system.entity.SysRole;
 import io.github.atengk.solid.system.entity.SysRoleMenu;
 import io.github.atengk.solid.system.entity.SysTenantPackage;
 import io.github.atengk.solid.system.entity.SysTenantPackageMenu;
+import io.github.atengk.solid.system.entity.SysUser;
 import io.github.atengk.solid.system.mapper.SysMenuMapper;
 import io.github.atengk.solid.system.mapper.SysRoleMapper;
 import io.github.atengk.solid.system.mapper.SysRoleMenuMapper;
 import io.github.atengk.solid.system.mapper.SysTenantPackageMapper;
 import io.github.atengk.solid.system.mapper.SysTenantPackageMenuMapper;
+import io.github.atengk.solid.system.mapper.SysUserMapper;
 import io.github.atengk.solid.system.mapper.SysUserRoleMapper;
 import io.github.atengk.solid.system.support.ExtensionMenuSupport;
 import io.github.atengk.solid.system.support.MenuTreeSupport;
@@ -58,6 +62,7 @@ public class RemotePermissionServiceImpl implements RemotePermissionService {
     private final RemoteTenantService remoteTenantService;
     private final SolidTenantProperties tenantProperties;
     private final ExtensionMenuSupport extensionMenuSupport;
+    private final SysUserMapper sysUserMapper;
 
     @Override
     public List<String> getRoleKeysByUserId(Long tenantId, Long userId) {
@@ -158,6 +163,126 @@ public class RemotePermissionServiceImpl implements RemotePermissionService {
                 tenantEnabled
         );
         return buildFilteredSubtree(0L, ctx, new HashSet<>());
+    }
+
+    @Override
+    public ActorExecutionCheckDTO checkActorExecution(
+            Long ownerTenantId,
+            Long effectiveTenantId,
+            Long userId,
+            String requiredPermission
+    ) {
+        if (ownerTenantId == null || effectiveTenantId == null || userId == null) {
+            return ActorExecutionCheckDTO.INACTIVE;
+        }
+        SysUser actor = DataPermissionContextHolder.runWithoutPermission(() ->
+                TenantContextHolder.runWithTenant(ownerTenantId, () -> sysUserMapper.selectOne(
+                        Wrappers.<SysUser>lambdaQuery()
+                                .select(SysUser::getId, SysUser::getStatus)
+                                .eq(SysUser::getTenantId, ownerTenantId)
+                                .eq(SysUser::getId, userId)
+                ))
+        );
+        if (actor == null || !CommonStatusEnum.NORMAL.getCode().equals(actor.getStatus())) {
+            return ActorExecutionCheckDTO.INACTIVE;
+        }
+
+        boolean superAdmin = SolidConstants.PLATFORM_TENANT_ID.equals(ownerTenantId)
+                && hasActiveSuperAdminRole(userId);
+        if (!Objects.equals(ownerTenantId, effectiveTenantId) && !superAdmin) {
+            return new ActorExecutionCheckDTO(true, false, false);
+        }
+        if (!StringUtils.hasText(requiredPermission)) {
+            return new ActorExecutionCheckDTO(true, superAdmin, true);
+        }
+        if (superAdmin) {
+            return new ActorExecutionCheckDTO(true, true, true);
+        }
+
+        Set<Long> roleMenuIds = DataPermissionContextHolder.runWithoutPermission(
+                () -> loadUserActiveRoleMenuIds(effectiveTenantId, userId)
+        );
+        if (roleMenuIds.isEmpty()) {
+            return new ActorExecutionCheckDTO(true, false, false);
+        }
+        boolean platformView = SolidConstants.PLATFORM_TENANT_ID.equals(effectiveTenantId);
+        Set<Long> packageMenuIds = platformView
+                ? Collections.emptySet()
+                : loadActiveTenantPackageMenuIds(effectiveTenantId);
+        if (!platformView && packageMenuIds.isEmpty()) {
+            return new ActorExecutionCheckDTO(true, false, false);
+        }
+
+        boolean tenantEnabled = tenantProperties != null && tenantProperties.isEnabled();
+        MenuFilterContext ctx = buildMenuFilterContext(
+                roleMenuIds,
+                packageMenuIds,
+                false,
+                platformView,
+                tenantEnabled
+        );
+        List<String> permissions = new ArrayList<>();
+        collectReachablePermissions(0L, ctx, permissions, new HashSet<>());
+        String targetPermission = requiredPermission.trim();
+        boolean permitted = permissions.stream()
+                .anyMatch(granted -> matchesPermissionPattern(granted, targetPermission));
+        return new ActorExecutionCheckDTO(true, false, permitted);
+    }
+
+    private boolean hasActiveSuperAdminRole(Long userId) {
+        List<SysRole> roles = DataPermissionContextHolder.runWithoutPermission(() ->
+                TenantContextHolder.runWithTenant(
+                        SolidConstants.PLATFORM_TENANT_ID,
+                        () -> sysUserRoleMapper.selectActiveRolesByUserId(SolidConstants.PLATFORM_TENANT_ID, userId)
+                )
+        );
+        if (CollectionUtils.isEmpty(roles)) {
+            return false;
+        }
+        return roles.stream()
+                .filter(Objects::nonNull)
+                .map(SysRole::getRoleKey)
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .anyMatch(SolidConstants.SUPER_ADMIN_ROLE::equals);
+    }
+
+    private static boolean matchesPermissionPattern(String grantedPattern, String requiredPermission) {
+        if (!StringUtils.hasText(grantedPattern) || !StringUtils.hasText(requiredPermission)) {
+            return false;
+        }
+        String pattern = grantedPattern.trim();
+        if (pattern.equals(requiredPermission) || "*:*:*".equals(pattern) || "*".equals(pattern)) {
+            return true;
+        }
+        return pattern.contains("*") && wildcardMatch(pattern, requiredPermission);
+    }
+
+    private static boolean wildcardMatch(String pattern, String target) {
+        int p = 0;
+        int t = 0;
+        int starIdx = -1;
+        int matchIdx = 0;
+        while (t < target.length()) {
+            if (p < pattern.length() && pattern.charAt(p) == target.charAt(t)) {
+                p++;
+                t++;
+            } else if (p < pattern.length() && pattern.charAt(p) == '*') {
+                starIdx = p;
+                matchIdx = t;
+                p++;
+            } else if (starIdx != -1) {
+                p = starIdx + 1;
+                matchIdx++;
+                t = matchIdx;
+            } else {
+                return false;
+            }
+        }
+        while (p < pattern.length() && pattern.charAt(p) == '*') {
+            p++;
+        }
+        return p == pattern.length();
     }
 
     private SysRole findActiveRoleByKey(Long tenantId, String roleKey) {

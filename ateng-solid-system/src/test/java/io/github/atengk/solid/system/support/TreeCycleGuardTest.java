@@ -20,6 +20,7 @@ import io.github.atengk.solid.system.mapper.SysRoleMenuMapper;
 import io.github.atengk.solid.system.mapper.SysTenantMapper;
 import io.github.atengk.solid.system.mapper.SysTenantPackageMapper;
 import io.github.atengk.solid.system.mapper.SysTenantPackageMenuMapper;
+import io.github.atengk.solid.system.mapper.SysUserMapper;
 import io.github.atengk.solid.system.mapper.SysUserRoleMapper;
 import io.github.atengk.solid.system.security.SolidDataPermissionHandler;
 import io.github.atengk.solid.system.security.SolidDataPermissionHandler.ScopeResolution;
@@ -184,7 +185,8 @@ class TreeCycleGuardTest {
                 mock(SysTenantPackageMenuMapper.class),
                 mock(io.github.atengk.solid.system.api.service.RemoteTenantService.class),
                 tenantProps,
-                emptyExtensionSupport(menuMapper)
+                emptyExtensionSupport(menuMapper),
+                mock(SysUserMapper.class)
         );
 
         List<RouteMenuDTO> routes = service.getRouteMenusByUserId(0L, 0L, 100L, true, true);

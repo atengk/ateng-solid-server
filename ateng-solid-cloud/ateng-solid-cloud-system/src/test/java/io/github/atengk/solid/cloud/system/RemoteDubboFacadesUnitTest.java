@@ -10,6 +10,7 @@ import io.github.atengk.solid.system.api.command.LoginAuditCommand;
 import io.github.atengk.solid.system.api.command.OperateAuditCommand;
 import io.github.atengk.solid.system.api.command.UpdatePersonalProfileCommand;
 import io.github.atengk.solid.system.api.command.UploadAvatarCommand;
+import io.github.atengk.solid.system.api.dto.ActorExecutionCheckDTO;
 import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
 import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
 import io.github.atengk.solid.system.api.dto.AvatarUploadDTO;
@@ -139,8 +140,8 @@ class RemoteDubboFacadesUnitTest {
     }
 
     @Test
-    @DisplayName("RemotePermissionDubboFacade 应当标注 @DubboService 并 1:1 透传全部 4 个方法")
-    void shouldDelegateAll4MethodsOnRemotePermissionDubboFacade() {
+    @DisplayName("RemotePermissionDubboFacade 应当标注 @DubboService 并 1:1 透传全部 5 个方法")
+    void shouldDelegateAll5MethodsOnRemotePermissionDubboFacade() {
         assertThat(RemotePermissionDubboFacade.class.isAnnotationPresent(DubboService.class)).isTrue();
         RemotePermissionService delegate = mock(RemotePermissionService.class);
         RemotePermissionDubboFacade facade = new RemotePermissionDubboFacade(delegate);
@@ -164,6 +165,11 @@ class RemoteDubboFacadesUnitTest {
         when(delegate.getRouteMenusByUserId(0L, 2001L, 1L, true, true)).thenReturn(routes);
         assertThat(facade.getRouteMenusByUserId(0L, 2001L, 1L, true, true)).isSameAs(routes);
         verify(delegate).getRouteMenusByUserId(0L, 2001L, 1L, true, true);
+
+        ActorExecutionCheckDTO checkResult = new ActorExecutionCheckDTO(true, true, true);
+        when(delegate.checkActorExecution(0L, 2001L, 1L, "system:user:export")).thenReturn(checkResult);
+        assertThat(facade.checkActorExecution(0L, 2001L, 1L, "system:user:export")).isSameAs(checkResult);
+        verify(delegate).checkActorExecution(0L, 2001L, 1L, "system:user:export");
 
         verifyNoMoreInteractions(delegate);
     }

@@ -121,6 +121,8 @@ ateng:
           - receivers
           - variables
           - testReceiver
+          - uploadToken
+          - params
       enum:
         enabled: true
         endpoint-enabled: false

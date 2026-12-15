@@ -220,6 +220,8 @@ ateng:
           - receivers
           - variables
           - testReceiver
+          - uploadToken
+          - params
       security-headers:
         enabled: true
         content-type-options: true

@@ -533,7 +533,7 @@ class CloudConfigTemplatesContractTest {
                 .contains("appSecret", "secondarySecret", "webhookSecret", "secondaryWebhookSecret",
                         "passcode", "shareToken", "shareAccessToken",
                         "secretConfig", "webhookUrl", "accessKeySecret", "smtpPassword",
-                        "receivers", "variables", "testReceiver");
+                        "receivers", "variables", "testReceiver", "uploadToken", "params");
         assertForbiddenPrefixes(system, "ateng.solid.auth.");
     }
 

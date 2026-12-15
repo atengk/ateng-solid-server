@@ -1,5 +1,6 @@
 package io.github.atengk.solid.cloud.system.facade;
 
+import io.github.atengk.solid.system.api.dto.ActorExecutionCheckDTO;
 import io.github.atengk.solid.system.api.dto.RouteMenuDTO;
 import io.github.atengk.solid.system.api.service.RemotePermissionService;
 import lombok.RequiredArgsConstructor;
@@ -44,5 +45,16 @@ public class RemotePermissionDubboFacade implements RemotePermissionService {
     ) {
         return remotePermissionService.getRouteMenusByUserId(
                 ownerTenantId, effectiveTenantId, userId, superAdmin, tenantEnabled);
+    }
+
+    @Override
+    public ActorExecutionCheckDTO checkActorExecution(
+            Long ownerTenantId,
+            Long effectiveTenantId,
+            Long userId,
+            String requiredPermission
+    ) {
+        return remotePermissionService.checkActorExecution(
+                ownerTenantId, effectiveTenantId, userId, requiredPermission);
     }
 }

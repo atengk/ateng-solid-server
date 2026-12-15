@@ -15,6 +15,7 @@ import io.github.atengk.solid.system.api.command.LoginAuditCommand;
 import io.github.atengk.solid.system.api.command.OperateAuditCommand;
 import io.github.atengk.solid.system.api.command.UpdatePersonalProfileCommand;
 import io.github.atengk.solid.system.api.command.UploadAvatarCommand;
+import io.github.atengk.solid.system.api.dto.ActorExecutionCheckDTO;
 import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
 import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
 import io.github.atengk.solid.system.api.dto.AvatarUploadDTO;
@@ -105,7 +106,8 @@ class SystemApiContractTest {
                 "getRoleKeysByUserId",
                 "getPermissionsByRoleKey",
                 "getDirectPermissionsByUserId",
-                "getRouteMenusByUserId"
+                "getRouteMenusByUserId",
+                "checkActorExecution"
         );
 
         assertThat(declaredMethodNames(RemoteAuditLogService.class)).containsExactlyInAnyOrder(
@@ -189,6 +191,7 @@ class SystemApiContractTest {
                 .collect(Collectors.toSet());
 
         Set<String> expectedNames = Set.of(
+                ActorExecutionCheckDTO.class.getName(),
                 AdminAuthUserDTO.class.getName(),
                 AdminProfileDTO.class.getName(),
                 AvatarUploadDTO.class.getName(),
@@ -217,6 +220,9 @@ class SystemApiContractTest {
         }
 
         LocalDateTime baseTime = LocalDateTime.of(2026, 11, 27, 15, 30, 0);
+
+        ActorExecutionCheckDTO executionCheck = new ActorExecutionCheckDTO(true, false, true);
+        assertThat(roundTrip(executionCheck)).isEqualTo(executionCheck);
 
         AdminAuthUserDTO authUser = AdminAuthUserDTO.builder()
                 .userId(1001L)

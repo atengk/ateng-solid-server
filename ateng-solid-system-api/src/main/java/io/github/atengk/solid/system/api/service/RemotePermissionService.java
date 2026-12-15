@@ -1,5 +1,6 @@
 package io.github.atengk.solid.system.api.service;
 
+import io.github.atengk.solid.system.api.dto.ActorExecutionCheckDTO;
 import io.github.atengk.solid.system.api.dto.RouteMenuDTO;
 
 import java.util.List;
@@ -55,5 +56,22 @@ public interface RemotePermissionService {
             Long userId,
             boolean superAdmin,
             boolean tenantEnabled
+    );
+
+    /**
+     * 在脱离 Web 会话上下文的后台任务或异步工作线程开跑前，一次聚合核验提交人账号启用态、
+     * 平台超管跨租户资格与目标生效租户下的实时业务权限（零口令密文暴露，零 N+1）。
+     *
+     * @param ownerTenantId      操作人自身归属租户主键
+     * @param effectiveTenantId  目标工作租户主键（超管观察态可能与归属租户不同）
+     * @param userId             操作人用户主键
+     * @param requiredPermission 所需校验的业务权限标识（可空，空白时仅核验在职与跨租户合法性）
+     * @return 账号在职、平台超管与权限裁决结果快照
+     */
+    ActorExecutionCheckDTO checkActorExecution(
+            Long ownerTenantId,
+            Long effectiveTenantId,
+            Long userId,
+            String requiredPermission
     );
 }
