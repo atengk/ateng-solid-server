@@ -16,6 +16,7 @@ import io.github.atengk.solid.system.api.command.UploadAvatarCommand;
 import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
 import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
 import io.github.atengk.solid.system.api.dto.AvatarUploadDTO;
+import io.github.atengk.solid.system.api.dto.OidcUserClaimsDTO;
 import io.github.atengk.solid.system.api.dto.PersonalProfileDTO;
 import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
 import io.github.atengk.solid.system.api.dto.UserContactAddressDTO;
@@ -347,6 +348,73 @@ public class RemoteUserServiceImpl implements RemoteUserService {
             }
         }
         return result.isEmpty() ? Collections.emptyList() : List.copyOf(result);
+    }
+
+    @Override
+    public OidcUserClaimsDTO getOidcUserClaims(
+            Long ownerTenantId,
+            Long userId,
+            boolean includeEmail,
+            boolean includePhone
+    ) {
+        if (ownerTenantId == null || userId == null) {
+            return null;
+        }
+        TenantAuthDTO tenant = remoteTenantService.getTenantById(ownerTenantId);
+        if (tenant == null) {
+            return null;
+        }
+        // 仅按需投影联系字段，零部门/岗位/角色联表查询
+        SysUser user = DataPermissionContextHolder.runWithoutPermission(() ->
+                TenantContextHolder.runWithTenant(ownerTenantId, () -> sysUserMapper.selectOne(
+                        buildOidcClaimsQuery(ownerTenantId, userId, includeEmail, includePhone)
+                ))
+        );
+        if (user == null) {
+            return null;
+        }
+        return OidcUserClaimsDTO.builder()
+                .userId(user.getId())
+                .tenantId(user.getTenantId() != null ? user.getTenantId() : ownerTenantId)
+                .tenantCode(tenant.getTenantCode())
+                .tenantAvailable(tenant.isAvailableAt(LocalDateTime.now()))
+                .userEnabled(CommonStatusEnum.NORMAL.getCode().equals(user.getStatus()))
+                .username(user.getUsername())
+                .nickname(user.getNickname())
+                .avatarUrl(avatarStorageHelper.resolvePreviewUrl(user.getAvatar()))
+                .gender(user.getGender())
+                .email(includeEmail ? user.getEmail() : null)
+                .phone(includePhone ? user.getPhone() : null)
+                .updateTime(user.getUpdateTime())
+                .build();
+    }
+
+    private static LambdaQueryWrapper<SysUser> buildOidcClaimsQuery(
+            Long ownerTenantId,
+            Long userId,
+            boolean includeEmail,
+            boolean includePhone
+    ) {
+        LambdaQueryWrapper<SysUser> query = Wrappers.<SysUser>lambdaQuery()
+                .eq(SysUser::getTenantId, ownerTenantId)
+                .eq(SysUser::getId, userId);
+        if (includeEmail && includePhone) {
+            query.select(SysUser::getId, SysUser::getTenantId, SysUser::getUsername, SysUser::getNickname,
+                    SysUser::getAvatar, SysUser::getGender, SysUser::getStatus, SysUser::getUpdateTime,
+                    SysUser::getEmail, SysUser::getPhone);
+        } else if (includeEmail) {
+            query.select(SysUser::getId, SysUser::getTenantId, SysUser::getUsername, SysUser::getNickname,
+                    SysUser::getAvatar, SysUser::getGender, SysUser::getStatus, SysUser::getUpdateTime,
+                    SysUser::getEmail);
+        } else if (includePhone) {
+            query.select(SysUser::getId, SysUser::getTenantId, SysUser::getUsername, SysUser::getNickname,
+                    SysUser::getAvatar, SysUser::getGender, SysUser::getStatus, SysUser::getUpdateTime,
+                    SysUser::getPhone);
+        } else {
+            query.select(SysUser::getId, SysUser::getTenantId, SysUser::getUsername, SysUser::getNickname,
+                    SysUser::getAvatar, SysUser::getGender, SysUser::getStatus, SysUser::getUpdateTime);
+        }
+        return query;
     }
 
     private void persistPasswordHashInternal(

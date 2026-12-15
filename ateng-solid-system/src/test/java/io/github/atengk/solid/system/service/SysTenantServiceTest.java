@@ -8,6 +8,8 @@ import io.github.atengk.boot.satoken.util.LoginHelper;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
+import io.github.atengk.solid.common.spi.auth.AuthLogoutReasons;
+import io.github.atengk.solid.common.spi.auth.AuthPostLogoutHook;
 import io.github.atengk.solid.system.entity.SysTenant;
 import io.github.atengk.solid.system.entity.SysUser;
 import io.github.atengk.solid.system.mapper.SysTenantMapper;
@@ -132,5 +134,66 @@ class SysTenantServiceTest {
                     times(1)
             );
         }
+    }
+
+    @Test
+    @DisplayName("停用租户时应当对每位被强退用户触发 AuthPostLogoutHook(TENANT_UNAVAILABLE) 且隔离单钩子异常")
+    @SuppressWarnings("unchecked")
+    void shouldInvokePostLogoutHooksPerUserAndIsolateFailuresWhenDisablingTenant() {
+        SolidTenantProperties tenantProps = new SolidTenantProperties();
+        tenantProps.setEnabled(true);
+        SystemContextSupport contextSupport = new SystemContextSupport(tenantProps);
+
+        SysTenantMapper tenantMapper = mock(SysTenantMapper.class);
+        SysTenant existing = new SysTenant();
+        existing.setId(8802L);
+        existing.setStatus(CommonStatusEnum.NORMAL.getCode());
+        when(tenantMapper.selectOne(any())).thenReturn(existing);
+
+        SysUser u1 = new SysUser();
+        u1.setId(10L);
+        SysUser u2 = new SysUser();
+        u2.setId(20L);
+        Page<SysUser> page = new Page<>(1, 500, false);
+        page.setRecords(List.of(u1, u2));
+
+        SysUserMapper userMapper = mock(SysUserMapper.class);
+        when(userMapper.selectPage(any(Page.class), any())).thenReturn(page);
+
+        List<String> events = new ArrayList<>();
+        AuthPostLogoutHook failingHook = (t, u, r) -> {
+            events.add("h1:" + t + ":" + u + ":" + r);
+            if (Long.valueOf(10L).equals(u)) {
+                throw new IllegalStateException("mock hook failure on user 10");
+            }
+        };
+        AuthPostLogoutHook secondHook = (t, u, r) -> events.add("h2:" + t + ":" + u + ":" + r);
+
+        SysTenantService service = new SysTenantService(
+                contextSupport,
+                tenantMapper,
+                mock(SysTenantPackageMapper.class),
+                userMapper,
+                mock(TenantPackageMenuSyncSupport.class),
+                mock(TenantInitializationSupport.class),
+                mock(TenantStatusCache.class),
+                SystemAuditDiffRecorder.noop(),
+                List.of(failingHook, secondHook)
+        );
+
+        try (MockedStatic<LoginHelper> loginHelperMock = mockStatic(LoginHelper.class)) {
+            loginHelperMock.when(() -> LoginHelper.buildCompositeLoginId(anyString(), anyString()))
+                    .thenAnswer(inv -> inv.getArgument(0) + ":" + inv.getArgument(1));
+
+            TenantContextHolder.runWithTenant(SolidConstants.PLATFORM_TENANT_ID,
+                    () -> service.updateTenantStatus(8802L, CommonStatusEnum.DISABLED.getCode()));
+        }
+
+        assertThat(events).containsExactly(
+                "h1:8802:10:" + AuthLogoutReasons.TENANT_UNAVAILABLE,
+                "h2:8802:10:" + AuthLogoutReasons.TENANT_UNAVAILABLE,
+                "h1:8802:20:" + AuthLogoutReasons.TENANT_UNAVAILABLE,
+                "h2:8802:20:" + AuthLogoutReasons.TENANT_UNAVAILABLE
+        );
     }
 }

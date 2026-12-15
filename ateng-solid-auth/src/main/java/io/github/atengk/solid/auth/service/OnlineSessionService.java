@@ -10,7 +10,12 @@ import io.github.atengk.solid.auth.result.AuthResultCode;
 import io.github.atengk.solid.auth.security.OpaqueSessionHandleCodec;
 import io.github.atengk.solid.auth.vo.OnlineSessionVO;
 import io.github.atengk.solid.common.constant.SolidConstants;
-import lombok.RequiredArgsConstructor;
+import io.github.atengk.solid.common.spi.auth.AuthLogoutReasons;
+import io.github.atengk.solid.common.spi.auth.AuthPostLogoutHook;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.annotation.AnnotationAwareOrderComparator;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
@@ -18,6 +23,7 @@ import org.springframework.util.StringUtils;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -28,14 +34,57 @@ import java.util.Objects;
  * @author Ateng
  * @since 2026-11-25
  */
+@Slf4j
 @Service
-@RequiredArgsConstructor
 public class OnlineSessionService {
 
     private static final int MAX_PAGE_SIZE = 100;
     private static final ZoneId SHANGHAI_ZONE = ZoneId.of("Asia/Shanghai");
 
     private final OpaqueSessionHandleCodec opaqueSessionHandleCodec;
+    private final List<AuthPostLogoutHook> postLogoutHooks;
+
+    /**
+     * Spring 装配构造器：通过 {@link ObjectProvider} 安全收集 0..N 个登出后置钩子。
+     *
+     * @param opaqueSessionHandleCodec 不透明会话句柄编解码器
+     * @param postLogoutHooksProvider  登出后置钩子提供者
+     */
+    @Autowired
+    public OnlineSessionService(
+            OpaqueSessionHandleCodec opaqueSessionHandleCodec,
+            ObjectProvider<AuthPostLogoutHook> postLogoutHooksProvider
+    ) {
+        this(
+                opaqueSessionHandleCodec,
+                postLogoutHooksProvider != null
+                        ? postLogoutHooksProvider.stream().toList()
+                        : Collections.emptyList()
+        );
+    }
+
+    /**
+     * 向后兼容构造器：默认不装配登出后置钩子。
+     *
+     * @param opaqueSessionHandleCodec 不透明会话句柄编解码器
+     */
+    public OnlineSessionService(OpaqueSessionHandleCodec opaqueSessionHandleCodec) {
+        this(opaqueSessionHandleCodec, Collections.emptyList());
+    }
+
+    /**
+     * 构造在线会话治理服务并按 {@code Ordered} 排序固化登出后置钩子列表。
+     *
+     * @param opaqueSessionHandleCodec 不透明会话句柄编解码器
+     * @param postLogoutHooks          登出后置协作钩子集合（可空）
+     */
+    public OnlineSessionService(
+            OpaqueSessionHandleCodec opaqueSessionHandleCodec,
+            List<AuthPostLogoutHook> postLogoutHooks
+    ) {
+        this.opaqueSessionHandleCodec = opaqueSessionHandleCodec;
+        this.postLogoutHooks = sortOrderedHooks(postLogoutHooks);
+    }
 
     /**
      * 分页查询当前生效工作租户下的在线 {@code admin} 会话列表，绝不下发原始访问令牌。
@@ -112,7 +161,44 @@ public class OnlineSessionService {
         if (Objects.equals(currentToken, realToken)) {
             throw new BusinessException(AuthResultCode.CANNOT_KICKOUT_SELF);
         }
-        LoginHelper.kickoutByTokenForTenant(SolidConstants.ADMIN_LOGIN_TYPE, realToken, effectiveTenantId);
+        // 强退前先反查目标会话真实归属身份，避免踢出后丢失信息或误传操作人身份
+        OnlineUser targetSession = postLogoutHooks.isEmpty()
+                ? null
+                : LoginHelper.getOnlineUserByToken(SolidConstants.ADMIN_LOGIN_TYPE, realToken);
+        boolean kicked = LoginHelper.kickoutByTokenForTenant(
+                SolidConstants.ADMIN_LOGIN_TYPE, realToken, effectiveTenantId);
+        if (kicked && targetSession != null) {
+            Long targetTenantId = AuthContextSupport.parseLongOrNull(targetSession.getTenantId());
+            Long targetUserId = AuthContextSupport.parseLongOrNull(targetSession.getUserId());
+            if (targetTenantId != null && targetUserId != null) {
+                notifyPostLogoutHooks(targetTenantId, targetUserId, AuthLogoutReasons.ADMIN_KICKOUT);
+            }
+        }
+    }
+
+    private void notifyPostLogoutHooks(Long ownerTenantId, Long userId, String reason) {
+        for (AuthPostLogoutHook hook : postLogoutHooks) {
+            try {
+                hook.afterLogout(ownerTenantId, userId, reason);
+            } catch (Exception ex) {
+                log.warn("在线强退后置钩子执行异常（已隔离不阻断强退）: hook={}, tenantId={}, userId={}, reason={}",
+                        hook.getClass().getName(), ownerTenantId, userId, reason, ex);
+            }
+        }
+    }
+
+    private static List<AuthPostLogoutHook> sortOrderedHooks(List<AuthPostLogoutHook> hooks) {
+        if (CollectionUtils.isEmpty(hooks)) {
+            return Collections.emptyList();
+        }
+        List<AuthPostLogoutHook> sorted = new ArrayList<>(hooks.stream()
+                .filter(Objects::nonNull)
+                .toList());
+        if (sorted.isEmpty()) {
+            return Collections.emptyList();
+        }
+        AnnotationAwareOrderComparator.sort(sorted);
+        return List.copyOf(sorted);
     }
 
     private OnlineSessionVO toOnlineSessionVO(

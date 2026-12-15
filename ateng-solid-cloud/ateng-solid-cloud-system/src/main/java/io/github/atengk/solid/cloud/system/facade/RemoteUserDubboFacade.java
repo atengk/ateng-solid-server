@@ -5,6 +5,7 @@ import io.github.atengk.solid.system.api.command.UploadAvatarCommand;
 import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
 import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
 import io.github.atengk.solid.system.api.dto.AvatarUploadDTO;
+import io.github.atengk.solid.system.api.dto.OidcUserClaimsDTO;
 import io.github.atengk.solid.system.api.dto.PersonalProfileDTO;
 import io.github.atengk.solid.system.api.dto.UserContactAddressDTO;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
@@ -79,5 +80,15 @@ public class RemoteUserDubboFacade implements RemoteUserService {
     @Override
     public List<UserContactAddressDTO> listContactAddresses(Long tenantId, List<Long> userIds) {
         return remoteUserService.listContactAddresses(tenantId, userIds);
+    }
+
+    @Override
+    public OidcUserClaimsDTO getOidcUserClaims(
+            Long ownerTenantId,
+            Long userId,
+            boolean includeEmail,
+            boolean includePhone
+    ) {
+        return remoteUserService.getOidcUserClaims(ownerTenantId, userId, includeEmail, includePhone);
     }
 }

@@ -11,6 +11,7 @@ import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.common.event.DomainEventPublisher;
 import io.github.atengk.solid.common.event.UserDeletedEvent;
 import io.github.atengk.solid.common.result.CommonBizResultCode;
+import io.github.atengk.solid.common.spi.auth.AuthLogoutReasons;
 import io.github.atengk.solid.system.api.result.SystemResultCode;
 import io.github.atengk.solid.system.entity.SysUser;
 import io.github.atengk.solid.system.mapper.SysUserMapper;
@@ -181,7 +182,8 @@ public class SysUserService {
             auditDiffRecorder.recordUserStatusUpdate(tenantId, existing, targetStatus);
 
             if (disabling) {
-                relationSupport.evictAndLogoutAfterCommit(tenantId, List.of(id), true, true);
+                relationSupport.evictAndLogoutAfterCommit(
+                        tenantId, List.of(id), true, true, AuthLogoutReasons.USER_DISABLED);
             }
         });
     }
@@ -224,7 +226,8 @@ public class SysUserService {
                 throw new BusinessException(SystemResultCode.RECORD_NOT_FOUND, "目标用户不存在或已被删除");
             }
             auditDiffRecorder.recordUserPasswordReset(tenantId, existing, encodedPassword);
-            relationSupport.evictAndLogoutAfterCommit(tenantId, List.of(id), false, true);
+            relationSupport.evictAndLogoutAfterCommit(
+                    tenantId, List.of(id), false, true, AuthLogoutReasons.PASSWORD_RESET);
         });
     }
 
@@ -272,7 +275,8 @@ public class SysUserService {
                     .userIds(List.copyOf(idList))
                     .build());
             auditDiffRecorder.recordUsersDelete(tenantId, deletingUsers, roleIdsByUserId, postIdsByUserId);
-            relationSupport.evictAndLogoutAfterCommit(tenantId, idList, true, true);
+            relationSupport.evictAndLogoutAfterCommit(
+                    tenantId, idList, true, true, AuthLogoutReasons.USER_DELETED);
         });
     }
 
@@ -335,7 +339,8 @@ public class SysUserService {
         boolean becameDisabled = CommonStatusEnum.DISABLED.getCode().equals(targetStatus)
                 && !CommonStatusEnum.DISABLED.getCode().equals(existing.getStatus());
         relationSupport.evictAndLogoutAfterCommit(
-                tenantId, List.of(existing.getId()), rolesChanged || becameDisabled, becameDisabled
+                tenantId, List.of(existing.getId()), rolesChanged || becameDisabled, becameDisabled,
+                AuthLogoutReasons.USER_DISABLED
         );
     }
 

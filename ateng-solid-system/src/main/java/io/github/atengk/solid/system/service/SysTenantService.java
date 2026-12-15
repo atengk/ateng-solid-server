@@ -14,6 +14,8 @@ import io.github.atengk.boot.satoken.util.LoginHelper;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.common.result.CommonBizResultCode;
+import io.github.atengk.solid.common.spi.auth.AuthLogoutReasons;
+import io.github.atengk.solid.common.spi.auth.AuthPostLogoutHook;
 import io.github.atengk.solid.common.validator.PasswordPolicyValidator;
 import io.github.atengk.solid.system.api.result.SystemResultCode;
 import io.github.atengk.solid.system.entity.SysTenant;
@@ -32,13 +34,16 @@ import io.github.atengk.solid.system.support.TenantPackageMenuSyncSupport;
 import io.github.atengk.solid.system.support.TenantStatusCache;
 import io.github.atengk.solid.system.support.UserContactAndDictSupport;
 import io.github.atengk.solid.system.vo.CreateTenantVO;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.annotation.AnnotationAwareOrderComparator;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
@@ -55,7 +60,6 @@ import java.util.regex.Pattern;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class SysTenantService {
 
     private static final int UNLIMITED_QUOTA = -1;
@@ -70,6 +74,117 @@ public class SysTenantService {
     private final TenantInitializationSupport tenantInitializationSupport;
     private final TenantStatusCache tenantStatusCache;
     private final SystemAuditDiffRecorder auditDiffRecorder;
+    private final List<AuthPostLogoutHook> postLogoutHooks;
+
+    /**
+     * Spring 装配构造器：通过 {@link ObjectProvider} 安全收集 0..N 个登出后置钩子。
+     *
+     * @param contextSupport              系统上下文支撑
+     * @param sysTenantMapper             租户 Mapper
+     * @param sysTenantPackageMapper      租户套餐 Mapper
+     * @param sysUserMapper               用户 Mapper
+     * @param menuSyncSupport             套餐菜单同步支撑
+     * @param tenantInitializationSupport 租户初始化支撑
+     * @param tenantStatusCache           租户状态缓存
+     * @param auditDiffRecorder           变更审计记录器
+     * @param postLogoutHooksProvider     登出后置钩子提供者
+     */
+    @Autowired
+    public SysTenantService(
+            SystemContextSupport contextSupport,
+            SysTenantMapper sysTenantMapper,
+            SysTenantPackageMapper sysTenantPackageMapper,
+            SysUserMapper sysUserMapper,
+            TenantPackageMenuSyncSupport menuSyncSupport,
+            TenantInitializationSupport tenantInitializationSupport,
+            TenantStatusCache tenantStatusCache,
+            SystemAuditDiffRecorder auditDiffRecorder,
+            ObjectProvider<AuthPostLogoutHook> postLogoutHooksProvider
+    ) {
+        this(
+                contextSupport,
+                sysTenantMapper,
+                sysTenantPackageMapper,
+                sysUserMapper,
+                menuSyncSupport,
+                tenantInitializationSupport,
+                tenantStatusCache,
+                auditDiffRecorder,
+                postLogoutHooksProvider != null
+                        ? postLogoutHooksProvider.stream().toList()
+                        : Collections.emptyList()
+        );
+    }
+
+    /**
+     * 向后兼容构造器：默认不装配登出后置钩子。
+     *
+     * @param contextSupport              系统上下文支撑
+     * @param sysTenantMapper             租户 Mapper
+     * @param sysTenantPackageMapper      租户套餐 Mapper
+     * @param sysUserMapper               用户 Mapper
+     * @param menuSyncSupport             套餐菜单同步支撑
+     * @param tenantInitializationSupport 租户初始化支撑
+     * @param tenantStatusCache           租户状态缓存
+     * @param auditDiffRecorder           变更审计记录器
+     */
+    public SysTenantService(
+            SystemContextSupport contextSupport,
+            SysTenantMapper sysTenantMapper,
+            SysTenantPackageMapper sysTenantPackageMapper,
+            SysUserMapper sysUserMapper,
+            TenantPackageMenuSyncSupport menuSyncSupport,
+            TenantInitializationSupport tenantInitializationSupport,
+            TenantStatusCache tenantStatusCache,
+            SystemAuditDiffRecorder auditDiffRecorder
+    ) {
+        this(
+                contextSupport,
+                sysTenantMapper,
+                sysTenantPackageMapper,
+                sysUserMapper,
+                menuSyncSupport,
+                tenantInitializationSupport,
+                tenantStatusCache,
+                auditDiffRecorder,
+                Collections.emptyList()
+        );
+    }
+
+    /**
+     * 构造租户管理写操作服务并按 {@code Ordered} 排序固化登出后置钩子列表。
+     *
+     * @param contextSupport              系统上下文支撑
+     * @param sysTenantMapper             租户 Mapper
+     * @param sysTenantPackageMapper      租户套餐 Mapper
+     * @param sysUserMapper               用户 Mapper
+     * @param menuSyncSupport             套餐菜单同步支撑
+     * @param tenantInitializationSupport 租户初始化支撑
+     * @param tenantStatusCache           租户状态缓存
+     * @param auditDiffRecorder           变更审计记录器
+     * @param postLogoutHooks             登出后置协作钩子集合（可空）
+     */
+    public SysTenantService(
+            SystemContextSupport contextSupport,
+            SysTenantMapper sysTenantMapper,
+            SysTenantPackageMapper sysTenantPackageMapper,
+            SysUserMapper sysUserMapper,
+            TenantPackageMenuSyncSupport menuSyncSupport,
+            TenantInitializationSupport tenantInitializationSupport,
+            TenantStatusCache tenantStatusCache,
+            SystemAuditDiffRecorder auditDiffRecorder,
+            List<AuthPostLogoutHook> postLogoutHooks
+    ) {
+        this.contextSupport = contextSupport;
+        this.sysTenantMapper = sysTenantMapper;
+        this.sysTenantPackageMapper = sysTenantPackageMapper;
+        this.sysUserMapper = sysUserMapper;
+        this.menuSyncSupport = menuSyncSupport;
+        this.tenantInitializationSupport = tenantInitializationSupport;
+        this.tenantStatusCache = tenantStatusCache;
+        this.auditDiffRecorder = auditDiffRecorder;
+        this.postLogoutHooks = sortOrderedHooks(postLogoutHooks);
+    }
 
     /**
      * 新增租户并执行 4 步原子初始化（事务外完成强口令慢哈希，短事务写入租户/根部门/{@code tenant_admin}/初始管理员）。
@@ -422,6 +537,9 @@ public class SysTenantService {
                 } catch (RuntimeException ex) {
                     log.warn("强退租户用户在线会话异常，已跳过继续处理后续用户: tenantId={}, userId={}", tenantId, user.getId(), ex);
                 }
+                if (!postLogoutHooks.isEmpty()) {
+                    notifyPostLogoutHooks(tenantId, user.getId(), AuthLogoutReasons.TENANT_UNAVAILABLE);
+                }
             }
             if (batchUsers.size() < KICKOUT_USER_BATCH_SIZE
                     || maxIdInBatch == null
@@ -430,6 +548,31 @@ public class SysTenantService {
             }
             lastUserId = maxIdInBatch;
         }
+    }
+
+    private void notifyPostLogoutHooks(Long ownerTenantId, Long userId, String reason) {
+        for (AuthPostLogoutHook hook : postLogoutHooks) {
+            try {
+                hook.afterLogout(ownerTenantId, userId, reason);
+            } catch (Exception ex) {
+                log.warn("租户强退后置钩子执行异常（已隔离继续处理后续用户）: hook={}, tenantId={}, userId={}, reason={}",
+                        hook.getClass().getName(), ownerTenantId, userId, reason, ex);
+            }
+        }
+    }
+
+    private static List<AuthPostLogoutHook> sortOrderedHooks(List<AuthPostLogoutHook> hooks) {
+        if (CollectionUtils.isEmpty(hooks)) {
+            return Collections.emptyList();
+        }
+        List<AuthPostLogoutHook> sorted = new ArrayList<>(hooks.stream()
+                .filter(Objects::nonNull)
+                .toList());
+        if (sorted.isEmpty()) {
+            return Collections.emptyList();
+        }
+        AnnotationAwareOrderComparator.sort(sorted);
+        return List.copyOf(sorted);
     }
 
     private static String requireValidTenantCode(String rawCode) {

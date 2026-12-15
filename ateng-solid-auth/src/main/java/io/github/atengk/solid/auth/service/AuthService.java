@@ -22,12 +22,15 @@ import io.github.atengk.solid.common.spi.auth.AuthChallengeDecision;
 import io.github.atengk.solid.common.spi.auth.AuthChallengeEvaluator;
 import io.github.atengk.solid.common.spi.auth.AuthGrantCommand;
 import io.github.atengk.solid.common.spi.auth.AuthGrantHandler;
+import io.github.atengk.solid.common.spi.auth.AuthLogoutReasons;
 import io.github.atengk.solid.common.spi.auth.AuthPostAuthenticateHook;
+import io.github.atengk.solid.common.spi.auth.AuthPostLogoutHook;
 import io.github.atengk.solid.common.spi.auth.AuthenticatedPrincipal;
 import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
 import io.github.atengk.solid.system.api.dto.RouteMenuDTO;
 import io.github.atengk.solid.system.api.service.RemotePermissionService;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.annotation.AnnotationAwareOrderComparator;
@@ -51,6 +54,7 @@ import java.util.Set;
  * @author Ateng
  * @since 2026-11-25
  */
+@Slf4j
 @Service
 public class AuthService {
 
@@ -65,6 +69,7 @@ public class AuthService {
     private final List<String> adminGrantTypes;
     private final List<AuthPostAuthenticateHook> postAuthenticateHooks;
     private final List<AuthChallengeEvaluator> challengeEvaluators;
+    private final List<AuthPostLogoutHook> postLogoutHooks;
     private final SolidAuthProperties authProperties;
     private final ObjectProvider<CaptchaTemplate> captchaTemplateProvider;
     private final RemoteUserService remoteUserService;
@@ -74,7 +79,7 @@ public class AuthService {
     private final ExtensionCapabilityService extensionCapabilityService;
 
     /**
-     * Spring 装配构造器：通过 {@link ObjectProvider} 安全收集 0..N 个认证后置钩子与二阶段挑战评估器。
+     * Spring 装配构造器：通过 {@link ObjectProvider} 安全收集 0..N 个认证后置钩子、二阶段挑战评估器与登出后置钩子。
      *
      * @param grantHandlers               容器中全部授权策略处理器
      * @param authProperties              管理端认证配置属性
@@ -86,6 +91,7 @@ public class AuthService {
      * @param extensionCapabilityService  扩展能力探测与裁决协作者
      * @param postAuthenticateHooksProvider 认证后置钩子提供者
      * @param challengeEvaluatorsProvider 二阶段挑战评估器提供者
+     * @param postLogoutHooksProvider     登出后置钩子提供者
      */
     @Autowired
     public AuthService(
@@ -98,7 +104,8 @@ public class AuthService {
             AuthAuditSupport authAuditSupport,
             ExtensionCapabilityService extensionCapabilityService,
             ObjectProvider<AuthPostAuthenticateHook> postAuthenticateHooksProvider,
-            ObjectProvider<AuthChallengeEvaluator> challengeEvaluatorsProvider
+            ObjectProvider<AuthChallengeEvaluator> challengeEvaluatorsProvider,
+            ObjectProvider<AuthPostLogoutHook> postLogoutHooksProvider
     ) {
         this(
                 grantHandlers,
@@ -114,6 +121,9 @@ public class AuthService {
                         : Collections.emptyList(),
                 challengeEvaluatorsProvider != null
                         ? challengeEvaluatorsProvider.stream().toList()
+                        : Collections.emptyList(),
+                postLogoutHooksProvider != null
+                        ? postLogoutHooksProvider.stream().toList()
                         : Collections.emptyList()
         );
     }
@@ -157,7 +167,7 @@ public class AuthService {
     }
 
     /**
-     * 构造认证服务并建立不可变授权策略路由表与按 {@code Ordered} 排好序的钩子/挑战评估器列表。
+     * 向后兼容构造器：保留原有 10 参数签名，默认不装配登出后置钩子。
      *
      * @param grantHandlers              容器中全部授权策略处理器
      * @param authProperties             管理端认证配置属性
@@ -181,6 +191,49 @@ public class AuthService {
             ExtensionCapabilityService extensionCapabilityService,
             List<AuthPostAuthenticateHook> postAuthenticateHooks,
             List<AuthChallengeEvaluator> challengeEvaluators
+    ) {
+        this(
+                grantHandlers,
+                authProperties,
+                captchaTemplateProvider,
+                remoteUserService,
+                remotePermissionService,
+                tenantResolutionSupport,
+                authAuditSupport,
+                extensionCapabilityService,
+                postAuthenticateHooks,
+                challengeEvaluators,
+                Collections.emptyList()
+        );
+    }
+
+    /**
+     * 构造认证服务并建立不可变授权策略路由表与按 {@code Ordered} 排好序的钩子/挑战评估器列表。
+     *
+     * @param grantHandlers              容器中全部授权策略处理器
+     * @param authProperties             管理端认证配置属性
+     * @param captchaTemplateProvider    图形验证码模板提供者
+     * @param remoteUserService          远程用户服务契约
+     * @param remotePermissionService    远程权限与路由契约
+     * @param tenantResolutionSupport    认证域租户解析协作者
+     * @param authAuditSupport           登录审计发布协作者
+     * @param extensionCapabilityService 扩展能力探测与裁决协作者
+     * @param postAuthenticateHooks      认证后置协作钩子集合（可空）
+     * @param challengeEvaluators        二阶段认证挑战评估器集合（可空）
+     * @param postLogoutHooks            登出后置协作钩子集合（可空）
+     */
+    public AuthService(
+            List<AuthGrantHandler> grantHandlers,
+            SolidAuthProperties authProperties,
+            ObjectProvider<CaptchaTemplate> captchaTemplateProvider,
+            RemoteUserService remoteUserService,
+            RemotePermissionService remotePermissionService,
+            TenantResolutionSupport tenantResolutionSupport,
+            AuthAuditSupport authAuditSupport,
+            ExtensionCapabilityService extensionCapabilityService,
+            List<AuthPostAuthenticateHook> postAuthenticateHooks,
+            List<AuthChallengeEvaluator> challengeEvaluators,
+            List<AuthPostLogoutHook> postLogoutHooks
     ) {
         if (grantHandlers == null || grantHandlers.isEmpty()) {
             this.grantHandlerMap = Collections.emptyMap();
@@ -213,6 +266,7 @@ public class AuthService {
         }
         this.postAuthenticateHooks = sortOrderedList(postAuthenticateHooks);
         this.challengeEvaluators = sortOrderedList(challengeEvaluators);
+        this.postLogoutHooks = sortOrderedList(postLogoutHooks);
         this.authProperties = authProperties;
         this.captchaTemplateProvider = captchaTemplateProvider;
         this.remoteUserService = remoteUserService;
@@ -356,6 +410,20 @@ public class AuthService {
 
         if (userId != null || StringUtils.hasText(username)) {
             authAuditSupport.publishLogoutSuccess(ownerTenantId, userId, username, clientIp, userAgent);
+        }
+        if (ownerTenantId != null && userId != null) {
+            notifyPostLogoutHooks(ownerTenantId, userId, AuthLogoutReasons.USER_LOGOUT);
+        }
+    }
+
+    private void notifyPostLogoutHooks(Long ownerTenantId, Long userId, String reason) {
+        for (AuthPostLogoutHook hook : postLogoutHooks) {
+            try {
+                hook.afterLogout(ownerTenantId, userId, reason);
+            } catch (Exception ex) {
+                log.warn("主动登出后置钩子执行异常（已隔离不阻断注销）: hook={}, tenantId={}, userId={}, reason={}",
+                        hook.getClass().getName(), ownerTenantId, userId, reason, ex);
+            }
         }
     }
 

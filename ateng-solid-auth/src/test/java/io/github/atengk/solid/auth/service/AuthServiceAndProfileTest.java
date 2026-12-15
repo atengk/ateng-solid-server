@@ -3,6 +3,7 @@ package io.github.atengk.solid.auth.service;
 import cn.dev33.satoken.stp.StpLogic;
 import io.github.atengk.boot.core.code.CommonResultCode;
 import io.github.atengk.boot.core.exception.BusinessException;
+import io.github.atengk.boot.satoken.model.LoginUser;
 import io.github.atengk.boot.satoken.util.LoginHelper;
 import io.github.atengk.boot.web.captcha.template.CaptchaTemplate;
 import io.github.atengk.solid.auth.properties.SolidAuthProperties;
@@ -17,7 +18,9 @@ import io.github.atengk.solid.common.spi.auth.AuthChallengeDecision;
 import io.github.atengk.solid.common.spi.auth.AuthChallengeEvaluator;
 import io.github.atengk.solid.common.spi.auth.AuthGrantCommand;
 import io.github.atengk.solid.common.spi.auth.AuthGrantHandler;
+import io.github.atengk.solid.common.spi.auth.AuthLogoutReasons;
 import io.github.atengk.solid.common.spi.auth.AuthPostAuthenticateHook;
+import io.github.atengk.solid.common.spi.auth.AuthPostLogoutHook;
 import io.github.atengk.solid.common.spi.auth.AuthenticatedPrincipal;
 import io.github.atengk.solid.system.api.service.RemotePermissionService;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
@@ -29,6 +32,7 @@ import org.mockito.MockedStatic;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.Ordered;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -438,6 +442,68 @@ class AuthServiceAndProfileTest {
                 eq("127.0.0.1"),
                 eq("JUnit")
         );
+    }
+
+    @Test
+    @DisplayName("AuthService#logout 应当在主会话注销与审计后按 Ordered 调用 AuthPostLogoutHook 并隔离异常")
+    @SuppressWarnings("unchecked")
+    void shouldInvokePostLogoutHooksInOrderAndIsolateExceptionsOnLogout() {
+        List<String> sequence = new ArrayList<>();
+        AuthPostLogoutHook firstHook = new OrderedLogoutHook(Ordered.HIGHEST_PRECEDENCE, (t, u, r) -> {
+            sequence.add("hook1:" + t + ":" + u + ":" + r);
+            throw new IllegalStateException("mock logout hook error");
+        });
+        AuthPostLogoutHook secondHook = new OrderedLogoutHook(Ordered.LOWEST_PRECEDENCE, (t, u, r) ->
+                sequence.add("hook2:" + t + ":" + u + ":" + r));
+
+        AuthAuditSupport auditSupport = mock(AuthAuditSupport.class);
+        AuthService authService = new AuthService(
+                List.of(new StubGrantHandler(SolidConstants.ADMIN_LOGIN_TYPE, "password")),
+                new SolidAuthProperties(),
+                mock(ObjectProvider.class),
+                mock(RemoteUserService.class),
+                mock(RemotePermissionService.class),
+                mock(TenantResolutionSupport.class),
+                auditSupport,
+                mock(ExtensionCapabilityService.class),
+                List.of(),
+                List.of(),
+                List.of(secondHook, firstHook)
+        );
+
+        LoginUser loginUser = LoginUser.builder()
+                .userId("301")
+                .tenantId("2001")
+                .userAccount("alice")
+                .build();
+
+        try (MockedStatic<LoginHelper> mockedHelper = mockStatic(LoginHelper.class)) {
+            mockedHelper.when(() -> LoginHelper.getLoginUser(SolidConstants.ADMIN_LOGIN_TYPE)).thenReturn(loginUser);
+            mockedHelper.when(() -> LoginHelper.getTenantId(SolidConstants.ADMIN_LOGIN_TYPE)).thenReturn("2001");
+            mockedHelper.when(() -> LoginHelper.getUserIdAsLong(SolidConstants.ADMIN_LOGIN_TYPE)).thenReturn(301L);
+
+            authService.logout("127.0.0.1", "JUnit");
+
+            mockedHelper.verify(() -> LoginHelper.logout(SolidConstants.ADMIN_LOGIN_TYPE));
+        }
+
+        verify(auditSupport).publishLogoutSuccess(2001L, 301L, "alice", "127.0.0.1", "JUnit");
+        assertThat(sequence).containsExactly(
+                "hook1:2001:301:" + AuthLogoutReasons.USER_LOGOUT,
+                "hook2:2001:301:" + AuthLogoutReasons.USER_LOGOUT
+        );
+    }
+
+    private record OrderedLogoutHook(int order, AuthPostLogoutHook delegate) implements AuthPostLogoutHook, Ordered {
+        @Override
+        public int getOrder() {
+            return order;
+        }
+
+        @Override
+        public void afterLogout(Long ownerTenantId, Long userId, String reason) {
+            delegate.afterLogout(ownerTenantId, userId, reason);
+        }
     }
 
     private record StubGrantHandler(String loginType, String grantType) implements AuthGrantHandler {

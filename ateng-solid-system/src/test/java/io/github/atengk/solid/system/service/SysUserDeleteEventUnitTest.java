@@ -7,6 +7,7 @@ import io.github.atengk.boot.core.context.UserContextHolder;
 import io.github.atengk.boot.mybatisplus.context.DataPermissionContextHolder;
 import io.github.atengk.solid.common.event.DomainEventPublisher;
 import io.github.atengk.solid.common.event.UserDeletedEvent;
+import io.github.atengk.solid.common.spi.auth.AuthLogoutReasons;
 import io.github.atengk.solid.system.entity.SysUser;
 import io.github.atengk.solid.system.mapper.SysUserMapper;
 import io.github.atengk.solid.system.security.SolidDataPermissionHandler;
@@ -110,7 +111,8 @@ class SysUserDeleteEventUnitTest {
         order.verify(sysUserMapper).deleteByIds(targetIds);
         order.verify(relationSupport).clearUserAssociationsOnDelete(2001L, targetIds);
         order.verify(domainEventPublisher).publish(eventCaptor.capture());
-        order.verify(relationSupport).evictAndLogoutAfterCommit(2001L, targetIds, true, true);
+        order.verify(relationSupport).evictAndLogoutAfterCommit(
+                2001L, targetIds, true, true, AuthLogoutReasons.USER_DELETED);
         verify(domainEventPublisher).publish(any(UserDeletedEvent.class));
 
         UserDeletedEvent published = eventCaptor.getValue();

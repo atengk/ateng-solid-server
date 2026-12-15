@@ -6,6 +6,7 @@ import io.github.atengk.solid.system.api.command.UploadAvatarCommand;
 import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
 import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
 import io.github.atengk.solid.system.api.dto.AvatarUploadDTO;
+import io.github.atengk.solid.system.api.dto.OidcUserClaimsDTO;
 import io.github.atengk.solid.system.api.dto.PersonalProfileDTO;
 import io.github.atengk.solid.system.api.dto.UserContactAddressDTO;
 
@@ -133,4 +134,16 @@ public interface RemoteUserService {
      * @throws BusinessException {@code tenantId} 为 {@code null} 或去重后用户数超过 {@value #MAX_CONTACT_ADDRESS_BATCH_SIZE} 时抛出 {@code 100001}
      */
     List<UserContactAddressDTO> listContactAddresses(Long tenantId, List<Long> userIds);
+
+    /**
+     * 按归属租户与用户主键加载 OIDC 轻量声明及实时可用态（零部门/岗位/角色冗余 JOIN）。
+     * 仅当 {@code includeEmail}/{@code includePhone} 为 {@code true} 时才查询并透明解密对应联系字段。
+     *
+     * @param ownerTenantId 用户真实归属租户主键，不可为 {@code null}
+     * @param userId        用户主键，不可为 {@code null}
+     * @param includeEmail  是否按已授权 {@code email} Scope 解密并返回电子邮箱
+     * @param includePhone  是否按已授权 {@code phone} Scope 解密并返回手机号码
+     * @return 用户声明与实时可用态；用户或租户不存在或已删除时返回 {@code null}
+     */
+    OidcUserClaimsDTO getOidcUserClaims(Long ownerTenantId, Long userId, boolean includeEmail, boolean includePhone);
 }

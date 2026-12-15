@@ -186,7 +186,11 @@ class ConfigurationBaselineIntegrationTest {
         assertThat(webProperties.getCors().isEnabled()).isFalse();
         assertThat(webProperties.getTrustedProxies()).isEmpty();
         assertThat(webProperties.getOperateLog().getDefaultExcludeParams())
-                .contains("password", "phone", "email", "adminPassword", "configValue");
+                .contains("password", "phone", "email", "adminPassword", "configValue",
+                        "clientSecret", "client_secret", "secondarySecret", "privateKeyPem",
+                        "code", "codeVerifier", "code_verifier", "idToken", "id_token",
+                        "idTokenHint", "id_token_hint", "rawSecret", "refreshToken",
+                        "refresh_token", "accessToken", "access_token");
 
         ObservabilityProperties observabilityProperties = Binder.get(environment)
                 .bind("ateng.boot.observability", ObservabilityProperties.class)

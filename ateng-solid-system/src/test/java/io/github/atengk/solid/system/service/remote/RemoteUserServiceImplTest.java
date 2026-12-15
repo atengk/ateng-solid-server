@@ -12,6 +12,8 @@ import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.common.result.CommonBizResultCode;
 import io.github.atengk.solid.system.api.command.UploadAvatarCommand;
 import io.github.atengk.solid.system.api.dto.AvatarUploadDTO;
+import io.github.atengk.solid.system.api.dto.OidcUserClaimsDTO;
+import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
 import io.github.atengk.solid.system.api.dto.UserContactAddressDTO;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import io.github.atengk.solid.system.entity.SysUser;
@@ -33,6 +35,8 @@ import org.mockito.InOrder;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.io.Serializable;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -350,5 +354,98 @@ class RemoteUserServiceImplTest {
         assertThat(captured.getSqlSegment()).contains("tenant_id", "deleted", "status", "id");
         assertThat(captured.getParamNameValuePairs().values())
                 .contains(1001L, 0L, CommonStatusEnum.NORMAL.getCode(), 202L);
+    }
+
+    @Test
+    @DisplayName("getOidcUserClaims 应当按需投影联系字段、返回实时可用态、零部门/岗位/角色联表且屏蔽 toString 明文")
+    @SuppressWarnings("unchecked")
+    void shouldLoadOidcUserClaimsOnDemandWithoutOrgJoins() {
+        SysUserMapper userMapper = mock(SysUserMapper.class);
+        SysDeptMapper deptMapper = mock(SysDeptMapper.class);
+        SysUserRoleMapper roleMapper = mock(SysUserRoleMapper.class);
+        SysUserPostMapper postMapper = mock(SysUserPostMapper.class);
+        RemoteTenantService tenantService = mock(RemoteTenantService.class);
+        AvatarStorageHelper avatarHelper = mock(AvatarStorageHelper.class);
+
+        RemoteUserServiceImpl service = new RemoteUserServiceImpl(
+                userMapper, deptMapper, roleMapper, postMapper, tenantService, avatarHelper,
+                mock(UserContactAndDictSupport.class), mock(TransactionTemplate.class), SystemAuditDiffRecorder.noop()
+        );
+
+        assertThat(service.getOidcUserClaims(null, 1L, true, true)).isNull();
+        assertThat(service.getOidcUserClaims(1001L, null, true, true)).isNull();
+        verifyNoInteractions(userMapper, tenantService);
+
+        when(tenantService.getTenantById(9999L)).thenReturn(null);
+        assertThat(service.getOidcUserClaims(9999L, 1L, false, false)).isNull();
+        verifyNoInteractions(userMapper);
+
+        TenantAuthDTO activeTenant = TenantAuthDTO.builder()
+                .tenantId(1001L)
+                .tenantCode("T1001")
+                .status(CommonStatusEnum.NORMAL.getCode())
+                .expireTime(LocalDateTime.now().plusDays(1))
+                .build();
+        when(tenantService.getTenantById(1001L)).thenReturn(activeTenant);
+        when(userMapper.selectOne(any())).thenReturn(null);
+        assertThat(service.getOidcUserClaims(1001L, 404L, false, false)).isNull();
+
+        LocalDateTime updated = LocalDateTime.of(2026, 12, 15, 10, 0);
+        SysUser user = new SysUser();
+        user.setId(501L);
+        user.setTenantId(1001L);
+        user.setUsername("alice");
+        user.setNickname("Alice");
+        user.setAvatar("avatar/1001/501/a.png");
+        user.setGender("1");
+        user.setEmail("alice@example.com");
+        user.setPhone("13800138000");
+        user.setStatus(CommonStatusEnum.NORMAL.getCode());
+        user.setUpdateTime(updated);
+        when(userMapper.selectOne(any())).thenReturn(user);
+        when(avatarHelper.resolvePreviewUrl("avatar/1001/501/a.png"))
+                .thenReturn("https://cdn.example.com/avatar/1001/501/a.png");
+
+        OidcUserClaimsDTO neither = service.getOidcUserClaims(1001L, 501L, false, false);
+        assertThat(neither).isInstanceOf(Serializable.class);
+        assertThat(neither.getUserId()).isEqualTo(501L);
+        assertThat(neither.getTenantId()).isEqualTo(1001L);
+        assertThat(neither.getTenantCode()).isEqualTo("T1001");
+        assertThat(neither.isTenantAvailable()).isTrue();
+        assertThat(neither.isUserEnabled()).isTrue();
+        assertThat(neither.getGender()).isEqualTo("1");
+        assertThat(neither.getEmail()).isNull();
+        assertThat(neither.getPhone()).isNull();
+        assertThat(neither.getAvatarUrl()).isEqualTo("https://cdn.example.com/avatar/1001/501/a.png");
+        assertThat(neither.getUpdateTime()).isEqualTo(updated);
+
+        OidcUserClaimsDTO emailOnly = service.getOidcUserClaims(1001L, 501L, true, false);
+        assertThat(emailOnly.getEmail()).isEqualTo("alice@example.com");
+        assertThat(emailOnly.getPhone()).isNull();
+
+        OidcUserClaimsDTO phoneOnly = service.getOidcUserClaims(1001L, 501L, false, true);
+        assertThat(phoneOnly.getEmail()).isNull();
+        assertThat(phoneOnly.getPhone()).isEqualTo("13800138000");
+
+        OidcUserClaimsDTO both = service.getOidcUserClaims(1001L, 501L, true, true);
+        assertThat(both.getEmail()).isEqualTo("alice@example.com");
+        assertThat(both.getPhone()).isEqualTo("13800138000");
+        assertThat(both.toString()).doesNotContain("alice@example.com", "13800138000");
+
+        // 校验停用用户与过期租户实时可用态
+        user.setStatus(CommonStatusEnum.DISABLED.getCode());
+        activeTenant.setExpireTime(LocalDateTime.now().minusMinutes(1));
+        OidcUserClaimsDTO disabled = service.getOidcUserClaims(1001L, 501L, false, false);
+        assertThat(disabled.isUserEnabled()).isFalse();
+        assertThat(disabled.isTenantAvailable()).isFalse();
+
+        ArgumentCaptor<LambdaQueryWrapper<SysUser>> queryCaptor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(userMapper, org.mockito.Mockito.times(6)).selectOne(queryCaptor.capture());
+        List<LambdaQueryWrapper<SysUser>> queries = queryCaptor.getAllValues();
+        assertThat(queries.get(1).getSqlSelect()).doesNotContain("email", "phone");
+        assertThat(queries.get(2).getSqlSelect()).contains("email").doesNotContain("phone");
+        assertThat(queries.get(3).getSqlSelect()).contains("phone").doesNotContain("email");
+        assertThat(queries.get(4).getSqlSelect()).contains("email", "phone");
+        verifyNoInteractions(deptMapper, roleMapper, postMapper);
     }
 }

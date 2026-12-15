@@ -445,6 +445,19 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,redis")
         ));
         assertListEquals(auth, "ateng.boot.satoken.super-admin-roles", "super_admin");
+        List<String> authExcludeParams = new ArrayList<>();
+        for (int i = 0; i < 128; i++) {
+            Object val = auth.getProperty("ateng.boot.web.operate-log.default-exclude-params[" + i + "]");
+            if (val == null) {
+                break;
+            }
+            authExcludeParams.add(val.toString());
+        }
+        assertThat(authExcludeParams)
+                .contains("clientSecret", "client_secret", "secondarySecret", "privateKeyPem",
+                        "code", "codeVerifier", "code_verifier", "idToken", "id_token",
+                        "idTokenHint", "id_token_hint", "rawSecret", "refreshToken",
+                        "refresh_token", "accessToken", "access_token");
         assertForbiddenPrefixes(auth, "spring.datasource.", "ateng.boot.mybatis-plus.", "ateng.boot.storage.");
     }
 
@@ -530,7 +543,7 @@ class CloudConfigTemplatesContractTest {
                 "sys_tenant", "sys_tenant_package", "sys_tenant_package_menu",
                 "sys_menu", "sys_dict_type", "sys_dict_data", "flyway_schema_history");
         List<String> excludeParams = new ArrayList<>();
-        for (int i = 0; i < 64; i++) {
+        for (int i = 0; i < 128; i++) {
             Object val = system.getProperty("ateng.boot.web.operate-log.default-exclude-params[" + i + "]");
             if (val == null) {
                 break;
@@ -541,7 +554,11 @@ class CloudConfigTemplatesContractTest {
                 .contains("appSecret", "secondarySecret", "webhookSecret", "secondaryWebhookSecret",
                         "passcode", "shareToken", "shareAccessToken",
                         "secretConfig", "webhookUrl", "accessKeySecret", "smtpPassword",
-                        "receivers", "variables", "testReceiver", "uploadToken", "params");
+                        "receivers", "variables", "testReceiver", "uploadToken", "params",
+                        "clientSecret", "client_secret", "privateKeyPem",
+                        "code", "codeVerifier", "code_verifier", "idToken", "id_token",
+                        "idTokenHint", "id_token_hint", "rawSecret", "refreshToken",
+                        "refresh_token", "accessToken", "access_token");
         assertForbiddenPrefixes(system, "ateng.solid.auth.");
     }
 

@@ -11,6 +11,8 @@ import io.github.atengk.boot.satoken.util.LoginHelper;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.common.result.CommonBizResultCode;
+import io.github.atengk.solid.common.spi.auth.AuthLogoutReasons;
+import io.github.atengk.solid.common.spi.auth.AuthPostLogoutHook;
 import io.github.atengk.solid.system.api.result.SystemResultCode;
 import io.github.atengk.solid.system.entity.SysDept;
 import io.github.atengk.solid.system.entity.SysPost;
@@ -22,9 +24,13 @@ import io.github.atengk.solid.system.mapper.SysPostMapper;
 import io.github.atengk.solid.system.mapper.SysRoleMapper;
 import io.github.atengk.solid.system.mapper.SysUserPostMapper;
 import io.github.atengk.solid.system.mapper.SysUserRoleMapper;
-import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.annotation.AnnotationAwareOrderComparator;
 import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
+import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -44,8 +50,8 @@ import java.util.Set;
  * @author Ateng
  * @since 2026-11-25
  */
+@Slf4j
 @Component
-@RequiredArgsConstructor
 public class UserRelationSupport {
 
     private final SysDeptMapper sysDeptMapper;
@@ -54,6 +60,99 @@ public class UserRelationSupport {
     private final SysUserPostMapper sysUserPostMapper;
     private final SysUserRoleMapper sysUserRoleMapper;
     private final PermissionCacheService permissionCacheService;
+    private final List<AuthPostLogoutHook> postLogoutHooks;
+
+    /**
+     * Spring 装配构造器：通过 {@link ObjectProvider} 安全收集 0..N 个登出后置钩子。
+     *
+     * @param sysDeptMapper           部门 Mapper
+     * @param sysPostMapper           岗位 Mapper
+     * @param sysRoleMapper           角色 Mapper
+     * @param sysUserPostMapper       用户岗位关联 Mapper
+     * @param sysUserRoleMapper       用户角色关联 Mapper
+     * @param permissionCacheService  权限缓存服务
+     * @param postLogoutHooksProvider 登出后置钩子提供者
+     */
+    @Autowired
+    public UserRelationSupport(
+            SysDeptMapper sysDeptMapper,
+            SysPostMapper sysPostMapper,
+            SysRoleMapper sysRoleMapper,
+            SysUserPostMapper sysUserPostMapper,
+            SysUserRoleMapper sysUserRoleMapper,
+            PermissionCacheService permissionCacheService,
+            ObjectProvider<AuthPostLogoutHook> postLogoutHooksProvider
+    ) {
+        this(
+                sysDeptMapper,
+                sysPostMapper,
+                sysRoleMapper,
+                sysUserPostMapper,
+                sysUserRoleMapper,
+                permissionCacheService,
+                postLogoutHooksProvider != null
+                        ? postLogoutHooksProvider.stream().toList()
+                        : Collections.emptyList()
+        );
+    }
+
+    /**
+     * 向后兼容构造器：默认不装配登出后置钩子。
+     *
+     * @param sysDeptMapper          部门 Mapper
+     * @param sysPostMapper          岗位 Mapper
+     * @param sysRoleMapper          角色 Mapper
+     * @param sysUserPostMapper      用户岗位关联 Mapper
+     * @param sysUserRoleMapper      用户角色关联 Mapper
+     * @param permissionCacheService 权限缓存服务
+     */
+    public UserRelationSupport(
+            SysDeptMapper sysDeptMapper,
+            SysPostMapper sysPostMapper,
+            SysRoleMapper sysRoleMapper,
+            SysUserPostMapper sysUserPostMapper,
+            SysUserRoleMapper sysUserRoleMapper,
+            PermissionCacheService permissionCacheService
+    ) {
+        this(
+                sysDeptMapper,
+                sysPostMapper,
+                sysRoleMapper,
+                sysUserPostMapper,
+                sysUserRoleMapper,
+                permissionCacheService,
+                Collections.emptyList()
+        );
+    }
+
+    /**
+     * 构造用户关联关系协同支撑组件并按 {@code Ordered} 排序固化登出后置钩子列表。
+     *
+     * @param sysDeptMapper          部门 Mapper
+     * @param sysPostMapper          岗位 Mapper
+     * @param sysRoleMapper          角色 Mapper
+     * @param sysUserPostMapper      用户岗位关联 Mapper
+     * @param sysUserRoleMapper      用户角色关联 Mapper
+     * @param permissionCacheService 权限缓存服务
+     * @param postLogoutHooks        登出后置协作钩子集合（可空）
+     */
+    public UserRelationSupport(
+            SysDeptMapper sysDeptMapper,
+            SysPostMapper sysPostMapper,
+            SysRoleMapper sysRoleMapper,
+            SysUserPostMapper sysUserPostMapper,
+            SysUserRoleMapper sysUserRoleMapper,
+            PermissionCacheService permissionCacheService,
+            List<AuthPostLogoutHook> postLogoutHooks
+    ) {
+        this.sysDeptMapper = sysDeptMapper;
+        this.sysPostMapper = sysPostMapper;
+        this.sysRoleMapper = sysRoleMapper;
+        this.sysUserPostMapper = sysUserPostMapper;
+        this.sysUserRoleMapper = sysUserRoleMapper;
+        this.permissionCacheService = permissionCacheService;
+        this.postLogoutHooks = sortOrderedHooks(postLogoutHooks);
+    }
 
     /**
      * 校验归属部门在目标租户内存在、未删除且处于正常启用状态。
@@ -357,7 +456,7 @@ public class UserRelationSupport {
     }
 
     /**
-     * 注册事务提交后副作用：按需驱逐目标用户的权限缓存，并在停用/重置密码/删除时强退全部在线会话。
+     * 注册事务提交后副作用：按需驱逐目标用户的权限缓存，并在停用/重置密码/删除时强退全部在线会话（默认原因 {@link AuthLogoutReasons#USER_DISABLED}）。
      *
      * @param tenantId            目标租户主键
      * @param userIds             受影响用户主键集合
@@ -370,11 +469,31 @@ public class UserRelationSupport {
             boolean evictPermissionCache,
             boolean forceLogout
     ) {
+        evictAndLogoutAfterCommit(tenantId, userIds, evictPermissionCache, forceLogout, AuthLogoutReasons.USER_DISABLED);
+    }
+
+    /**
+     * 注册事务提交后副作用：按需驱逐目标用户的权限缓存，并在强退时触发全部 {@link AuthPostLogoutHook}。
+     *
+     * @param tenantId             目标租户主键
+     * @param userIds              受影响用户主键集合
+     * @param evictPermissionCache 是否清理权限与角色缓存
+     * @param forceLogout          是否强退全部 {@code admin} 在线会话
+     * @param logoutReason         强退原因编码，空值时回退 {@link AuthLogoutReasons#USER_DISABLED}
+     */
+    public void evictAndLogoutAfterCommit(
+            Long tenantId,
+            Collection<Long> userIds,
+            boolean evictPermissionCache,
+            boolean forceLogout,
+            String logoutReason
+    ) {
         if (tenantId == null || CollectionUtils.isEmpty(userIds) || (!evictPermissionCache && !forceLogout)) {
             return;
         }
         List<Long> snapshotIds = List.copyOf(userIds);
         String tenantStr = String.valueOf(tenantId);
+        String effectiveReason = StringUtils.hasText(logoutReason) ? logoutReason : AuthLogoutReasons.USER_DISABLED;
         TransactionUtil.executeAfterCommit(() -> {
             for (Long userId : snapshotIds) {
                 if (userId == null) {
@@ -387,9 +506,35 @@ public class UserRelationSupport {
                 if (forceLogout) {
                     String compositeLoginId = LoginHelper.buildCompositeLoginId(tenantStr, userIdStr);
                     LoginHelper.logoutByLoginType(SolidConstants.ADMIN_LOGIN_TYPE, compositeLoginId);
+                    notifyPostLogoutHooks(tenantId, userId, effectiveReason);
                 }
             }
         });
+    }
+
+    private void notifyPostLogoutHooks(Long ownerTenantId, Long userId, String reason) {
+        for (AuthPostLogoutHook hook : postLogoutHooks) {
+            try {
+                hook.afterLogout(ownerTenantId, userId, reason);
+            } catch (Exception ex) {
+                log.warn("用户状态变更强退后置钩子执行异常（已隔离不阻断流程）: hook={}, tenantId={}, userId={}, reason={}",
+                        hook.getClass().getName(), ownerTenantId, userId, reason, ex);
+            }
+        }
+    }
+
+    private static List<AuthPostLogoutHook> sortOrderedHooks(List<AuthPostLogoutHook> hooks) {
+        if (CollectionUtils.isEmpty(hooks)) {
+            return Collections.emptyList();
+        }
+        List<AuthPostLogoutHook> sorted = new ArrayList<>(hooks.stream()
+                .filter(Objects::nonNull)
+                .toList());
+        if (sorted.isEmpty()) {
+            return Collections.emptyList();
+        }
+        AnnotationAwareOrderComparator.sort(sorted);
+        return List.copyOf(sorted);
     }
 
     /**

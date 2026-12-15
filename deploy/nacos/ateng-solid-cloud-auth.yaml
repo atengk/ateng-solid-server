@@ -73,6 +73,19 @@ ateng:
           - recoveryCode
           - totpSecret
           - verifyCode
+          - secondarySecret
+          - clientSecret
+          - client_secret
+          - privateKeyPem
+          - codeVerifier
+          - code_verifier
+          - idToken
+          - id_token
+          - idTokenHint
+          - id_token_hint
+          - rawSecret
+          - refresh_token
+          - access_token
       shutdown:
         enabled: true
         drain-timeout: 5s

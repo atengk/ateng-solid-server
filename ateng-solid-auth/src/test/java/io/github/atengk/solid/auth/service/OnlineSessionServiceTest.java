@@ -9,16 +9,21 @@ import io.github.atengk.solid.auth.request.OnlineSessionQuery;
 import io.github.atengk.solid.auth.security.OpaqueSessionHandleCodec;
 import io.github.atengk.solid.auth.vo.OnlineSessionVO;
 import io.github.atengk.solid.common.constant.SolidConstants;
+import io.github.atengk.solid.common.spi.auth.AuthLogoutReasons;
+import io.github.atengk.solid.common.spi.auth.AuthPostLogoutHook;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
+import org.springframework.core.Ordered;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.TimeZone;
 
@@ -127,6 +132,88 @@ class OnlineSessionServiceTest {
 
             helper.verify(() -> LoginHelper.searchOnlineUserPage(
                     any(), any(OnlineUserQuery.class), anyInt(), anyInt()), never());
+        }
+    }
+
+    @Test
+    @DisplayName("kickout 应当在踢出前反查目标真实身份并触发 Ordered 登出钩子，隔离钩子异常且不误传操作人身份")
+    void shouldLookupTargetIdentityBeforeKickoutAndIsolateHookFailures() {
+        OpaqueSessionHandleCodec codec = mock(OpaqueSessionHandleCodec.class);
+        when(codec.decode(SolidConstants.ADMIN_LOGIN_TYPE, "2001", "handle-target")).thenReturn("target-tok");
+
+        List<String> events = new ArrayList<>();
+        AuthPostLogoutHook failingFirst = new OrderedLogoutHook(Ordered.HIGHEST_PRECEDENCE, (t, u, r) -> {
+            events.add("h1:" + t + ":" + u + ":" + r);
+            throw new IllegalStateException("mock kickout hook failure");
+        });
+        AuthPostLogoutHook second = new OrderedLogoutHook(Ordered.LOWEST_PRECEDENCE, (t, u, r) ->
+                events.add("h2:" + t + ":" + u + ":" + r));
+
+        OnlineSessionService service = new OnlineSessionService(codec, List.of(second, failingFirst));
+        TenantContextHolder.setTenantId("2001");
+
+        OnlineUser targetUser = OnlineUser.builder()
+                .tokenValue("target-tok")
+                .tenantId("2001")
+                .userId("9009")
+                .build();
+
+        try (MockedStatic<LoginHelper> helper = Mockito.mockStatic(LoginHelper.class)) {
+            helper.when(() -> LoginHelper.getTokenValue(SolidConstants.ADMIN_LOGIN_TYPE)).thenReturn("operator-tok");
+            helper.when(() -> LoginHelper.getUserIdAsLong(SolidConstants.ADMIN_LOGIN_TYPE)).thenReturn(1L);
+            helper.when(() -> LoginHelper.getOnlineUserByToken(SolidConstants.ADMIN_LOGIN_TYPE, "target-tok"))
+                    .thenReturn(targetUser);
+            helper.when(() -> LoginHelper.kickoutByTokenForTenant(
+                    SolidConstants.ADMIN_LOGIN_TYPE, "target-tok", "2001")).thenReturn(true);
+
+            service.kickout("handle-target");
+
+            InOrder order = Mockito.inOrder(LoginHelper.class);
+            order.verify(helper, () -> LoginHelper.getOnlineUserByToken(
+                    SolidConstants.ADMIN_LOGIN_TYPE, "target-tok"));
+            order.verify(helper, () -> LoginHelper.kickoutByTokenForTenant(
+                    SolidConstants.ADMIN_LOGIN_TYPE, "target-tok", "2001"));
+        }
+
+        assertThat(events).containsExactly(
+                "h1:2001:9009:" + AuthLogoutReasons.ADMIN_KICKOUT,
+                "h2:2001:9009:" + AuthLogoutReasons.ADMIN_KICKOUT
+        );
+    }
+
+    @Test
+    @DisplayName("目标会话已自然过期时 kickout 不应触发登出后置钩子")
+    void shouldSkipPostLogoutHooksWhenTargetSessionAlreadyExpired() {
+        OpaqueSessionHandleCodec codec = mock(OpaqueSessionHandleCodec.class);
+        when(codec.decode(SolidConstants.ADMIN_LOGIN_TYPE, "2001", "handle-expired")).thenReturn("expired-tok");
+
+        List<String> events = new ArrayList<>();
+        OnlineSessionService service = new OnlineSessionService(
+                codec, List.of((t, u, r) -> events.add(t + ":" + u + ":" + r)));
+        TenantContextHolder.setTenantId("2001");
+
+        try (MockedStatic<LoginHelper> helper = Mockito.mockStatic(LoginHelper.class)) {
+            helper.when(() -> LoginHelper.getTokenValue(SolidConstants.ADMIN_LOGIN_TYPE)).thenReturn("operator-tok");
+            helper.when(() -> LoginHelper.getOnlineUserByToken(SolidConstants.ADMIN_LOGIN_TYPE, "expired-tok"))
+                    .thenReturn(OnlineUser.builder().tokenValue("expired-tok").tenantId("2001").userId("9009").build());
+            helper.when(() -> LoginHelper.kickoutByTokenForTenant(
+                    SolidConstants.ADMIN_LOGIN_TYPE, "expired-tok", "2001")).thenReturn(false);
+
+            service.kickout("handle-expired");
+        }
+
+        assertThat(events).isEmpty();
+    }
+
+    private record OrderedLogoutHook(int order, AuthPostLogoutHook delegate) implements AuthPostLogoutHook, Ordered {
+        @Override
+        public int getOrder() {
+            return order;
+        }
+
+        @Override
+        public void afterLogout(Long ownerTenantId, Long userId, String reason) {
+            delegate.afterLogout(ownerTenantId, userId, reason);
         }
     }
 }

@@ -15,6 +15,7 @@ import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
 import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
 import io.github.atengk.solid.system.api.dto.AvatarUploadDTO;
 import io.github.atengk.solid.system.api.dto.ExtensionDescriptorDTO;
+import io.github.atengk.solid.system.api.dto.OidcUserClaimsDTO;
 import io.github.atengk.solid.system.api.dto.PersonalProfileDTO;
 import io.github.atengk.solid.system.api.dto.RecipientDeptOptionDTO;
 import io.github.atengk.solid.system.api.dto.RecipientRoleOptionDTO;
@@ -50,8 +51,8 @@ import static org.mockito.Mockito.when;
 class RemoteDubboFacadesUnitTest {
 
     @Test
-    @DisplayName("RemoteUserDubboFacade 应当标注 @DubboService 并 1:1 透传全部 11 个方法")
-    void shouldDelegateAll11MethodsOnRemoteUserDubboFacade() {
+    @DisplayName("RemoteUserDubboFacade 应当标注 @DubboService 并 1:1 透传全部 12 个方法")
+    void shouldDelegateAll12MethodsOnRemoteUserDubboFacade() {
         assertThat(RemoteUserDubboFacade.class.isAnnotationPresent(DubboService.class)).isTrue();
         RemoteUserService delegate = mock(RemoteUserService.class);
         RemoteUserDubboFacade facade = new RemoteUserDubboFacade(delegate);
@@ -107,6 +108,16 @@ class RemoteDubboFacadesUnitTest {
         when(delegate.listContactAddresses(0L, targetUserIds)).thenReturn(contactAddresses);
         assertThat(facade.listContactAddresses(0L, targetUserIds)).isSameAs(contactAddresses);
         verify(delegate).listContactAddresses(0L, targetUserIds);
+
+        OidcUserClaimsDTO oidcClaims = OidcUserClaimsDTO.builder()
+                .userId(101L)
+                .tenantId(2001L)
+                .tenantCode("T2001")
+                .email("alice@example.com")
+                .build();
+        when(delegate.getOidcUserClaims(2001L, 101L, true, false)).thenReturn(oidcClaims);
+        assertThat(facade.getOidcUserClaims(2001L, 101L, true, false)).isSameAs(oidcClaims);
+        verify(delegate).getOidcUserClaims(2001L, 101L, true, false);
 
         verifyNoMoreInteractions(delegate);
     }
