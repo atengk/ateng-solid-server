@@ -55,4 +55,22 @@ public class RemoteRecipientDubboFacade implements RemoteRecipientService {
     public List<Long> resolveActiveUserIdsByUserIds(Long tenantId, List<Long> userIds, int limit) {
         return remoteRecipientService.resolveActiveUserIdsByUserIds(tenantId, userIds, limit);
     }
+
+    @Override
+    public Long resolveDeptLeaderUserId(Long tenantId, Long deptId) {
+        return remoteRecipientService.resolveDeptLeaderUserId(tenantId, deptId);
+    }
+
+    @Override
+    public List<Long> resolveReportingLineLeaderIds(
+            Long tenantId,
+            Long userId,
+            int maxDepth,
+            boolean skipSelf,
+            boolean skipEmptyUpward
+    ) {
+        return remoteRecipientService.resolveReportingLineLeaderIds(
+                tenantId, userId, maxDepth, skipSelf, skipEmptyUpward
+        );
+    }
 }

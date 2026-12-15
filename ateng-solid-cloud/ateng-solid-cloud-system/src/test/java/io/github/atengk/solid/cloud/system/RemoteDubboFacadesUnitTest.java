@@ -226,8 +226,8 @@ class RemoteDubboFacadesUnitTest {
     }
 
     @Test
-    @DisplayName("RemoteRecipientDubboFacade 应当标注 @DubboService 并 1:1 透传全部 7 个方法")
-    void shouldDelegateAll7MethodsOnRemoteRecipientDubboFacade() {
+    @DisplayName("RemoteRecipientDubboFacade 应当标注 @DubboService 并 1:1 透传全部 9 个方法")
+    void shouldDelegateAll9MethodsOnRemoteRecipientDubboFacade() {
         assertThat(RemoteRecipientDubboFacade.class.isAnnotationPresent(DubboService.class)).isTrue();
         RemoteRecipientService delegate = mock(RemoteRecipientService.class);
         RemoteRecipientDubboFacade facade = new RemoteRecipientDubboFacade(delegate);
@@ -265,6 +265,15 @@ class RemoteDubboFacadesUnitTest {
         when(delegate.resolveActiveUserIdsByUserIds(2001L, List.of(2402L), 5001)).thenReturn(explicitUsers);
         assertThat(facade.resolveActiveUserIdsByUserIds(2001L, List.of(2402L), 5001)).isSameAs(explicitUsers);
         verify(delegate).resolveActiveUserIdsByUserIds(2001L, List.of(2402L), 5001);
+
+        when(delegate.resolveDeptLeaderUserId(2001L, 100L)).thenReturn(2401L);
+        assertThat(facade.resolveDeptLeaderUserId(2001L, 100L)).isEqualTo(2401L);
+        verify(delegate).resolveDeptLeaderUserId(2001L, 100L);
+
+        List<Long> leaders = List.of(2401L, 2402L);
+        when(delegate.resolveReportingLineLeaderIds(2001L, 2403L, 5, true, true)).thenReturn(leaders);
+        assertThat(facade.resolveReportingLineLeaderIds(2001L, 2403L, 5, true, true)).isSameAs(leaders);
+        verify(delegate).resolveReportingLineLeaderIds(2001L, 2403L, 5, true, true);
 
         verifyNoMoreInteractions(delegate);
     }

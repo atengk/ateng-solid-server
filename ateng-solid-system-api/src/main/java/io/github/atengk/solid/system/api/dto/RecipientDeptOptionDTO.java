@@ -46,6 +46,11 @@ public class RecipientDeptOptionDTO implements Serializable {
     private Integer sort;
 
     /**
+     * 部门负责人用户主键（可为空）
+     */
+    private Long leaderUserId;
+
+    /**
      * 子部门选项集合（无子节点时返回空集合）
      */
     @Builder.Default

@@ -9,6 +9,8 @@ import io.github.atengk.boot.core.model.PageResult;
 import io.github.atengk.boot.mybatisplus.util.PageUtil;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
 import io.github.atengk.solid.common.result.CommonBizResultCode;
+import io.github.atengk.solid.common.spi.notice.NoticeSendCommand;
+import io.github.atengk.solid.common.spi.notice.NoticeSendService;
 import io.github.atengk.solid.ext.notice.entity.ExtNotice;
 import io.github.atengk.solid.ext.notice.entity.ExtNoticeReceipt;
 import io.github.atengk.solid.ext.notice.enums.ExtNoticeResultCode;
@@ -25,7 +27,6 @@ import io.github.atengk.solid.ext.notice.request.NoticeReceiptQueryRequest;
 import io.github.atengk.solid.ext.notice.request.NoticeSaveRequest;
 import io.github.atengk.solid.ext.notice.spi.NoticeChannelSender;
 import io.github.atengk.solid.ext.notice.spi.NoticeDispatchContext;
-import io.github.atengk.solid.ext.notice.spi.NoticeSendCommand;
 import io.github.atengk.solid.ext.notice.support.ExtNoticeContextSupport;
 import io.github.atengk.solid.ext.notice.support.ExtNoticeReceiptBatchWriter;
 import io.github.atengk.solid.ext.notice.vo.ExtNoticeVO;
@@ -612,6 +613,16 @@ public class ExtNoticeManageService implements NoticeSendService {
                 scheduleAfterCommitDispatch(tenantId, current, recipients);
             }
         });
+    }
+
+    /**
+     * 指示站内通知发送服务已随着 {@code ext-notice} 启用而就绪。
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean isAvailable() {
+        return true;
     }
 
     /**

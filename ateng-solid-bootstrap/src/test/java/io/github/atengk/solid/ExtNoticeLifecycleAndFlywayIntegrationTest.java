@@ -9,6 +9,9 @@ import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
 import io.github.atengk.boot.mybatisplus.context.DataPermissionContextHolder;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.common.spi.notice.NoopNoticeSendService;
+import io.github.atengk.solid.common.spi.notice.NoticeSendCommand;
+import io.github.atengk.solid.common.spi.notice.NoticeSendService;
 import io.github.atengk.solid.ext.notice.entity.ExtNotice;
 import io.github.atengk.solid.ext.notice.enums.NoticeLevelEnum;
 import io.github.atengk.solid.ext.notice.enums.NoticeStatusEnum;
@@ -16,10 +19,8 @@ import io.github.atengk.solid.ext.notice.enums.NoticeTargetTypeEnum;
 import io.github.atengk.solid.ext.notice.enums.NoticeTypeEnum;
 import io.github.atengk.solid.ext.notice.job.ExtNoticeScheduleJob;
 import io.github.atengk.solid.ext.notice.mapper.ExtNoticeMapper;
-import io.github.atengk.solid.ext.notice.service.NoticeSendService;
 import io.github.atengk.solid.ext.notice.spi.NoticeChannelSender;
 import io.github.atengk.solid.ext.notice.spi.NoticeDispatchContext;
-import io.github.atengk.solid.ext.notice.spi.NoticeSendCommand;
 import io.github.atengk.solid.system.entity.SysUser;
 import io.github.atengk.solid.system.mapper.SysRoleMapper;
 import io.github.atengk.solid.system.mapper.SysRoleMenuMapper;
@@ -94,6 +95,17 @@ class ExtNoticeLifecycleAndFlywayIntegrationTest {
                     .doesNotContainKey("extNoticeFlywayRegistration");
             assertThat(ctx.containsBean("extNoticeController")).isFalse();
             assertThat(ctx.containsBean("extNoticeScheduleJob")).isFalse();
+
+            NoticeSendService disabledNoticeSendService = ctx.getBean(NoticeSendService.class);
+            assertThat(disabledNoticeSendService).isInstanceOf(NoopNoticeSendService.class);
+            assertThat(disabledNoticeSendService.isAvailable()).isFalse();
+            assertThat(disabledNoticeSendService.sendNotice(NoticeSendCommand.builder()
+                    .tenantId(0L)
+                    .title("关闭态静默测试")
+                    .content("应当直接跳过并返回 null")
+                    .targetType(NoticeTargetTypeEnum.USER.getCode())
+                    .targetIds(List.of(1L))
+                    .build())).isNull();
 
             JdbcTemplate jdbc = ctx.getBean(JdbcTemplate.class);
             Integer tableCount = jdbc.queryForObject(
@@ -368,6 +380,7 @@ class ExtNoticeLifecycleAndFlywayIntegrationTest {
             // 6. 内部 NoticeSendService 与 NoticeChannelSender SPI 事务后派发验证
             RecordingChannelSender spySender = ctx.getBean(RecordingChannelSender.class);
             NoticeSendService sendService = ctx.getBean(NoticeSendService.class);
+            assertThat(sendService.isAvailable()).isTrue();
             Long internalNoticeId = sendService.sendNotice(NoticeSendCommand.builder()
                     .tenantId(tenantId)
                     .title("内部审批提醒")

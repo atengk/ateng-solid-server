@@ -78,4 +78,27 @@ public interface RemoteRecipientService {
      * @return 去重且合法有效的用户主键列表（最多返回 {@code limit} 条）；入参为空或无匹配时返回空集合
      */
     List<Long> resolveActiveUserIdsByUserIds(Long tenantId, List<Long> userIds, int limit);
+
+    /**
+     * 解析指定租户内某个部门当前的有效负责人用户主键（校验部门启用未删且负责人用户启用未删、归属同租户）。
+     *
+     * @param tenantId 显式定界的租户主键，不可为 {@code null}
+     * @param deptId   目标部门主键，不可为 {@code null}
+     * @return 合法在职负责人用户主键；部门/负责人不存在、已停用或已删除时返回 {@code null}
+     */
+    Long resolveDeptLeaderUserId(Long tenantId, Long deptId);
+
+    /**
+     * 解析指定用户所属部门起算的连续汇报线部门负责人有序列表（由近及远逐级上溯祖先部门）。
+     *
+     * @param tenantId        显式定界的租户主键，不可为 {@code null}
+     * @param userId          起始用户主键（通常为流程发起人），不可为 {@code null}
+     * @param maxDepth        最多解析返回的上级层级数（小于等于 0 返回空列表，服务端限制上界不超过 10）
+     * @param skipSelf        若部门负责人恰好为 {@code userId} 本人，是否自动跳过并继续向父部门上溯
+     * @param skipEmptyUpward 当某级部门未设负责人或负责人已停用/离职时，是否跳过该级继续向更高层祖先部门递补；
+     *                        为 {@code false} 时若遇中间部门有效负责人缺失则停止继续上溯
+     * @return 去重且按汇报层级从低到高排序的有效负责人用户主键列表（均校验同租户在职未删；无匹配返回空集合）
+     */
+    List<Long> resolveReportingLineLeaderIds(Long tenantId, Long userId, int maxDepth,
+                                             boolean skipSelf, boolean skipEmptyUpward);
 }

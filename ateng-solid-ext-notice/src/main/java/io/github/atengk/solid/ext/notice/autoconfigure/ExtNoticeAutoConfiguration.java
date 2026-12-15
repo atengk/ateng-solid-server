@@ -29,6 +29,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigureAfter;
+import org.springframework.boot.autoconfigure.AutoConfigureBefore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -57,6 +58,7 @@ import java.util.Set;
  */
 @AutoConfiguration
 @AutoConfigureAfter(name = "io.github.atengk.boot.realtime.autoconfigure.AtengRealtimeAutoConfiguration")
+@AutoConfigureBefore(name = "io.github.atengk.solid.common.autoconfigure.NoticeCommonAutoConfiguration")
 @EnableConfigurationProperties(SolidExtNoticeProperties.class)
 public class ExtNoticeAutoConfiguration {
 

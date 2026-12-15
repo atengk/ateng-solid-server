@@ -66,7 +66,8 @@ public class RemoteRecipientServiceImpl implements RemoteRecipientService {
         }
         List<SysDept> activeDepts = runScopedRead(tenantId, () -> sysDeptMapper.selectList(
                 Wrappers.<SysDept>lambdaQuery()
-                        .select(SysDept::getId, SysDept::getParentId, SysDept::getDeptName, SysDept::getSort)
+                        .select(SysDept::getId, SysDept::getParentId, SysDept::getDeptName,
+                                SysDept::getSort, SysDept::getLeaderUserId)
                         .eq(SysDept::getTenantId, tenantId)
                         .eq(SysDept::getStatus, CommonStatusEnum.NORMAL.getCode())
                         .orderByAsc(SysDept::getSort)
@@ -256,6 +257,35 @@ public class RemoteRecipientServiceImpl implements RemoteRecipientService {
         return ordered.isEmpty() ? Collections.emptyList() : List.copyOf(ordered);
     }
 
+    @Override
+    public Long resolveDeptLeaderUserId(Long tenantId, Long deptId) {
+        if (tenantId == null || deptId == null || deptId <= 0L) {
+            return null;
+        }
+        return runScopedRead(tenantId, () ->
+                RecipientOrgHierarchySupport.resolveDeptLeaderUserId(tenantId, deptId, sysDeptMapper, sysUserMapper)
+        );
+    }
+
+    @Override
+    public List<Long> resolveReportingLineLeaderIds(
+            Long tenantId,
+            Long userId,
+            int maxDepth,
+            boolean skipSelf,
+            boolean skipEmptyUpward
+    ) {
+        if (tenantId == null || userId == null || userId <= 0L || maxDepth <= 0) {
+            return Collections.emptyList();
+        }
+        return runScopedRead(tenantId, () ->
+                RecipientOrgHierarchySupport.resolveReportingLineLeaderIds(
+                        tenantId, userId, maxDepth, skipSelf, skipEmptyUpward,
+                        sysDeptMapper, sysUserMapper, DB_BATCH_SIZE
+                )
+        );
+    }
+
     private List<Long> collectKeysetActiveUserIds(
             List<Long> filterIds,
             int limit,
@@ -439,6 +469,7 @@ public class RemoteRecipientServiceImpl implements RemoteRecipientService {
                 .parentId(node.getParentId())
                 .deptName(node.getDeptName())
                 .sort(node.getSort())
+                .leaderUserId(node.getLeaderUserId())
                 .children(children)
                 .build();
     }

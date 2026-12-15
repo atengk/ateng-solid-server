@@ -1,26 +1,29 @@
-package io.github.atengk.solid.ext.notice.spi;
+package io.github.atengk.solid.common.spi.notice;
 
-import io.github.atengk.solid.ext.notice.enums.NoticeLevelEnum;
-import io.github.atengk.solid.ext.notice.enums.NoticeTypeEnum;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.io.Serial;
+import java.io.Serializable;
 import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * 内部业务域发信命令参数（默认体裁为站内信 {@link NoticeTypeEnum#MESSAGE}）。
+ * 内部业务域站内通知投递命令（纯 Java 载荷，零 {@code ext-notice} 枚举强依赖）。
  *
  * @author Ateng
- * @since 2026-12-05
+ * @since 2026-12-15
  */
 @Data
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class NoticeSendCommand {
+public class NoticeSendCommand implements Serializable {
+
+    @Serial
+    private static final long serialVersionUID = 1L;
 
     /**
      * 目标租户主键（为空时回退当前上下文生效租户）
@@ -38,29 +41,29 @@ public class NoticeSendCommand {
     private String content;
 
     /**
-     * 通知体裁（默认 MESSAGE 站内信）
+     * 通知体裁编码（默认 {@code MESSAGE}，可选 {@code ANNOUNCEMENT}）
      */
     @Builder.Default
-    private String noticeType = NoticeTypeEnum.MESSAGE.getCode();
+    private String noticeType = "MESSAGE";
 
     /**
-     * 重要程度（默认 NORMAL）
+     * 重要程度编码（默认 {@code NORMAL}，可选 {@code IMPORTANT} / {@code URGENT}）
      */
     @Builder.Default
-    private String level = NoticeLevelEnum.NORMAL.getCode();
+    private String level = "NORMAL";
 
     /**
-     * 投递范围（ALL / DEPT / ROLE / USER，必填）
+     * 投递范围（{@code ALL} / {@code DEPT} / {@code ROLE} / {@code USER}，必填）
      */
     private String targetType;
 
     /**
-     * 定向目标主键列表（ALL 时可空）
+     * 定向目标主键列表（投递范围为 {@code ALL} 时可空）
      */
     private List<Long> targetIds;
 
     /**
-     * 可选站内相对路由
+     * 可选站内相对路由（如 {@code /ext/workflow/workbench}）
      */
     private String bizUrl;
 
