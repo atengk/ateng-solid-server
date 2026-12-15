@@ -45,6 +45,8 @@
         <module>ateng-solid-ext-sso-server-api</module>
         <module>ateng-solid-ext-sso-server-auth</module>
         <module>ateng-solid-ext-sso-server-storage</module>
+        <module>ateng-solid-ext-workflow-api</module>
+        <module>ateng-solid-ext-workflow</module>
         <module>ateng-solid-bootstrap</module>
         <module>ateng-solid-cloud</module>
     </modules>
@@ -215,6 +217,16 @@
             <dependency>
                 <groupId>io.github.atengk</groupId>
                 <artifactId>ateng-solid-ext-sso-server-storage</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.atengk</groupId>
+                <artifactId>ateng-solid-ext-workflow-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.atengk</groupId>
+                <artifactId>ateng-solid-ext-workflow</artifactId>
                 <version>${project.version}</version>
             </dependency>
 

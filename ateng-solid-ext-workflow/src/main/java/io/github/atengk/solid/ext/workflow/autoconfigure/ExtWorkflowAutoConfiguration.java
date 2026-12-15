@@ -1,0 +1,506 @@
+package io.github.atengk.solid.ext.workflow.autoconfigure;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
+import io.github.atengk.boot.storage.properties.StorageProperties;
+import io.github.atengk.boot.storage.template.StorageOperations;
+import io.github.atengk.boot.workflow.properties.WorkflowProperties;
+import io.github.atengk.boot.workflow.spi.WorkflowAssigneeResolver;
+import io.github.atengk.boot.workflow.spi.WorkflowOperatorProvider;
+import io.github.atengk.boot.workflow.spi.WorkflowServiceTaskHandler;
+import io.github.atengk.boot.workflow.spi.WorkflowTenantProvider;
+import io.github.atengk.boot.workflow.spi.repository.CcRecordRepository;
+import io.github.atengk.boot.workflow.spi.repository.ProcessDefinitionVersionRepository;
+import io.github.atengk.boot.workflow.spi.repository.ProcessInstanceRepository;
+import io.github.atengk.boot.workflow.spi.repository.WorkflowTaskRepository;
+import io.github.atengk.boot.workflow.template.WorkflowTemplate;
+import io.github.atengk.solid.common.event.DomainEventPublisher;
+import io.github.atengk.solid.common.properties.SolidTenantProperties;
+import io.github.atengk.solid.common.spi.extension.ExtensionFlywayConventions;
+import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.ext.workflow.api.properties.SolidExtWorkflowProperties;
+import io.github.atengk.solid.ext.workflow.api.service.RemoteWorkflowService;
+import io.github.atengk.solid.ext.workflow.attachment.DefaultWorkflowAttachmentUploadSessionStore;
+import io.github.atengk.solid.ext.workflow.attachment.RedisWorkflowAttachmentUploadSessionStore;
+import io.github.atengk.solid.ext.workflow.attachment.WorkflowAttachmentSecurityGuard;
+import io.github.atengk.solid.ext.workflow.attachment.WorkflowAttachmentService;
+import io.github.atengk.solid.ext.workflow.attachment.WorkflowAttachmentUploadSessionStore;
+import io.github.atengk.solid.ext.workflow.guard.ExtWorkflowProdFailFastGuard;
+import io.github.atengk.solid.ext.workflow.handler.AmountRiskTagServiceTaskHandler;
+import io.github.atengk.solid.ext.workflow.mapper.ExtWfAttachmentMapper;
+import io.github.atengk.solid.ext.workflow.preset.WorkflowPresetLibrary;
+import io.github.atengk.solid.ext.workflow.resolver.SolidWorkflowAssigneeResolver;
+import io.github.atengk.solid.ext.workflow.scheduler.LocalWorkflowDistributedLock;
+import io.github.atengk.solid.ext.workflow.scheduler.RedisWorkflowDistributedLock;
+import io.github.atengk.solid.ext.workflow.scheduler.WorkflowAttachmentCleanupScheduler;
+import io.github.atengk.solid.ext.workflow.scheduler.WorkflowDistributedLock;
+import io.github.atengk.solid.ext.workflow.security.WorkflowFormReadMasker;
+import io.github.atengk.solid.ext.workflow.security.WorkflowInstanceAccessGuard;
+import io.github.atengk.solid.ext.workflow.service.DefaultRemoteWorkflowService;
+import io.github.atengk.solid.ext.workflow.spi.SolidWorkflowOperatorProvider;
+import io.github.atengk.solid.ext.workflow.spi.SolidWorkflowTenantProvider;
+import io.github.atengk.solid.ext.workflow.support.WorkflowNodePolicySupport;
+import io.github.atengk.solid.ext.workflow.validator.WorkflowDefinitionValidator;
+import io.github.atengk.solid.system.api.service.RemoteRecipientService;
+import org.mybatis.spring.annotation.MapperScan;
+import org.springframework.beans.factory.ListableBeanFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
+import org.springframework.core.env.Environment;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.scheduling.annotation.EnableScheduling;
+
+import java.time.Clock;
+
+/**
+ * {@code ext-workflow} 轻量审批工作流核心自动装配入口。
+ * <p>
+ * 默认关闭时仅绑定配置属性，零 Mapper、零单轨 Flyway 迁移、零定时器与零引擎 SPI 覆盖；
+ * 开启后排在 {@code AtengWorkflowAutoConfiguration} 之前覆盖多租户/操作人 SPI 并装配全部安全核心，
+ * 注册顺位 {@code 190} 的单轨双库 {@code ext_workflow} Flyway 迁移与受套餐门禁约束的扩展描述符。
+ * </p>
+ *
+ * @author Ateng
+ * @since 2026-12-15
+ */
+@AutoConfiguration(
+        beforeName = "io.github.atengk.boot.workflow.autoconfigure.AtengWorkflowAutoConfiguration",
+        afterName = {
+                "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration",
+                "io.github.atengk.boot.mybatisplus.autoconfigure.AtengMybatisPlusAutoConfiguration"
+        }
+)
+@EnableConfigurationProperties(SolidExtWorkflowProperties.class)
+public class ExtWorkflowAutoConfiguration {
+
+    /**
+     * 扩展唯一标识
+     */
+    public static final String EXTENSION_ID = "workflow";
+
+    /**
+     * 单轨工作流数据库迁移执行顺位（190，排在 task-center 180 之后与 audit-diff 200 之前）
+     */
+    public static final int WORKFLOW_FLYWAY_ORDER = ExtensionFlywayConventions.DEFAULT_MODULE_ORDER + 90;
+
+    /**
+     * 工作流扩展启用态全量核心装配配置。
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnProperty(prefix = "ateng.solid.ext.workflow", name = "enabled", havingValue = "true")
+    @MapperScan("io.github.atengk.solid.ext.workflow.mapper")
+    static class EnabledWorkflowConfiguration {
+
+        /**
+         * 注册单轨双库工作流 Flyway 迁移模块（顺位 {@code 190}，基线 {@code 0}）。
+         *
+         * @return {@link FlywayModuleRegistration}
+         */
+        @Bean
+        @ConditionalOnClass(FlywayModuleRegistration.class)
+        public FlywayModuleRegistration extWorkflowFlywayRegistration() {
+            return FlywayModuleRegistration.builder(ExtensionFlywayConventions.moduleName(EXTENSION_ID))
+                    .locations(ExtensionFlywayConventions.migrationLocation(EXTENSION_ID))
+                    .table(ExtensionFlywayConventions.historyTableName(EXTENSION_ID))
+                    .baselineOnMigrate(true)
+                    .baselineVersion(ExtensionFlywayConventions.DEFAULT_BASELINE_VERSION)
+                    .order(WORKFLOW_FLYWAY_ORDER)
+                    .build();
+        }
+
+        /**
+         * 注册审批工作流扩展能力描述符 Bean（受租户套餐菜单边界管控、不向登录前暴露、双轨前端可用）。
+         *
+         * @return {@link SolidExtensionDescriptor}
+         */
+        @Bean
+        @ConditionalOnMissingBean(name = "extWorkflowDescriptor")
+        public SolidExtensionDescriptor extWorkflowDescriptor() {
+            return new SolidExtensionDescriptor() {
+                @Override
+                public String getExtensionId() {
+                    return EXTENSION_ID;
+                }
+
+                @Override
+                public boolean exposeBeforeLogin() {
+                    return false;
+                }
+
+                @Override
+                public boolean isMonolithOnlyForFrontend() {
+                    return false;
+                }
+
+                @Override
+                public boolean isTenantPackageGated() {
+                    return true;
+                }
+            };
+        }
+
+        /**
+         * 注册覆盖底座默认值的多租户上下文提供者 SPI。
+         *
+         * @param tenantPropertiesProvider 全局多租户配置提供器
+         * @return {@link WorkflowTenantProvider}
+         */
+        @Bean
+        @ConditionalOnMissingBean(WorkflowTenantProvider.class)
+        public WorkflowTenantProvider solidWorkflowTenantProvider(
+                ObjectProvider<SolidTenantProperties> tenantPropertiesProvider
+        ) {
+            return new SolidWorkflowTenantProvider(tenantPropertiesProvider);
+        }
+
+        /**
+         * 注册覆盖底座默认值的操作人上下文提供者 SPI。
+         *
+         * @return {@link WorkflowOperatorProvider}
+         */
+        @Bean
+        @ConditionalOnMissingBean(WorkflowOperatorProvider.class)
+        public WorkflowOperatorProvider solidWorkflowOperatorProvider() {
+            return new SolidWorkflowOperatorProvider();
+        }
+
+        /**
+         * 注册接管全部 7 类选人方式的安全选人解析器。
+         *
+         * @param remoteRecipientService 跨模块收件人与汇报线解析服务
+         * @param properties             工作流扩展配置属性
+         * @return {@link SolidWorkflowAssigneeResolver}
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public SolidWorkflowAssigneeResolver solidWorkflowAssigneeResolver(
+                RemoteRecipientService remoteRecipientService,
+                SolidExtWorkflowProperties properties
+        ) {
+            return new SolidWorkflowAssigneeResolver(remoteRecipientService, properties);
+        }
+
+        /**
+         * 注册内置金额风控打标服务节点处理器（{@code workflow_amount_risk_tag}）。
+         *
+         * @return {@link AmountRiskTagServiceTaskHandler}
+         */
+        @Bean
+        @ConditionalOnMissingBean(name = "amountRiskTagServiceTaskHandler")
+        public AmountRiskTagServiceTaskHandler amountRiskTagServiceTaskHandler() {
+            return new AmountRiskTagServiceTaskHandler();
+        }
+
+        /**
+         * 注册节点动作策略与发起范围校验器。
+         *
+         * @param remoteRecipientService 跨模块收件人与组织展开服务
+         * @return {@link WorkflowNodePolicySupport}
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public WorkflowNodePolicySupport workflowNodePolicySupport(RemoteRecipientService remoteRecipientService) {
+            return new WorkflowNodePolicySupport(remoteRecipientService);
+        }
+
+        /**
+         * 注册流程定义发布与干跑全量强校验器。
+         *
+         * @param extProperties              工作流扩展属性
+         * @param workflowPropertiesProvider 底座引擎属性提供器
+         * @param objectMapperProvider       JSON 序列化器提供器
+         * @param handlersProvider           已注册服务节点处理器提供器
+         * @return {@link WorkflowDefinitionValidator}
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public WorkflowDefinitionValidator workflowDefinitionValidator(
+                SolidExtWorkflowProperties extProperties,
+                ObjectProvider<WorkflowProperties> workflowPropertiesProvider,
+                ObjectProvider<ObjectMapper> objectMapperProvider,
+                ObjectProvider<WorkflowServiceTaskHandler> handlersProvider
+        ) {
+            return new WorkflowDefinitionValidator(
+                    extProperties,
+                    workflowPropertiesProvider.getIfAvailable(WorkflowProperties::new),
+                    objectMapperProvider.getIfAvailable(ObjectMapper::new),
+                    handlersProvider
+            );
+        }
+
+        /**
+         * 注册流程实例防越权（IDOR）守卫。
+         *
+         * @param taskRepository     任务仓储 SPI
+         * @param ccRecordRepository 抄送记录仓储 SPI
+         * @return {@link WorkflowInstanceAccessGuard}
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public WorkflowInstanceAccessGuard workflowInstanceAccessGuard(
+                WorkflowTaskRepository taskRepository,
+                CcRecordRepository ccRecordRepository
+        ) {
+            return new WorkflowInstanceAccessGuard(taskRepository, ccRecordRepository);
+        }
+
+        /**
+         * 注册读侧四视角 HIDDEN 字段剥离仲裁器。
+         *
+         * @return {@link WorkflowFormReadMasker}
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public WorkflowFormReadMasker workflowFormReadMasker() {
+            return new WorkflowFormReadMasker();
+        }
+
+        /**
+         * 注册内置只读示范预设模板库。
+         *
+         * @return {@link WorkflowPresetLibrary}
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public WorkflowPresetLibrary workflowPresetLibrary() {
+            return new WorkflowPresetLibrary();
+        }
+
+        /**
+         * 注册审批附件独立安全守卫。
+         *
+         * @param properties 工作流扩展属性
+         * @return {@link WorkflowAttachmentSecurityGuard}
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public WorkflowAttachmentSecurityGuard workflowAttachmentSecurityGuard(
+                SolidExtWorkflowProperties properties
+        ) {
+            return new WorkflowAttachmentSecurityGuard(properties);
+        }
+
+        /**
+         * 仅在容器存在 {@code StringRedisTemplate} 时注册 Redis 分布式上传会话存储与分布式清理锁。
+         */
+        @Configuration(proxyBeanMethods = false)
+        @ConditionalOnClass(name = "org.springframework.data.redis.core.StringRedisTemplate")
+        @ConditionalOnBean(type = "org.springframework.data.redis.core.StringRedisTemplate")
+        static class RedisInfrastructureConfiguration {
+
+            /**
+             * 注册 Redis 原子 Lua 审批附件上传会话存储委托。
+             *
+             * @param redisTemplate        StringRedisTemplate
+             * @param objectMapperProvider JSON 序列化器提供器
+             * @return {@link RedisWorkflowAttachmentUploadSessionStore}
+             */
+            @Bean(name = "redisWorkflowAttachmentUploadSessionStore")
+            public WorkflowAttachmentUploadSessionStore redisWorkflowAttachmentUploadSessionStore(
+                    StringRedisTemplate redisTemplate,
+                    ObjectProvider<ObjectMapper> objectMapperProvider
+            ) {
+                return new RedisWorkflowAttachmentUploadSessionStore(
+                        redisTemplate,
+                        objectMapperProvider.getIfAvailable(ObjectMapper::new)
+                );
+            }
+
+            /**
+             * 注册 Redis 分布式清理锁。
+             *
+             * @param redisTemplate StringRedisTemplate
+             * @return {@link WorkflowDistributedLock}
+             */
+            @Bean
+            @Primary
+            @ConditionalOnMissingBean(WorkflowDistributedLock.class)
+            public WorkflowDistributedLock redisWorkflowDistributedLock(StringRedisTemplate redisTemplate) {
+                return new RedisWorkflowDistributedLock(redisTemplate);
+            }
+        }
+
+        /**
+         * 注册主上传会话存储路由门面（优先 Redis 原子委托，未启用 Redis 时降级有界内存）。
+         *
+         * @param environmentProvider 环境提供器
+         * @param redisDelegate       Redis 会话委托提供器
+         * @return {@link WorkflowAttachmentUploadSessionStore}
+         */
+        @Bean
+        @Primary
+        @ConditionalOnMissingBean(name = "workflowAttachmentUploadSessionStore")
+        public WorkflowAttachmentUploadSessionStore workflowAttachmentUploadSessionStore(
+                ObjectProvider<Environment> environmentProvider,
+                @Qualifier("redisWorkflowAttachmentUploadSessionStore")
+                ObjectProvider<WorkflowAttachmentUploadSessionStore> redisDelegate
+        ) {
+            return new DefaultWorkflowAttachmentUploadSessionStore(
+                    environmentProvider,
+                    redisDelegate.getIfAvailable()
+            );
+        }
+
+        /**
+         * 注册单机/离线测试用分布式锁兜底实现。
+         *
+         * @return {@link WorkflowDistributedLock}
+         */
+        @Bean
+        @ConditionalOnMissingBean(WorkflowDistributedLock.class)
+        public WorkflowDistributedLock localWorkflowDistributedLock() {
+            return new LocalWorkflowDistributedLock();
+        }
+
+        /**
+         * 注册审批附件受控上传、CAS 防嫁接绑定与防越权下载服务。
+         *
+         * @param properties                扩展配置属性
+         * @param securityGuard             附件安全守卫
+         * @param sessionStore              上传会话存储
+         * @param attachmentMapper          附件台账 Mapper
+         * @param instanceRepository        流程实例仓储
+         * @param versionRepository         流程版本仓储
+         * @param accessGuard               IDOR 访问守卫
+         * @param formReadMasker            读侧字段剥离仲裁器
+         * @param storageOperationsProvider 对象存储门面提供器
+         * @param storagePropertiesProvider 存储驱动配置提供器
+         * @param clockProvider             可选时钟提供器
+         * @return {@link WorkflowAttachmentService}
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public WorkflowAttachmentService workflowAttachmentService(
+                SolidExtWorkflowProperties properties,
+                WorkflowAttachmentSecurityGuard securityGuard,
+                WorkflowAttachmentUploadSessionStore sessionStore,
+                ExtWfAttachmentMapper attachmentMapper,
+                ProcessInstanceRepository instanceRepository,
+                ProcessDefinitionVersionRepository versionRepository,
+                WorkflowInstanceAccessGuard accessGuard,
+                WorkflowFormReadMasker formReadMasker,
+                ObjectProvider<StorageOperations> storageOperationsProvider,
+                ObjectProvider<StorageProperties> storagePropertiesProvider,
+                ObjectProvider<Clock> clockProvider
+        ) {
+            return new WorkflowAttachmentService(
+                    properties,
+                    securityGuard,
+                    sessionStore,
+                    attachmentMapper,
+                    instanceRepository,
+                    versionRepository,
+                    accessGuard,
+                    formReadMasker,
+                    storageOperationsProvider,
+                    storagePropertiesProvider,
+                    clockProvider.getIfAvailable(Clock::systemDefaultZone)
+            );
+        }
+
+        /**
+         * 注册每日低峰草稿孤儿附件清理与临时前缀兜底清扫调度器。
+         *
+         * @param attachmentMapper          附件台账 Mapper
+         * @param properties                扩展配置属性
+         * @param distributedLock           分布式锁
+         * @param storageOperationsProvider 对象存储门面提供器
+         * @param clockProvider             可选时钟提供器
+         * @return {@link WorkflowAttachmentCleanupScheduler}
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public WorkflowAttachmentCleanupScheduler workflowAttachmentCleanupScheduler(
+                ExtWfAttachmentMapper attachmentMapper,
+                SolidExtWorkflowProperties properties,
+                WorkflowDistributedLock distributedLock,
+                ObjectProvider<StorageOperations> storageOperationsProvider,
+                ObjectProvider<Clock> clockProvider
+        ) {
+            return new WorkflowAttachmentCleanupScheduler(
+                    attachmentMapper,
+                    properties,
+                    distributedLock,
+                    storageOperationsProvider,
+                    clockProvider.getIfAvailable(Clock::systemDefaultZone)
+            );
+        }
+
+        /**
+         * 注册跨模块远程审批工作流服务默认实现。
+         *
+         * @param workflowTemplate      工作流编程门面
+         * @param versionRepository     发布版本仓储
+         * @param instanceRepository    运行实例仓储
+         * @param nodePolicySupport     节点动作与发起范围校验器
+         * @param assigneeResolver      全量选人守卫
+         * @param attachmentService     附件防嫁接服务
+         * @param domainEventPublisher  领域事件发布器
+         * @return {@link RemoteWorkflowService}
+         */
+        @Bean
+        @ConditionalOnMissingBean(RemoteWorkflowService.class)
+        public RemoteWorkflowService defaultRemoteWorkflowService(
+                WorkflowTemplate workflowTemplate,
+                ProcessDefinitionVersionRepository versionRepository,
+                ProcessInstanceRepository instanceRepository,
+                WorkflowNodePolicySupport nodePolicySupport,
+                SolidWorkflowAssigneeResolver assigneeResolver,
+                WorkflowAttachmentService attachmentService,
+                DomainEventPublisher domainEventPublisher
+        ) {
+            return new DefaultRemoteWorkflowService(
+                    workflowTemplate,
+                    versionRepository,
+                    instanceRepository,
+                    nodePolicySupport,
+                    assigneeResolver,
+                    attachmentService,
+                    domainEventPublisher
+            );
+        }
+
+        /**
+         * 注册生产环境启动期 Fail-Fast 防呆守卫。
+         *
+         * @param extProperties              工作流扩展属性
+         * @param environment                Spring 环境对象
+         * @param beanFactory                容器 Bean 工厂
+         * @param workflowPropertiesProvider 底座引擎属性提供器
+         * @return {@link ExtWorkflowProdFailFastGuard}
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public ExtWorkflowProdFailFastGuard extWorkflowProdFailFastGuard(
+                SolidExtWorkflowProperties extProperties,
+                Environment environment,
+                ListableBeanFactory beanFactory,
+                ObjectProvider<WorkflowProperties> workflowPropertiesProvider
+        ) {
+            return new ExtWorkflowProdFailFastGuard(
+                    extProperties,
+                    environment,
+                    beanFactory,
+                    workflowPropertiesProvider
+            );
+        }
+    }
+
+    /**
+     * 仅在工作流扩展启用时激活 Spring 定时调度，驱动草稿态孤儿附件低峰清理。
+     */
+    @Configuration(proxyBeanMethods = false)
+    @EnableScheduling
+    @ConditionalOnProperty(prefix = "ateng.solid.ext.workflow", name = "enabled", havingValue = "true")
+    static class WorkflowSchedulingConfiguration {
+    }
+}

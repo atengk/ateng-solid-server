@@ -27,6 +27,8 @@
 - **[Ext Message 多通道消息中心](./ateng-solid-ext-message/CONTEXT.md)**（`ateng-solid-ext-message`）：Wave 3 外部触达模板与台账中心扩展（`/admin/ext/message/**`，错误码段 `118000~118999`、独立 Flyway `ext_message` 顺位 `170` 与三表 + 种子 `57000~57005`），收敛企微/钉钉/飞书/SMS/EMAIL 五类通道、双列密文与留空编辑、扁平 `${var}` 权威预览、零 PII 在职选人与 `platform_shared` 仅限 SMS/EMAIL 受控兜底、及基于根行 CAS 的不可变人工重发闭环；单体挂 `bootstrap`、Cloud 挂 `cloud-system`（网关 `solid-ext-message`），与 `ext-auth-otp` 协同共享 `ateng-boot-{sms,mail}` 底座。
 - **[Ext Task Center 异步任务中心](./ateng-solid-ext-task-center/CONTEXT.md)**（`ateng-solid-ext-task-center`）：Wave 3 P1 通用异步导入导出与长耗时任务中心扩展（`/admin/ext/task-center/**`，错误码段 `119001~119018`、独立 Flyway `ext_task_center` 顺位 `180` 与 `ext_async_task` 单表 + 种子 `58000~58002`），承载 `PRESIGNED_SINGLE`/`PRESIGNED_MULTIPART`/`SERVER_PROXY` 三模自适应上传与提交一步消费安全闸、Java 虚拟线程受管执行引擎（开跑前零密文安全复核、`[B65]` 超管透传、5 分钟分布式租约与 60 秒续租、跨实例 Redis Pub/Sub 取消及两类孤儿自愈）、双层视角隔离（`/my/**` 自服务 + `/manage/**` 只读治理禁下载重跑）、`StrictEncrypt` 参数加密、只读不可变重跑、每日低峰三级清理（含 `[B67]` 前缀清扫）及 `prod` 启动 Fail-Fast 防线；单体挂 `bootstrap`、Cloud 挂 `cloud-system`（网关 `solid-ext-task-center` 与 `solid-storage-local` `60s` 响应超时）。
 - **[Ext Audit Diff 数据变更审计](./ateng-solid-ext-audit-diff/CONTEXT.md)**（`ateng-solid-ext-audit-diff`）：Wave 3 P1 字段级前后数据变更 Diff 审计扩展（只读 `/admin/ext/audit-diff/**`，错误码段 `121001~121006`、独立双库 Flyway `ext_audit_diff` 顺位 `200` 与 `ext_audit_diff` 只读单表 + 种子 `60000~60001`），基于 `ateng-boot-audit-diff` 与 `common/spi/audit`（`AuditDiffService`/`NoopAuditDiffService`）实现单开关自动装配联动（`ExtAuditDiffEnvironmentPostProcessor`）、8 大治理域（10 项 `bizType`）事务提交后异步直落与三道永久不可逆安全防线（`@AuditDiffField` / `SysConfigDiffFieldRedactor` / `AuditDiffItemAssembler` 对 PII `MASKED`、改密 `***[ENCRYPTED_CHANGED]`、敏感配置 `***[PROTECTED]` 遮罩）、重名菜单上下文译文、个人中心 `ownerTenantId=0` 观察隔离、每日 `03:50` 分布式锁分批清理与 `prod` 按需 Fail-Fast 守卫；单体挂 `bootstrap`、Cloud 挂 `cloud-system`（网关 `solid-ext-audit-diff`）。
+- **[Ext Workflow 纯契约](./ateng-solid-ext-workflow-api/CONTEXT.md)**（`ateng-solid-ext-workflow-api`）：Wave 3 P1 轻量审批工作流纯 Java 契约切片（错误码段 `120001~120025`，零 Web/ORM/Flyway/Dubbo 侵入），定义 `RemoteWorkflowService`、`WorkflowRemoteStartCommand`、普通 `Long` 视图 DTO、`WorkflowStatusChangedEvent`、`SolidWorkflowServiceTaskHandler`、`WorkflowCategoryEnum`（`workflowCategory`）、`SolidExtWorkflowProperties` 与单开关联动环境处理器 `ExtWorkflowEnvironmentPostProcessor`。
+- **[Ext Workflow 轻量审批工作流](./ateng-solid-ext-workflow/CONTEXT.md)**（`ateng-solid-ext-workflow`）：Wave 3 P1 轻量审批工作流业务与安全内核扩展（单轨双库 Flyway `ext_workflow` 顺位 `190` 建 7 张 `ext_wf_*` 引擎物理表与第 8 表 `ext_wf_attachment` + `59000~59401` 菜单权限种子；零 `ext-file` 耦合三模安全附件与 `DRAFT->BOUND` CAS 防嫁接、全 7 类选人守卫、节点动作与发起范围策略、14+3 规范表单发布强校验、4 视角 `HIDDEN` 读侧仲裁、内置 `workflow_amount_risk_tag` 与 2 套只读预设模板及 `prod` 启动 Fail-Fast 守卫），仅消费 `common`、`system-api` 与 `ext-workflow-api`。
 - **[Ext SSO Server 纯契约](./ateng-solid-ext-sso-server-api/CONTEXT.md)**（`ateng-solid-ext-sso-server-api`）：Wave 3 P1 企业统一身份源纯契约切片（错误码段 `122001~122020`，零 Web/ORM/Dubbo/私钥依赖），定义 `RemoteSsoServerRuntimeService` 9 方法零私钥契约、`SolidExtSsoServerProperties`、`SsoRuntimeSyncEvent` 与 `ExtSsoServerEnvironmentPostProcessor`。
 - **[Ext SSO Server 协议引擎](./ateng-solid-ext-sso-server-auth/CONTEXT.md)**（`ateng-solid-ext-sso-server-auth`）：绝对无库、零 ORM、零私钥的 OAuth 2.0 / OIDC 1.0 Core 协议切片，挂载 7 个标准 RFC/OIDC 端点与 `/admin/ext/sso-server/authorize/{inspect,confirm}` 两阶段同意桥接、方案 A 声明裁剪、运行期 Fail-Closed 复核、登出联动、Pub/Sub 热同步与单体路径级动态 CORS；单体挂 `bootstrap`、Cloud 挂 `cloud-auth`（网关 4 路由 + `anonymous-only-paths` + `C21` 动态 CORS）。
 - **[Ext SSO Server 存储与治理台](./ateng-solid-ext-sso-server-storage/CONTEXT.md)**（`ateng-solid-ext-sso-server-storage`）：持独立双库 Flyway `ext_sso_server`（顺位 `210`）与三表（`ext_sso_client`、`ext_sso_jwk_key`、`ext_sso_user_consent` + 种子 `61000~61007`），托管 RSA-2048 JWK（`StrictEncrypt` 私钥零外泄）、主副双密钥宽限轮换、Redis CORS Set 投影、治理台与个人自助撤权接口；单体挂 `bootstrap`、Cloud 挂 `cloud-system`（暴露 `RemoteSsoServerRuntimeDubboFacade`）。
@@ -60,6 +62,8 @@ flowchart TD
     EXT_SCREEN["ateng-solid-ext-screen<br/>(/admin/ext/screen/** & /public/ext/screen/** · 117xxx)"]
     EXT_MESSAGE["ateng-solid-ext-message<br/>(/admin/ext/message/** · 118xxx)"]
     EXT_TASK_CENTER["ateng-solid-ext-task-center<br/>(/admin/ext/task-center/** · 119xxx)"]
+    EXT_WORKFLOW_API["ateng-solid-ext-workflow-api<br/>(RemoteWorkflowService · 120xxx · 纯契约)"]
+    EXT_WORKFLOW["ateng-solid-ext-workflow<br/>(ext_workflow 顺位190 · ext_wf_*)"]
     EXT_AUDIT_DIFF["ateng-solid-ext-audit-diff<br/>(/admin/ext/audit-diff/** · 121xxx)"]
     EXT_SSO_API["ateng-solid-ext-sso-server-api<br/>(RemoteSsoServerRuntimeService · 122xxx · 零私钥纯契约)"]
     EXT_SSO_AUTH["ateng-solid-ext-sso-server-auth<br/>(/.well-known/* & /oauth2/* & /authorize/* · 无库)"]
@@ -123,6 +127,10 @@ flowchart TD
     EXT_SCREEN -->|仅依赖纯契约| SYS_API
     EXT_MESSAGE -->|仅依赖纯契约| SYS_API
     EXT_TASK_CENTER -->|仅依赖纯契约| SYS_API
+    EXT_WORKFLOW -->|仅依赖纯契约| SYS_API
+    EXT_WORKFLOW -->|消费并实现契约| EXT_WORKFLOW_API
+    EXT_WORKFLOW -->|发布 WorkflowStatusChangedEvent| COMMON
+    EXT_WORKFLOW_API --> COMMON
     EXT_AUDIT_DIFF -->|仅依赖纯契约| SYS_API
     EXT_SSO_AUTH -->|仅依赖纯契约| SYS_API
     EXT_SSO_STORAGE -->|仅依赖纯契约| SYS_API
