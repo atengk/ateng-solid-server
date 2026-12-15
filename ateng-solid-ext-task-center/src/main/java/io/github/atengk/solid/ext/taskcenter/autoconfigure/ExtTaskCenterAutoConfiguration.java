@@ -62,6 +62,8 @@ import org.springframework.core.env.Environment;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.annotation.SchedulingConfigurer;
+import org.springframework.scheduling.config.ScheduledTaskRegistrar;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
@@ -673,6 +675,28 @@ public class ExtTaskCenterAutoConfiguration {
     @Configuration(proxyBeanMethods = false)
     @EnableScheduling
     @ConditionalOnProperty(prefix = "ateng.solid.ext.task-center", name = "enabled", havingValue = "true")
-    static class TaskCenterSchedulingConfiguration {
+    static class TaskCenterSchedulingConfiguration implements SchedulingConfigurer {
+
+        private final ObjectProvider<TaskOrphanRecoveryScheduler> orphanRecoverySchedulerProvider;
+        private final SolidExtTaskCenterProperties taskCenterProperties;
+
+        TaskCenterSchedulingConfiguration(
+                ObjectProvider<TaskOrphanRecoveryScheduler> orphanRecoverySchedulerProvider,
+                SolidExtTaskCenterProperties taskCenterProperties
+        ) {
+            this.orphanRecoverySchedulerProvider = orphanRecoverySchedulerProvider;
+            this.taskCenterProperties = taskCenterProperties;
+        }
+
+        @Override
+        public void configureTasks(ScheduledTaskRegistrar taskRegistrar) {
+            TaskOrphanRecoveryScheduler scheduler = orphanRecoverySchedulerProvider.getIfAvailable();
+            if (scheduler != null) {
+                taskRegistrar.addFixedDelayTask(
+                        scheduler::scheduledRecoverOrphans,
+                        taskCenterProperties.getOrphanScanInterval()
+                );
+            }
+        }
     }
 }

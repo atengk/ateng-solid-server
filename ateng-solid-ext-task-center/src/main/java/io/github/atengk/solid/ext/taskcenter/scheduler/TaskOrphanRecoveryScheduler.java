@@ -15,7 +15,6 @@ import io.github.atengk.solid.ext.taskcenter.properties.SolidExtTaskCenterProper
 import io.github.atengk.solid.ext.taskcenter.support.TaskContextSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.scheduling.annotation.Scheduled;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -53,9 +52,9 @@ public class TaskOrphanRecoveryScheduler {
     private final Clock clock;
 
     /**
-     * 定时触发两类孤儿任务自愈扫描。
+     * 定时触发两类孤儿任务自愈扫描（由 {@code ExtTaskCenterAutoConfiguration} 通过 {@code SchedulingConfigurer} 按
+     * {@code ateng.solid.ext.task-center.orphan-scan-interval} 固定延迟驱动）。
      */
-    @Scheduled(fixedDelayString = "${ateng.solid.ext.task-center.orphan-scan-interval:2m}")
     public void scheduledRecoverOrphans() {
         recoverOrphans();
     }
