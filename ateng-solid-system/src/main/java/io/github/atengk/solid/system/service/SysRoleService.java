@@ -25,6 +25,7 @@ import io.github.atengk.solid.system.support.RbacPrivilegeGuard;
 import io.github.atengk.solid.system.support.RbacPrivilegeGuard.ActorPrivilegeContext;
 import io.github.atengk.solid.system.support.RoleViewSupport;
 import io.github.atengk.solid.system.support.RoleViewSupport.NormalizedRolePayload;
+import io.github.atengk.solid.system.support.SystemAuditDiffRecorder;
 import io.github.atengk.solid.system.support.SystemContextSupport;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
@@ -34,8 +35,10 @@ import org.springframework.util.CollectionUtils;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -58,6 +61,7 @@ public class SysRoleService {
     private final RoleAuthorizationSupport authorizationSupport;
     private final RbacPrivilegeGuard rbacPrivilegeGuard;
     private final ExtensionMenuSupport extensionMenuSupport;
+    private final SystemAuditDiffRecorder auditDiffRecorder;
 
     /**
      * 新增角色及菜单权限，禁填保留编码 {@code super_admin}/{@code admin}（{@code 102004}）与套餐越界菜单（{@code 102006}），
@@ -99,6 +103,7 @@ public class SysRoleService {
                 throw new BusinessException(SystemResultCode.DUPLICATE_RESOURCE, "同租户下角色编码或名称已存在", ex);
             }
             replaceRoleMenus(tenantId, role.getId(), menuIds);
+            auditDiffRecorder.recordRoleCreate(tenantId, role, menuIds);
             return role.getId();
         });
         authorizationSupport.evictRoleAndUserCacheAfterCommit(tenantId, List.of(payload.roleKey()), List.of());
@@ -157,6 +162,19 @@ public class SysRoleService {
             }
 
             replaceRoleMenus(tenantId, existing.getId(), finalMenuIds);
+            auditDiffRecorder.recordRoleUpdate(
+                    tenantId,
+                    existing,
+                    payload.roleName(),
+                    payload.roleKey(),
+                    SystemContextSupport.toFlag(payload.menuCheckStrictly()),
+                    payload.sort(),
+                    payload.status(),
+                    payload.remark(),
+                    existingRoleMenuIds,
+                    finalMenuIds,
+                    preservedDisabledIds
+            );
             if (!Objects.equals(existing.getRoleKey(), payload.roleKey())
                     || !Objects.equals(existing.getStatus(), payload.status())) {
                 return loadBoundUserIds(tenantId, existing.getId());
@@ -193,6 +211,7 @@ public class SysRoleService {
                             .eq(SysRole::getId, existing.getId())
                             .set(SysRole::getStatus, validStatus)
             );
+            auditDiffRecorder.recordRoleStatusUpdate(tenantId, existing, validStatus);
             if (!Objects.equals(existing.getStatus(), validStatus)) {
                 return loadBoundUserIds(tenantId, existing.getId());
             }
@@ -233,6 +252,9 @@ public class SysRoleService {
         int deptCheckStrictly = SystemContextSupport.toFlag(request.getDeptCheckStrictly(), false);
 
         TenantContextHolder.runWithTenant(tenantId, () -> {
+            List<Long> oldDeptIds = auditDiffRecorder.isEnabled()
+                    ? loadBoundRoleDeptIds(tenantId, existing.getId())
+                    : Collections.emptyList();
             sysRoleMapper.update(
                     new SysRole(),
                     Wrappers.<SysRole>lambdaUpdate()
@@ -257,6 +279,9 @@ public class SysRoleService {
                 }
                 BatchUtil.insertBatch(sysRoleDeptMapper, mappings);
             }
+            auditDiffRecorder.recordRoleDataScopeUpdate(
+                    tenantId, existing, targetScope.getCode(), deptCheckStrictly, oldDeptIds, customDeptIds
+            );
         });
     }
 
@@ -296,6 +321,13 @@ public class SysRoleService {
                 throw new BusinessException(SystemResultCode.RESOURCE_IN_USE, "角色已分配给活跃用户，请先解绑后再删除");
             }
 
+            Map<Long, List<Long>> menuIdsByRoleId = Collections.emptyMap();
+            Map<Long, List<Long>> deptIdsByRoleId = Collections.emptyMap();
+            if (auditDiffRecorder.isEnabled()) {
+                menuIdsByRoleId = loadMenuIdsByRoleIds(tenantId, sortedRoleIds);
+                deptIdsByRoleId = loadDeptIdsByRoleIds(tenantId, sortedRoleIds);
+            }
+
             sysRoleMenuMapper.delete(
                     Wrappers.<SysRoleMenu>lambdaQuery()
                             .eq(SysRoleMenu::getTenantId, tenantId)
@@ -311,6 +343,7 @@ public class SysRoleService {
                             .eq(SysRole::getTenantId, tenantId)
                             .in(SysRole::getId, roleIds)
             );
+            auditDiffRecorder.recordRolesDelete(tenantId, targets, menuIdsByRoleId, deptIdsByRoleId);
             return new ArrayList<>(keys);
         });
         authorizationSupport.evictRoleAndUserCacheAfterCommit(tenantId, deletedKeys, List.of());
@@ -364,6 +397,60 @@ public class SysRoleService {
             return Collections.emptyList();
         }
         return roleMenus.stream().map(SysRoleMenu::getMenuId).filter(Objects::nonNull).toList();
+    }
+
+    private List<Long> loadBoundRoleDeptIds(Long tenantId, Long roleId) {
+        List<SysRoleDept> roleDepts = sysRoleDeptMapper.selectList(
+                Wrappers.<SysRoleDept>lambdaQuery()
+                        .select(SysRoleDept::getDeptId)
+                        .eq(SysRoleDept::getTenantId, tenantId)
+                        .eq(SysRoleDept::getRoleId, roleId)
+                        .orderByAsc(SysRoleDept::getId)
+        );
+        if (CollectionUtils.isEmpty(roleDepts)) {
+            return Collections.emptyList();
+        }
+        return roleDepts.stream().map(SysRoleDept::getDeptId).filter(Objects::nonNull).toList();
+    }
+
+    private Map<Long, List<Long>> loadMenuIdsByRoleIds(Long tenantId, List<Long> roleIds) {
+        List<SysRoleMenu> rows = sysRoleMenuMapper.selectList(
+                Wrappers.<SysRoleMenu>lambdaQuery()
+                        .select(SysRoleMenu::getRoleId, SysRoleMenu::getMenuId)
+                        .eq(SysRoleMenu::getTenantId, tenantId)
+                        .in(SysRoleMenu::getRoleId, roleIds)
+                        .orderByAsc(SysRoleMenu::getId)
+        );
+        if (CollectionUtils.isEmpty(rows)) {
+            return Collections.emptyMap();
+        }
+        Map<Long, List<Long>> grouped = new HashMap<>(roleIds.size());
+        for (SysRoleMenu row : rows) {
+            if (row != null && row.getRoleId() != null && row.getMenuId() != null) {
+                grouped.computeIfAbsent(row.getRoleId(), ignored -> new ArrayList<>()).add(row.getMenuId());
+            }
+        }
+        return grouped;
+    }
+
+    private Map<Long, List<Long>> loadDeptIdsByRoleIds(Long tenantId, List<Long> roleIds) {
+        List<SysRoleDept> rows = sysRoleDeptMapper.selectList(
+                Wrappers.<SysRoleDept>lambdaQuery()
+                        .select(SysRoleDept::getRoleId, SysRoleDept::getDeptId)
+                        .eq(SysRoleDept::getTenantId, tenantId)
+                        .in(SysRoleDept::getRoleId, roleIds)
+                        .orderByAsc(SysRoleDept::getId)
+        );
+        if (CollectionUtils.isEmpty(rows)) {
+            return Collections.emptyMap();
+        }
+        Map<Long, List<Long>> grouped = new HashMap<>(roleIds.size());
+        for (SysRoleDept row : rows) {
+            if (row != null && row.getRoleId() != null && row.getDeptId() != null) {
+                grouped.computeIfAbsent(row.getRoleId(), ignored -> new ArrayList<>()).add(row.getDeptId());
+            }
+        }
+        return grouped;
     }
 
     private void replaceRoleMenus(Long tenantId, Long roleId, List<Long> menuIds) {

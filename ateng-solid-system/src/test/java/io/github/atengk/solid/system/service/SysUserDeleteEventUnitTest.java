@@ -12,6 +12,7 @@ import io.github.atengk.solid.system.mapper.SysUserMapper;
 import io.github.atengk.solid.system.security.SolidDataPermissionHandler;
 import io.github.atengk.solid.system.support.RbacPrivilegeGuard;
 import io.github.atengk.solid.system.support.RbacPrivilegeGuard.ActorPrivilegeContext;
+import io.github.atengk.solid.system.support.SystemAuditDiffRecorder;
 import io.github.atengk.solid.system.support.SystemContextSupport;
 import io.github.atengk.solid.system.support.TenantQuotaGuard;
 import io.github.atengk.solid.system.support.UserContactAndDictSupport;
@@ -97,7 +98,8 @@ class SysUserDeleteEventUnitTest {
                 dataPermissionHandler,
                 rbacPrivilegeGuard,
                 transactionTemplate,
-                domainEventPublisher
+                domainEventPublisher,
+                SystemAuditDiffRecorder.noop()
         );
 
         MDC.put("traceId", "trace-del-184");

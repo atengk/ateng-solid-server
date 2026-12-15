@@ -25,6 +25,7 @@ import io.github.atengk.solid.system.support.ExtensionMenuSupport;
 import io.github.atengk.solid.system.support.MenuTreeSupport;
 import io.github.atengk.solid.system.support.MenuValidationSupport;
 import io.github.atengk.solid.system.support.MenuValidationSupport.NormalizedMenuPayload;
+import io.github.atengk.solid.system.support.SystemAuditDiffRecorder;
 import io.github.atengk.solid.system.support.SystemContextSupport;
 import io.github.atengk.solid.system.vo.MenuTreeVO;
 import io.github.atengk.solid.system.vo.MenuVO;
@@ -62,6 +63,7 @@ public class SysMenuService {
     private final SysTenantPackageMenuMapper sysTenantPackageMenuMapper;
     private final PermissionCacheService permissionCacheService;
     private final ExtensionMenuSupport extensionMenuSupport;
+    private final SystemAuditDiffRecorder auditDiffRecorder;
 
     /**
      * 查询平台菜单全树（仅允许平台默认租户 0 访问）。
@@ -147,6 +149,7 @@ public class SysMenuService {
             } catch (DuplicateKeyException ex) {
                 throw new BusinessException(SystemResultCode.DUPLICATE_RESOURCE, "路由组件名称已存在", ex);
             }
+            auditDiffRecorder.recordMenuCreate(entity, allMenus);
             TransactionUtil.executeAfterCommit(permissionCacheService::clearAll);
             return entity.getId();
         });
@@ -204,6 +207,12 @@ public class SysMenuService {
                 Set<Long> subtreeIds = MenuTreeSupport.collectSubtreeIds(existing.getId(), allMenus);
                 pruneNonPlatformMenuBindings(subtreeIds);
             }
+            if (auditDiffRecorder.isEnabled()) {
+                SysMenu updated = new SysMenu();
+                updated.setId(existing.getId());
+                MenuValidationSupport.applyPayload(updated, payload);
+                auditDiffRecorder.recordMenuUpdate(existing, updated, allMenus);
+            }
             TransactionUtil.executeAfterCommit(permissionCacheService::clearAll);
         });
     }
@@ -226,6 +235,7 @@ public class SysMenuService {
                             .eq(SysMenu::getId, existing.getId())
                             .set(SysMenu::getStatus, validStatus)
             ));
+            auditDiffRecorder.recordMenuStatusUpdate(existing, validStatus);
             TransactionUtil.executeAfterCommit(permissionCacheService::clearAll);
         });
     }
@@ -274,6 +284,7 @@ public class SysMenuService {
                 );
                 sysMenuMapper.deleteById(existing.getId());
             });
+            auditDiffRecorder.recordMenuDelete(existing);
             TransactionUtil.executeAfterCommit(permissionCacheService::clearAll);
         });
     }

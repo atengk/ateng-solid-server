@@ -62,6 +62,7 @@ public class TenantInitializationSupport {
     private final SysUserMapper sysUserMapper;
     private final SysUserRoleMapper sysUserRoleMapper;
     private final TenantPackageMenuSyncSupport menuSyncSupport;
+    private final SystemAuditDiffRecorder auditDiffRecorder;
 
     /**
      * 在单短事务内锁定目标套餐行并顺序完成新租户主表、根部门、{@code tenant_admin} 角色及套餐菜单、初始管理员用户落库。
@@ -88,6 +89,7 @@ public class TenantInitializationSupport {
             insertRoleMenus(newTenantId, tenantAdminRole.getId(), packageMenuIds);
             insertTenantAdminUser(newTenantId, rootDept.getId(), tenantAdminRole.getId(), command);
         });
+        auditDiffRecorder.recordTenantCreate(tenant);
 
         return CreateTenantVO.builder()
                 .tenantId(newTenantId)

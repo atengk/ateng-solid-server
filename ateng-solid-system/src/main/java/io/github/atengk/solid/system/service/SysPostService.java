@@ -17,6 +17,7 @@ import io.github.atengk.solid.system.mapper.SysPostMapper;
 import io.github.atengk.solid.system.mapper.SysUserPostMapper;
 import io.github.atengk.solid.system.request.PostQueryRequest;
 import io.github.atengk.solid.system.request.PostSaveRequest;
+import io.github.atengk.solid.system.support.SystemAuditDiffRecorder;
 import io.github.atengk.solid.system.support.SystemContextSupport;
 import io.github.atengk.solid.system.vo.PostOptionVO;
 import io.github.atengk.solid.system.vo.PostVO;
@@ -44,6 +45,7 @@ public class SysPostService {
     private final SystemContextSupport contextSupport;
     private final SysPostMapper sysPostMapper;
     private final SysUserPostMapper sysUserPostMapper;
+    private final SystemAuditDiffRecorder auditDiffRecorder;
 
     /**
      * 分页检索当前工作租户下的岗位列表。
@@ -152,6 +154,7 @@ public class SysPostService {
         } catch (DuplicateKeyException ex) {
             throw new BusinessException(SystemResultCode.DUPLICATE_RESOURCE, "岗位编码或岗位名称在当前租户内已存在", ex);
         }
+        auditDiffRecorder.recordPostCreate(tenantId, entity);
         return entity.getId();
     }
 
@@ -184,6 +187,9 @@ public class SysPostService {
         } catch (DuplicateKeyException ex) {
             throw new BusinessException(SystemResultCode.DUPLICATE_RESOURCE, "岗位编码或岗位名称在当前租户内已存在", ex);
         }
+        auditDiffRecorder.recordPostUpdate(
+                tenantId, existing, payload.postCode(), payload.postName(), payload.sort(), payload.status(), payload.remark()
+        );
     }
 
     /**
@@ -196,13 +202,14 @@ public class SysPostService {
     public void updatePostStatus(Long id, Integer status) {
         Long tenantId = contextSupport.requireEffectiveTenantId();
         Integer targetStatus = SystemContextSupport.requireValidStatus(status);
-        requirePostForUpdate(tenantId, id);
+        SysPost existing = requirePostForUpdate(tenantId, id);
 
         LambdaUpdateWrapper<SysPost> wrapper = Wrappers.<SysPost>lambdaUpdate()
                 .eq(SysPost::getTenantId, tenantId)
                 .eq(SysPost::getId, id)
                 .set(SysPost::getStatus, targetStatus);
         TenantContextHolder.runWithTenant(tenantId, () -> sysPostMapper.update(new SysPost(), wrapper));
+        auditDiffRecorder.recordPostStatusUpdate(tenantId, existing, targetStatus);
     }
 
     /**
@@ -246,6 +253,7 @@ public class SysPostService {
         }
 
         TenantContextHolder.runWithTenant(tenantId, () -> sysPostMapper.deleteByIds(sortedIds));
+        auditDiffRecorder.recordPostsDelete(tenantId, existingPosts);
     }
 
     private SysPost requirePost(Long tenantId, Long id) {

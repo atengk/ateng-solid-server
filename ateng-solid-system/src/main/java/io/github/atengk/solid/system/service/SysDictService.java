@@ -20,6 +20,7 @@ import io.github.atengk.solid.system.support.DictDataCache;
 import io.github.atengk.solid.system.support.DictValidationSupport;
 import io.github.atengk.solid.system.support.DictValidationSupport.NormalizedDictData;
 import io.github.atengk.solid.system.support.DictValidationSupport.NormalizedDictType;
+import io.github.atengk.solid.system.support.SystemAuditDiffRecorder;
 import io.github.atengk.solid.system.support.SystemContextSupport;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
@@ -49,6 +50,7 @@ public class SysDictService {
     private final SysDictTypeMapper sysDictTypeMapper;
     private final SysDictDataMapper sysDictDataMapper;
     private final DictDataCache dictDataCache;
+    private final SystemAuditDiffRecorder auditDiffRecorder;
 
     /**
      * 新增字典类型并校验全局未删除编码唯一性。
@@ -74,6 +76,7 @@ public class SysDictService {
             } catch (DuplicateKeyException ex) {
                 throw new BusinessException(SystemResultCode.DUPLICATE_RESOURCE, "字典类型编码已存在", ex);
             }
+            auditDiffRecorder.recordDictTypeCreate(entity);
             return entity.getId();
         });
         TransactionUtil.executeAfterCommit(() -> dictDataCache.evict(payload.dictType()));
@@ -104,6 +107,7 @@ public class SysDictService {
                 .set(SysDictType::getStatus, effectiveStatus)
                 .set(SysDictType::getRemark, payload.remark());
         TenantContextHolder.runWithoutTenant(() -> sysDictTypeMapper.update(new SysDictType(), wrapper));
+        auditDiffRecorder.recordDictTypeUpdate(existing, payload.dictName(), effectiveStatus, payload.remark());
         TransactionUtil.executeAfterCommit(() -> dictDataCache.evict(existing.getDictType()));
     }
 
@@ -123,6 +127,7 @@ public class SysDictService {
                 .eq(SysDictType::getId, existing.getId())
                 .set(SysDictType::getStatus, targetStatus);
         TenantContextHolder.runWithoutTenant(() -> sysDictTypeMapper.update(new SysDictType(), wrapper));
+        auditDiffRecorder.recordDictTypeStatusUpdate(existing, targetStatus);
         TransactionUtil.executeAfterCommit(() -> dictDataCache.evict(existing.getDictType()));
     }
 
@@ -169,6 +174,7 @@ public class SysDictService {
         }
 
         TenantContextHolder.runWithoutTenant(() -> sysDictTypeMapper.deleteByIds(sortedIds));
+        auditDiffRecorder.recordDictTypesDelete(existingTypes);
         TransactionUtil.executeAfterCommit(() -> dictTypeCodes.forEach(dictDataCache::evict));
     }
 
@@ -209,6 +215,7 @@ public class SysDictService {
             } catch (DuplicateKeyException ex) {
                 throw new BusinessException(SystemResultCode.DUPLICATE_RESOURCE, "同字典类型下该字典键值已存在", ex);
             }
+            auditDiffRecorder.recordDictDataCreate(entity);
             return entity.getId();
         });
         TransactionUtil.executeAfterCommit(() -> dictDataCache.evict(dictType));
@@ -257,6 +264,17 @@ public class SysDictService {
             } catch (DuplicateKeyException ex) {
                 throw new BusinessException(SystemResultCode.DUPLICATE_RESOURCE, "同字典类型下该字典键值已存在", ex);
             }
+            auditDiffRecorder.recordDictDataUpdate(
+                    lockedExisting,
+                    payload.dictLabel(),
+                    payload.dictValue(),
+                    payload.tagType(),
+                    payload.cssClass(),
+                    payload.sort(),
+                    payload.isDefault(),
+                    payload.status(),
+                    payload.remark()
+            );
         });
         TransactionUtil.executeAfterCommit(() -> dictDataCache.evict(dictType));
     }
@@ -277,6 +295,7 @@ public class SysDictService {
                 .eq(SysDictData::getId, existing.getId())
                 .set(SysDictData::getStatus, targetStatus);
         TenantContextHolder.runWithoutTenant(() -> sysDictDataMapper.update(new SysDictData(), wrapper));
+        auditDiffRecorder.recordDictDataStatusUpdate(existing, targetStatus);
         TransactionUtil.executeAfterCommit(() -> dictDataCache.evict(existing.getDictType()));
     }
 
@@ -302,6 +321,7 @@ public class SysDictService {
             affectedTypes.add(item.getDictType());
         }
         TenantContextHolder.runWithoutTenant(() -> sysDictDataMapper.deleteByIds(idList));
+        auditDiffRecorder.recordDictDataDelete(existingList);
         TransactionUtil.executeAfterCommit(() -> affectedTypes.forEach(dictDataCache::evict));
     }
 

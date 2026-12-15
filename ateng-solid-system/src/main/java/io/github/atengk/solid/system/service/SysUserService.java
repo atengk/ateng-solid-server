@@ -23,6 +23,7 @@ import io.github.atengk.solid.system.support.ContactFieldCrypto;
 import io.github.atengk.solid.system.support.RbacPrivilegeGuard;
 import io.github.atengk.solid.system.support.RbacPrivilegeGuard.ActorPrivilegeContext;
 import io.github.atengk.solid.system.support.RoleViewSupport;
+import io.github.atengk.solid.system.support.SystemAuditDiffRecorder;
 import io.github.atengk.solid.system.support.SystemContextSupport;
 import io.github.atengk.solid.system.support.TenantQuotaGuard;
 import io.github.atengk.solid.system.support.UserContactAndDictSupport;
@@ -33,8 +34,10 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -57,6 +60,7 @@ public class SysUserService {
     private final RbacPrivilegeGuard rbacPrivilegeGuard;
     private final TransactionTemplate transactionTemplate;
     private final DomainEventPublisher domainEventPublisher;
+    private final SystemAuditDiffRecorder auditDiffRecorder;
 
     /**
      * 新增管理端用户并返回生成主键（口令哈希在事务外计算，入库短事务内加悲观行锁校核租户配额）。
@@ -101,6 +105,9 @@ public class SysUserService {
             }
             relationSupport.replaceUserPosts(tenantId, entity.getId(), postIds);
             relationSupport.replaceUserRoles(tenantId, entity.getId(), roleIds);
+            auditDiffRecorder.recordUserCreate(
+                    tenantId, entity, profile.phone(), profile.email(), encodedPassword, roleIds, postIds
+            );
             return entity.getId();
         });
     }
@@ -171,6 +178,7 @@ public class SysUserService {
                     .eq(SysUser::getId, id)
                     .set(SysUser::getStatus, targetStatus);
             TenantContextHolder.runWithTenant(tenantId, () -> sysUserMapper.update(new SysUser(), wrapper));
+            auditDiffRecorder.recordUserStatusUpdate(tenantId, existing, targetStatus);
 
             if (disabling) {
                 relationSupport.evictAndLogoutAfterCommit(tenantId, List.of(id), true, true);
@@ -191,7 +199,7 @@ public class SysUserService {
         Long tenantId = contextSupport.requireEffectiveTenantId();
         Long actorUserId = contextSupport.resolveCurrentActorUserId();
 
-        loadEditableUserOrThrow(tenantId, id, actorUserId);
+        SysUser existing = loadEditableUserOrThrow(tenantId, id, actorUserId);
         if (relationSupport.isBuiltinSuperAdminUser(tenantId, id) && !Objects.equals(actorUserId, id)) {
             throw new BusinessException(SystemResultCode.SYSTEM_BUILTIN_PROTECTED, "不允许非本人重置平台内置超级管理员密码");
         }
@@ -215,6 +223,7 @@ public class SysUserService {
             if (updated == 0) {
                 throw new BusinessException(SystemResultCode.RECORD_NOT_FOUND, "目标用户不存在或已被删除");
             }
+            auditDiffRecorder.recordUserPasswordReset(tenantId, existing, encodedPassword);
             relationSupport.evictAndLogoutAfterCommit(tenantId, List.of(id), false, true);
         });
     }
@@ -240,6 +249,21 @@ public class SysUserService {
             }
             ActorPrivilegeContext actorPrivilege = rbacPrivilegeGuard.resolveActorContext(tenantId, actorUserId);
             rbacPrivilegeGuard.assertActorDominatesUsers(tenantId, actorPrivilege, idList);
+            List<SysUser> deletingUsers = Collections.emptyList();
+            Map<Long, List<Long>> roleIdsByUserId = Collections.emptyMap();
+            Map<Long, List<Long>> postIdsByUserId = Collections.emptyMap();
+            if (auditDiffRecorder.isEnabled()) {
+                deletingUsers = DataPermissionContextHolder.runWithoutPermission(() ->
+                        TenantContextHolder.runWithTenant(tenantId, () -> sysUserMapper.selectList(
+                                Wrappers.<SysUser>lambdaQuery()
+                                        .eq(SysUser::getTenantId, tenantId)
+                                        .in(SysUser::getId, idList)
+                                        .orderByAsc(SysUser::getId)
+                        ))
+                );
+                roleIdsByUserId = relationSupport.loadRoleIdsByUserIds(tenantId, idList);
+                postIdsByUserId = relationSupport.loadPostIdsByUserIds(tenantId, idList);
+            }
             TenantContextHolder.runWithTenant(tenantId, () -> sysUserMapper.deleteByIds(idList));
             relationSupport.clearUserAssociationsOnDelete(tenantId, idList);
             domainEventPublisher.publish(UserDeletedEvent.builder()
@@ -247,6 +271,7 @@ public class SysUserService {
                     .traceId(TraceUtil.getTraceId())
                     .userIds(List.copyOf(idList))
                     .build());
+            auditDiffRecorder.recordUsersDelete(tenantId, deletingUsers, roleIdsByUserId, postIdsByUserId);
             relationSupport.evictAndLogoutAfterCommit(tenantId, idList, true, true);
         });
     }
@@ -290,6 +315,9 @@ public class SysUserService {
             tenantQuotaGuard.assertQuotaAvailable(tenantId, 0);
         }
         assertUniqueUserFields(tenantId, existing.getId(), null, profile.phone(), profile.email());
+        List<Long> existingPostIds = (postIds != null && auditDiffRecorder.isEnabled())
+                ? relationSupport.listAssignedPostIds(tenantId, existing.getId())
+                : Collections.emptyList();
 
         applyUserUpdateStatement(tenantId, existing.getId(), request.getDeptId(), nickname, profile, targetStatus, remark);
         if (postIds != null) {
@@ -298,6 +326,11 @@ public class SysUserService {
         if (roleIds != null) {
             relationSupport.replaceUserRoles(tenantId, existing.getId(), roleIds);
         }
+        auditDiffRecorder.recordUserUpdate(
+                tenantId, existing, request.getDeptId(), nickname,
+                profile.phone(), profile.email(), profile.gender(), targetStatus, remark,
+                existingRoleIds, roleIds, existingPostIds, postIds
+        );
         boolean rolesChanged = roleIds != null && !Set.copyOf(existingRoleIds).equals(Set.copyOf(roleIds));
         boolean becameDisabled = CommonStatusEnum.DISABLED.getCode().equals(targetStatus)
                 && !CommonStatusEnum.DISABLED.getCode().equals(existing.getStatus());

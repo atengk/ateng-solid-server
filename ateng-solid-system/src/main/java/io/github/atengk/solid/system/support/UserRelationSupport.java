@@ -29,9 +29,12 @@ import org.springframework.util.CollectionUtils;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -202,6 +205,80 @@ public class UserRelationSupport {
                 tenantId,
                 () -> SystemContextSupport.safeList(sysUserRoleMapper.selectRoleIdsByUserId(tenantId, userId))
         );
+    }
+
+    /**
+     * 查询目标用户在指定租户下当前已绑定的未删除岗位主键列表。
+     *
+     * @param tenantId 租户主键
+     * @param userId   用户主键
+     * @return 岗位主键列表
+     */
+    public List<Long> listAssignedPostIds(Long tenantId, Long userId) {
+        return TenantContextHolder.runWithTenant(
+                tenantId,
+                () -> SystemContextSupport.safeList(sysUserPostMapper.selectPostIdsByUserId(tenantId, userId))
+        );
+    }
+
+    /**
+     * 批量加载指定用户集合在目标租户下的已绑定角色主键映射（用于删除前一次性快照采集）。
+     *
+     * @param tenantId 租户主键
+     * @param userIds  用户主键集合
+     * @return 按用户主键分组的角色主键列表映射
+     */
+    public Map<Long, List<Long>> loadRoleIdsByUserIds(Long tenantId, Collection<Long> userIds) {
+        if (tenantId == null || CollectionUtils.isEmpty(userIds)) {
+            return Collections.emptyMap();
+        }
+        List<SysUserRole> rows = TenantContextHolder.runWithTenant(tenantId, () -> sysUserRoleMapper.selectList(
+                Wrappers.<SysUserRole>lambdaQuery()
+                        .select(SysUserRole::getUserId, SysUserRole::getRoleId)
+                        .eq(SysUserRole::getTenantId, tenantId)
+                        .in(SysUserRole::getUserId, userIds)
+                        .orderByAsc(SysUserRole::getId)
+        ));
+        if (CollectionUtils.isEmpty(rows)) {
+            return Collections.emptyMap();
+        }
+        Map<Long, List<Long>> grouped = new HashMap<>(userIds.size());
+        for (SysUserRole row : rows) {
+            if (row != null && row.getUserId() != null && row.getRoleId() != null) {
+                grouped.computeIfAbsent(row.getUserId(), ignored -> new ArrayList<>()).add(row.getRoleId());
+            }
+        }
+        return grouped.isEmpty() ? Collections.emptyMap() : Collections.unmodifiableMap(grouped);
+    }
+
+    /**
+     * 批量加载指定用户集合在目标租户下的已绑定岗位主键映射（用于删除前一次性快照采集）。
+     *
+     * @param tenantId 租户主键
+     * @param userIds  用户主键集合
+     * @return 按用户主键分组的岗位主键列表映射
+     */
+    public Map<Long, List<Long>> loadPostIdsByUserIds(Long tenantId, Collection<Long> userIds) {
+        if (tenantId == null || CollectionUtils.isEmpty(userIds)) {
+            return Collections.emptyMap();
+        }
+        List<SysUserPost> rows = TenantContextHolder.runWithTenant(tenantId, () -> sysUserPostMapper.selectList(
+                Wrappers.<SysUserPost>lambdaQuery()
+                        .select(SysUserPost::getUserId, SysUserPost::getPostId)
+                        .eq(SysUserPost::getTenantId, tenantId)
+                        .in(SysUserPost::getUserId, userIds)
+                        .orderByAsc(SysUserPost::getId)
+        ));
+        if (CollectionUtils.isEmpty(rows)) {
+            return Collections.emptyMap();
+        }
+        Map<Long, List<Long>> grouped = new HashMap<>(userIds.size());
+        for (SysUserPost row : rows) {
+            if (row != null && row.getUserId() != null && row.getPostId() != null) {
+                grouped.computeIfAbsent(row.getUserId(), ignored -> new ArrayList<>()).add(row.getPostId());
+            }
+        }
+        return grouped.isEmpty() ? Collections.emptyMap() : Collections.unmodifiableMap(grouped);
     }
 
     /**

@@ -24,6 +24,7 @@ import io.github.atengk.solid.system.mapper.SysTenantPackageMapper;
 import io.github.atengk.solid.system.mapper.SysUserMapper;
 import io.github.atengk.solid.system.request.TenantCreateRequest;
 import io.github.atengk.solid.system.request.TenantUpdateRequest;
+import io.github.atengk.solid.system.support.SystemAuditDiffRecorder;
 import io.github.atengk.solid.system.support.SystemContextSupport;
 import io.github.atengk.solid.system.support.TenantInitializationSupport;
 import io.github.atengk.solid.system.support.TenantInitializationSupport.ProvisionTenantCommand;
@@ -68,6 +69,7 @@ public class SysTenantService {
     private final TenantPackageMenuSyncSupport menuSyncSupport;
     private final TenantInitializationSupport tenantInitializationSupport;
     private final TenantStatusCache tenantStatusCache;
+    private final SystemAuditDiffRecorder auditDiffRecorder;
 
     /**
      * 新增租户并执行 4 步原子初始化（事务外完成强口令慢哈希，短事务写入租户/根部门/{@code tenant_admin}/初始管理员）。
@@ -159,6 +161,7 @@ public class SysTenantService {
                         .eq(SysTenant::getId, existing.getId())
                         .set(SysTenant::getStatus, validStatus)
         ));
+        auditDiffRecorder.recordTenantStatusUpdate(existing, validStatus);
 
         boolean disabling = CommonStatusEnum.DISABLED.getCode().equals(validStatus);
         TransactionUtil.executeAfterCommit(() -> {
@@ -196,6 +199,7 @@ public class SysTenantService {
                 throw new BusinessException(SystemResultCode.RECORD_NOT_FOUND, "部分目标租户不存在或已被删除");
             }
             sysTenantMapper.deleteByIds(sortedIds);
+            auditDiffRecorder.recordTenantsDelete(targets);
         });
 
         List<Long> snapshotIds = List.copyOf(sortedIds);
@@ -229,6 +233,7 @@ public class SysTenantService {
                         .set(SysTenant::getTenantName, tenantName)
                         .set(SysTenant::getRemark, remark)
         ));
+        auditDiffRecorder.recordPlatformTenantUpdate(existing, tenantName, remark);
         TransactionUtil.executeAfterCommit(() -> tenantStatusCache.evict(existing.getId()));
     }
 
@@ -262,6 +267,9 @@ public class SysTenantService {
         if (packageChanged) {
             pruneMenusIfPackageNarrowed(existing.getId(), existing.getPackageId(), targetPackageId);
         }
+        auditDiffRecorder.recordOrdinaryTenantUpdate(
+                existing, tenantName, targetPackageId, request.getExpireTime(), accountCount, targetStatus, remark
+        );
 
         boolean disabling = CommonStatusEnum.DISABLED.getCode().equals(targetStatus)
                 && !CommonStatusEnum.DISABLED.getCode().equals(existing.getStatus());

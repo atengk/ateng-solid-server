@@ -21,6 +21,7 @@ import io.github.atengk.solid.system.mapper.SysUserPostMapper;
 import io.github.atengk.solid.system.mapper.SysUserRoleMapper;
 import io.github.atengk.solid.system.support.AvatarStorageHelper;
 import io.github.atengk.solid.system.support.AvatarUrlResolver;
+import io.github.atengk.solid.system.support.SystemAuditDiffRecorder;
 import io.github.atengk.solid.system.support.UserContactAndDictSupport;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
@@ -123,7 +124,8 @@ class RemoteUserServiceImplTest {
                 mock(RemoteTenantService.class),
                 avatarHelper,
                 mock(UserContactAndDictSupport.class),
-                txTemplate
+                txTemplate,
+                SystemAuditDiffRecorder.noop()
         );
 
         assertThatThrownBy(() -> service.uploadAvatar(1001L, 99L, pngCommand()))
@@ -179,7 +181,8 @@ class RemoteUserServiceImplTest {
                 mock(RemoteTenantService.class),
                 avatarHelper,
                 mock(UserContactAndDictSupport.class),
-                txTemplate
+                txTemplate,
+                SystemAuditDiffRecorder.noop()
         );
 
         AvatarUploadDTO dto = service.uploadAvatar(1001L, 99L, pngCommand());
@@ -211,7 +214,8 @@ class RemoteUserServiceImplTest {
                 mock(RemoteTenantService.class),
                 mock(io.github.atengk.solid.system.support.AvatarStorageHelper.class),
                 mock(UserContactAndDictSupport.class),
-                mock(org.springframework.transaction.support.TransactionTemplate.class)
+                mock(org.springframework.transaction.support.TransactionTemplate.class),
+                SystemAuditDiffRecorder.noop()
         );
 
         String previousSecretKey = io.github.atengk.boot.mybatisplus.handler.EncryptTypeHandler.getGlobalSecretKey();
@@ -284,7 +288,8 @@ class RemoteUserServiceImplTest {
                 mock(RemoteTenantService.class),
                 mock(AvatarStorageHelper.class),
                 mock(UserContactAndDictSupport.class),
-                mock(TransactionTemplate.class)
+                mock(TransactionTemplate.class),
+                SystemAuditDiffRecorder.noop()
         );
 
         assertThatThrownBy(() -> service.listContactAddresses(null, List.of(1L)))

@@ -76,7 +76,8 @@ class TenantInitializationSupportTest {
         when(menuSyncSupport.loadEligiblePackageMenuIds(1L)).thenReturn(Collections.emptyList());
 
         TenantInitializationSupport support = new TenantInitializationSupport(
-                tenantMapper, packageMapper, deptMapper, roleMapper, roleMenuMapper, userMapper, userRoleMapper, menuSyncSupport
+                tenantMapper, packageMapper, deptMapper, roleMapper, roleMenuMapper, userMapper, userRoleMapper,
+                menuSyncSupport, SystemAuditDiffRecorder.noop()
         );
 
         doThrow(new DuplicateKeyException("Duplicate entry 'RACE01-0' for key 'uk_tenant_code_deleted'"))
@@ -123,7 +124,8 @@ class TenantInitializationSupportTest {
         TenantPackageMenuSyncSupport menuSyncSupport = mock(TenantPackageMenuSyncSupport.class);
 
         TenantInitializationSupport support = new TenantInitializationSupport(
-                tenantMapper, packageMapper, deptMapper, roleMapper, roleMenuMapper, userMapper, userRoleMapper, menuSyncSupport
+                tenantMapper, packageMapper, deptMapper, roleMapper, roleMenuMapper, userMapper, userRoleMapper,
+                menuSyncSupport, SystemAuditDiffRecorder.noop()
         );
         ProvisionTenantCommand cmd = new ProvisionTenantCommand(
                 "PKGDISABLED", "停用套餐测试租户", 3L, 10, null,
@@ -153,7 +155,8 @@ class TenantInitializationSupportTest {
         when(menuSyncSupport.loadEligiblePackageMenuIds(2L)).thenReturn(Collections.emptyList());
 
         TenantInitializationSupport support = new TenantInitializationSupport(
-                tenantMapper, packageMapper, deptMapper, roleMapper, roleMenuMapper, userMapper, userRoleMapper, menuSyncSupport
+                tenantMapper, packageMapper, deptMapper, roleMapper, roleMenuMapper, userMapper, userRoleMapper,
+                menuSyncSupport, SystemAuditDiffRecorder.noop()
         );
 
         doAnswer(invocation -> {

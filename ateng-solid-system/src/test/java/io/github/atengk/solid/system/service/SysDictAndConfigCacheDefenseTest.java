@@ -5,6 +5,7 @@ import io.github.atengk.solid.system.mapper.SysDictDataMapper;
 import io.github.atengk.solid.system.mapper.SysDictTypeMapper;
 import io.github.atengk.solid.system.support.DictDataCache;
 import io.github.atengk.solid.system.support.SysConfigCache;
+import io.github.atengk.solid.system.support.SystemAuditDiffRecorder;
 import io.github.atengk.solid.system.support.SystemContextSupport;
 import io.github.atengk.solid.system.vo.DictDataVO;
 import org.junit.jupiter.api.DisplayName;
@@ -58,7 +59,9 @@ class SysDictAndConfigCacheDefenseTest {
         SysConfigMapper configMapper = mock(SysConfigMapper.class);
         SysConfigCache configCache = mock(SysConfigCache.class);
 
-        SysConfigService service = new SysConfigService(contextSupport, configMapper, configCache);
+        SysConfigService service = new SysConfigService(
+                contextSupport, configMapper, configCache, SystemAuditDiffRecorder.noop()
+        );
 
         for (String invalidKey : List.of("k", "bad key", "bad/key", "key:colon", "k".repeat(101))) {
             assertThat(service.getConfigValue(0L, invalidKey)).isNull();

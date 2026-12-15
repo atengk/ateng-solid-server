@@ -13,6 +13,7 @@ import io.github.atengk.solid.system.entity.SysUser;
 import io.github.atengk.solid.system.mapper.SysTenantMapper;
 import io.github.atengk.solid.system.mapper.SysTenantPackageMapper;
 import io.github.atengk.solid.system.mapper.SysUserMapper;
+import io.github.atengk.solid.system.support.SystemAuditDiffRecorder;
 import io.github.atengk.solid.system.support.SystemContextSupport;
 import io.github.atengk.solid.system.support.TenantInitializationSupport;
 import io.github.atengk.solid.system.support.TenantPackageMenuSyncSupport;
@@ -109,7 +110,8 @@ class SysTenantServiceTest {
                 userMapper,
                 mock(TenantPackageMenuSyncSupport.class),
                 mock(TenantInitializationSupport.class),
-                statusCache
+                statusCache,
+                SystemAuditDiffRecorder.noop()
         );
 
         try (MockedStatic<LoginHelper> loginHelperMock = mockStatic(LoginHelper.class)) {

@@ -18,6 +18,7 @@ import io.github.atengk.solid.system.mapper.SysTenantPackageMapper;
 import io.github.atengk.solid.system.mapper.SysTenantPackageMenuMapper;
 import io.github.atengk.solid.system.request.TenantPackageSaveRequest;
 import io.github.atengk.solid.system.support.ExtensionMenuSupport;
+import io.github.atengk.solid.system.support.SystemAuditDiffRecorder;
 import io.github.atengk.solid.system.support.SystemContextSupport;
 import io.github.atengk.solid.system.support.TenantPackageMenuSyncSupport;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -52,6 +55,7 @@ public class SysTenantPackageService {
     private final SysTenantMapper sysTenantMapper;
     private final TenantPackageMenuSyncSupport menuSyncSupport;
     private final ExtensionMenuSupport extensionMenuSupport;
+    private final SystemAuditDiffRecorder auditDiffRecorder;
 
     /**
      * 新增租户套餐并写入菜单关联。
@@ -79,6 +83,7 @@ public class SysTenantPackageService {
                 throw new BusinessException(SystemResultCode.DUPLICATE_RESOURCE, "租户套餐名称已存在", ex);
             }
             replacePackageMenus(entity.getId(), menuIds);
+            auditDiffRecorder.recordTenantPackageCreate(entity, menuIds);
             return entity.getId();
         });
     }
@@ -128,6 +133,16 @@ public class SysTenantPackageService {
                     menuSyncSupport.pruneRoleMenusForTenants(boundTenantIds, finalMenuSet);
                 }
             }
+            auditDiffRecorder.recordTenantPackageUpdate(
+                    existing,
+                    payload.packageName(),
+                    SystemContextSupport.toFlag(payload.menuCheckStrictly()),
+                    payload.status(),
+                    payload.remark(),
+                    oldMenuIds,
+                    finalMenuIds,
+                    preservedDisabledIds
+            );
         });
     }
 
@@ -150,6 +165,7 @@ public class SysTenantPackageService {
                             .eq(SysTenantPackage::getId, existing.getId())
                             .set(SysTenantPackage::getStatus, validStatus)
             );
+            auditDiffRecorder.recordTenantPackageStatusUpdate(existing, validStatus);
         });
     }
 
@@ -175,10 +191,15 @@ public class SysTenantPackageService {
             }
             assertNoTenantReferences(targets, sortedIds);
 
+            Map<Long, List<Long>> menuIdsByPackageId = auditDiffRecorder.isEnabled()
+                    ? loadMenuIdsByPackageIds(sortedIds)
+                    : Collections.emptyMap();
+
             sysTenantPackageMenuMapper.delete(
                     Wrappers.<SysTenantPackageMenu>lambdaQuery().in(SysTenantPackageMenu::getPackageId, sortedIds)
             );
             sysTenantPackageMapper.deleteByIds(sortedIds);
+            auditDiffRecorder.recordTenantPackagesDelete(targets, menuIdsByPackageId);
         });
     }
 
@@ -191,6 +212,25 @@ public class SysTenantPackageService {
         if (count != null && count > 0L) {
             throw new BusinessException(SystemResultCode.DUPLICATE_RESOURCE, "租户套餐名称已存在：" + packageName);
         }
+    }
+
+    private Map<Long, List<Long>> loadMenuIdsByPackageIds(List<Long> packageIds) {
+        List<SysTenantPackageMenu> rows = sysTenantPackageMenuMapper.selectList(
+                Wrappers.<SysTenantPackageMenu>lambdaQuery()
+                        .select(SysTenantPackageMenu::getPackageId, SysTenantPackageMenu::getMenuId)
+                        .in(SysTenantPackageMenu::getPackageId, packageIds)
+                        .orderByAsc(SysTenantPackageMenu::getId)
+        );
+        if (CollectionUtils.isEmpty(rows)) {
+            return Collections.emptyMap();
+        }
+        Map<Long, List<Long>> grouped = new HashMap<>(packageIds.size());
+        for (SysTenantPackageMenu row : rows) {
+            if (row != null && row.getPackageId() != null && row.getMenuId() != null) {
+                grouped.computeIfAbsent(row.getPackageId(), ignored -> new ArrayList<>()).add(row.getMenuId());
+            }
+        }
+        return grouped;
     }
 
     private List<Long> loadBoundTenantIds(Long packageId) {

@@ -20,6 +20,7 @@ import io.github.atengk.solid.system.mapper.SysConfigMapper;
 import io.github.atengk.solid.system.request.ConfigQueryRequest;
 import io.github.atengk.solid.system.request.ConfigSaveRequest;
 import io.github.atengk.solid.system.support.SysConfigCache;
+import io.github.atengk.solid.system.support.SystemAuditDiffRecorder;
 import io.github.atengk.solid.system.support.SystemContextSupport;
 import io.github.atengk.solid.system.vo.ConfigVO;
 import lombok.RequiredArgsConstructor;
@@ -48,6 +49,7 @@ public class SysConfigService {
     private final SystemContextSupport contextSupport;
     private final SysConfigMapper sysConfigMapper;
     private final SysConfigCache sysConfigCache;
+    private final SystemAuditDiffRecorder auditDiffRecorder;
 
     /**
      * 分页查询当前工作租户下的系统参数列表。
@@ -153,6 +155,7 @@ public class SysConfigService {
             } catch (DuplicateKeyException ex) {
                 throw new BusinessException(SystemResultCode.DUPLICATE_RESOURCE, "参数键名在当前租户内已存在", ex);
             }
+            auditDiffRecorder.recordConfigCreate(tenantId, entity);
             return entity.getId();
         });
         TransactionUtil.executeAfterCommit(() -> sysConfigCache.evict(tenantId, payload.configKey()));
@@ -210,6 +213,10 @@ public class SysConfigService {
             } catch (DuplicateKeyException ex) {
                 throw new BusinessException(SystemResultCode.DUPLICATE_RESOURCE, "参数键名在当前租户内已存在", ex);
             }
+            auditDiffRecorder.recordConfigUpdate(
+                    tenantId, existing, payload.configName(), payload.configKey(),
+                    payload.configValue(), payload.configType(), payload.remark()
+            );
         });
         TransactionUtil.executeAfterCommit(() -> {
             sysConfigCache.evict(tenantId, existing.getConfigKey());
@@ -248,6 +255,7 @@ public class SysConfigService {
 
         List<String> affectedKeys = existingList.stream().map(SysConfig::getConfigKey).toList();
         TenantContextHolder.runWithTenant(tenantId, () -> sysConfigMapper.deleteByIds(idList));
+        auditDiffRecorder.recordConfigsDelete(tenantId, existingList);
         TransactionUtil.executeAfterCommit(() -> affectedKeys.forEach(key -> sysConfigCache.evict(tenantId, key)));
     }
 

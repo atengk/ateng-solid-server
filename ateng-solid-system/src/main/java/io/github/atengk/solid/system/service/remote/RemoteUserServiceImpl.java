@@ -31,6 +31,7 @@ import io.github.atengk.solid.system.mapper.SysUserPostMapper;
 import io.github.atengk.solid.system.mapper.SysUserRoleMapper;
 import io.github.atengk.solid.system.support.AvatarStorageHelper;
 import io.github.atengk.solid.system.support.ContactFieldCrypto;
+import io.github.atengk.solid.system.support.SystemAuditDiffRecorder;
 import io.github.atengk.solid.system.support.UserContactAndDictSupport;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
@@ -66,6 +67,7 @@ public class RemoteUserServiceImpl implements RemoteUserService {
     private final AvatarStorageHelper avatarStorageHelper;
     private final UserContactAndDictSupport userContactAndDictSupport;
     private final TransactionTemplate transactionTemplate;
+    private final SystemAuditDiffRecorder auditDiffRecorder;
 
     @Override
     public AdminAuthUserDTO getAuthUserByUsername(Long tenantId, String username) {
@@ -218,6 +220,9 @@ public class RemoteUserServiceImpl implements RemoteUserService {
                         .set(SysUser::getPhone, ContactFieldCrypto.encryptPhoneForQuery(profileFields.phone()))
                         .set(SysUser::getEmail, ContactFieldCrypto.encryptEmailForQuery(profileFields.email()));
                 sysUserMapper.update(new SysUser(), updateWrapper);
+                auditDiffRecorder.recordPersonalProfileUpdate(
+                        tenantId, existing, nickname, profileFields.gender(), profileFields.phone(), profileFields.email()
+                );
             }));
         } catch (DuplicateKeyException ex) {
             // 不将底层 DuplicateKeyException 作为 Dubbo 异常 cause 传出，防止跨节点 STRICT 序列化白名单阻断
@@ -265,12 +270,12 @@ public class RemoteUserServiceImpl implements RemoteUserService {
     @Override
     public void updatePasswordHash(Long tenantId, Long userId, String encodedPassword, LocalDateTime pwdUpdateTime) {
         LocalDateTime effectiveUpdateTime = pwdUpdateTime != null ? pwdUpdateTime : LocalDateTime.now();
-        persistPasswordHashInternal(tenantId, userId, encodedPassword, effectiveUpdateTime);
+        persistPasswordHashInternal(tenantId, userId, encodedPassword, effectiveUpdateTime, true);
     }
 
     @Override
     public void upgradePasswordHash(Long tenantId, Long userId, String encodedPassword) {
-        persistPasswordHashInternal(tenantId, userId, encodedPassword, null);
+        persistPasswordHashInternal(tenantId, userId, encodedPassword, null, false);
     }
 
     @Override
@@ -348,7 +353,8 @@ public class RemoteUserServiceImpl implements RemoteUserService {
             Long tenantId,
             Long userId,
             String encodedPassword,
-            LocalDateTime pwdUpdateTime
+            LocalDateTime pwdUpdateTime,
+            boolean recordAuditDiff
     ) {
         if (tenantId == null || userId == null) {
             throw new BusinessException(SystemResultCode.RECORD_NOT_FOUND);
@@ -358,7 +364,7 @@ public class RemoteUserServiceImpl implements RemoteUserService {
         }
 
         TenantContextHolder.runWithTenant(tenantId, () -> transactionTemplate.executeWithoutResult(status -> {
-            requireUserInternal(tenantId, userId);
+            SysUser existing = requireUserInternal(tenantId, userId);
             LambdaUpdateWrapper<SysUser> updateWrapper = Wrappers.<SysUser>lambdaUpdate()
                     .eq(SysUser::getTenantId, tenantId)
                     .eq(SysUser::getId, userId)
@@ -367,6 +373,9 @@ public class RemoteUserServiceImpl implements RemoteUserService {
                 updateWrapper.set(SysUser::getPwdUpdateTime, pwdUpdateTime);
             }
             sysUserMapper.update(new SysUser(), updateWrapper);
+            if (recordAuditDiff) {
+                auditDiffRecorder.recordPersonalPasswordUpdate(tenantId, existing, encodedPassword);
+            }
         }));
     }
 
@@ -384,6 +393,7 @@ public class RemoteUserServiceImpl implements RemoteUserService {
                         .eq(SysUser::getId, userId)
                         .set(SysUser::getAvatar, finalPath)
         );
+        auditDiffRecorder.recordPersonalAvatarUpdate(tenantId, existing, finalPath);
         avatarStorageHelper.scheduleDeleteOldAvatarAfterCommit(storage, existing.getAvatar(), finalPath);
     }
 

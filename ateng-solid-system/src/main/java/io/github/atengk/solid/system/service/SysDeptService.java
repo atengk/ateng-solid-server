@@ -22,6 +22,7 @@ import io.github.atengk.solid.system.support.AdaptiveRedisSupport;
 import io.github.atengk.solid.system.support.ContactFieldCrypto;
 import io.github.atengk.solid.system.support.DeptTreeSupport;
 import io.github.atengk.solid.system.support.DeptTreeSupport.ContactPair;
+import io.github.atengk.solid.system.support.SystemAuditDiffRecorder;
 import io.github.atengk.solid.system.support.SystemContextSupport;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
@@ -53,6 +54,7 @@ public class SysDeptService {
     private final SysDeptMapper sysDeptMapper;
     private final SysUserMapper sysUserMapper;
     private final SysRoleDeptMapper sysRoleDeptMapper;
+    private final SystemAuditDiffRecorder auditDiffRecorder;
 
     /**
      * 新增部门并自动拼接维护 {@code ancestors} 祖级路径。
@@ -92,6 +94,7 @@ public class SysDeptService {
             } catch (DuplicateKeyException ex) {
                 throw new BusinessException(SystemResultCode.DUPLICATE_RESOURCE, "同级部门下已存在相同部门名称", ex);
             }
+            auditDiffRecorder.recordDeptCreate(tenantId, entity, contact.phone(), contact.email());
             return entity.getId();
         });
     }
@@ -135,6 +138,10 @@ public class SysDeptService {
             if (!Objects.equals(existing.getAncestors(), newAncestors)) {
                 cascadeUpdateChildrenAncestors(tenantId, existing.getId(), existing.getAncestors(), newAncestors);
             }
+            auditDiffRecorder.recordDeptUpdate(
+                    tenantId, existing, newParentId, deptName, sort,
+                    request.getLeaderUserId(), contact.phone(), contact.email(), targetStatus
+            );
         });
     }
 
@@ -160,6 +167,7 @@ public class SysDeptService {
                     .eq(SysDept::getId, id)
                     .set(SysDept::getStatus, targetStatus);
             TenantContextHolder.runWithTenant(tenantId, () -> sysDeptMapper.update(new SysDept(), wrapper));
+            auditDiffRecorder.recordDeptStatusUpdate(tenantId, existing, targetStatus);
         });
     }
 
@@ -171,7 +179,7 @@ public class SysDeptService {
     public void deleteDept(Long id) {
         Long tenantId = contextSupport.requireEffectiveTenantId();
         executeInLockedDeptTx(tenantId, () -> {
-            requireDeptForUpdate(tenantId, id);
+            SysDept existing = requireDeptForUpdate(tenantId, id);
 
             Long childCount = TenantContextHolder.runWithTenant(tenantId, () -> sysDeptMapper.selectCount(
                     Wrappers.<SysDept>lambdaQuery()
@@ -210,6 +218,7 @@ public class SysDeptService {
                 );
                 sysDeptMapper.deleteById(id);
             });
+            auditDiffRecorder.recordDeptDelete(tenantId, existing);
         });
     }
 
