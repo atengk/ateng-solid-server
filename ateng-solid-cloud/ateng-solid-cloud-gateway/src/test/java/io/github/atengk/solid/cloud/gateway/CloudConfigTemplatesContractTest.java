@@ -411,10 +411,14 @@ class CloudConfigTemplatesContractTest {
         );
         // === EXT:OPEN_PLATFORM_CFG:START ===
         // === EXT:SCREEN_CFG:START ===
+        // === EXT:SSO_SERVER_CFG:START ===
         assertListEquals(gw, "ateng.cloud.gateway.security.anonymous-only-paths",
                 "/open/**",
                 "/admin/ext/screen/ws",
-                "/public/ext/screen/**");
+                "/public/ext/screen/**",
+                "/.well-known/*",
+                "/oauth2/*");
+        // === EXT:SSO_SERVER_CFG:END ===
         // === EXT:SCREEN_CFG:END ===
         // === EXT:OPEN_PLATFORM_CFG:END ===
         assertListEquals(gw, "ateng.cloud.gateway.tenant.platform-tenant-ids", "0");

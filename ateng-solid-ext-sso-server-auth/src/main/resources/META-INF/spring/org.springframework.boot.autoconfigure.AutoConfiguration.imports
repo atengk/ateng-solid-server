@@ -1,0 +1,2 @@
+io.github.atengk.solid.ext.sso.server.auth.autoconfigure.ExtSsoServerAuthSpiAutoConfiguration
+io.github.atengk.solid.ext.sso.server.auth.autoconfigure.ExtSsoServerAuthAutoConfiguration

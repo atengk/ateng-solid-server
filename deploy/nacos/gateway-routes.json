@@ -302,6 +302,67 @@
     "filters": []
   },
   {
+    "id": "solid-ext-sso-server-wellknown",
+    "uri": "lb://ateng-solid-cloud-auth",
+    "order": 0,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/.well-known/openid-configuration",
+          "_genkey_1": "/.well-known/jwks.json"
+        }
+      }
+    ],
+    "filters": []
+  },
+  {
+    "id": "solid-ext-sso-server-protocol",
+    "uri": "lb://ateng-solid-cloud-auth",
+    "order": 0,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/oauth2/authorize",
+          "_genkey_1": "/oauth2/token",
+          "_genkey_2": "/oauth2/userinfo",
+          "_genkey_3": "/oauth2/revoke",
+          "_genkey_4": "/oauth2/logout"
+        }
+      }
+    ],
+    "filters": []
+  },
+  {
+    "id": "solid-ext-sso-server-auth-admin",
+    "uri": "lb://ateng-solid-cloud-auth",
+    "order": -10,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/admin/ext/sso-server/authorize/**"
+        }
+      }
+    ],
+    "filters": []
+  },
+  {
+    "id": "solid-ext-sso-server-manage",
+    "uri": "lb://ateng-solid-cloud-system",
+    "order": 0,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/admin/ext/sso-server/**"
+        }
+      }
+    ],
+    "filters": []
+  },
+  {
     "id": "solid-auth-online",
     "uri": "lb://ateng-solid-cloud-auth",
     "order": -10,

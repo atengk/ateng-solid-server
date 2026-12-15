@@ -1,0 +1,273 @@
+package io.github.atengk.solid.cloud.gateway;
+
+import cn.dev33.satoken.same.SaSameUtil;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.Headers;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import io.github.atengk.cloud.gateway.model.GatewayCorsPolicy;
+import io.github.atengk.cloud.gateway.properties.AtengGatewayDynamicRouteProperties;
+import io.github.atengk.cloud.gateway.route.NacosRouteDefinitionRepository;
+import io.github.atengk.solid.cloud.gateway.config.SsoServerGatewayCorsOriginProvider;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.cloud.gateway.route.RouteDefinition;
+import org.springframework.cloud.gateway.route.RouteDefinitionLocator;
+import org.springframework.core.env.PropertySource;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.data.redis.core.ReactiveSetOperations;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
+import org.springframework.http.HttpStatus;
+import org.springframework.mock.env.MockEnvironment;
+import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
+import org.springframework.mock.web.server.MockServerWebExchange;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.reactive.server.EntityExchangeResult;
+import org.springframework.test.web.reactive.server.WebTestClient;
+import reactor.core.publisher.Flux;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/**
+ * {@code ext-sso-server} Cloud 网关 4 条精确路由、{@code anonymous-only-paths} 清洗隔离、
+ * {@code crypto}/{@code sign} 排除与 {@code C21} 动态路径级 CORS 策略测试。
+ *
+ * @author Ateng
+ * @since 2026-12-15
+ */
+@SpringBootTest(
+        classes = SolidCloudGatewayApplication.class,
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT
+)
+@ActiveProfiles("test")
+class CloudGatewayExtSsoServerContractAndRouteTest {
+
+    private static final String AUTH_SERVICE_ID = "ateng-solid-cloud-auth";
+    private static final String SYSTEM_SERVICE_ID = "ateng-solid-cloud-system";
+    private static final String ADMIN_TOKEN_HEADER = "satoken-admin";
+    private static final String SAME_TOKEN_HEADER = "SA-SAME-TOKEN";
+    private static final ObjectMapper STUB_MAPPER = new ObjectMapper();
+
+    private static HttpServer authStubServer;
+    private static HttpServer systemStubServer;
+    private static int authStubPort;
+    private static int systemStubPort;
+
+    @Autowired
+    private WebTestClient webTestClient;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private RouteDefinitionLocator routeDefinitionLocator;
+
+    @BeforeAll
+    static void startDownstreamStubs() throws IOException {
+        authStubServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        authStubServer.createContext("/", ex -> handleStubRequest(ex, AUTH_SERVICE_ID));
+        authStubServer.start();
+        authStubPort = authStubServer.getAddress().getPort();
+
+        systemStubServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        systemStubServer.createContext("/", ex -> handleStubRequest(ex, SYSTEM_SERVICE_ID));
+        systemStubServer.start();
+        systemStubPort = systemStubServer.getAddress().getPort();
+    }
+
+    @AfterAll
+    static void stopDownstreamStubs() {
+        if (authStubServer != null) {
+            authStubServer.stop(0);
+        }
+        if (systemStubServer != null) {
+            systemStubServer.stop(0);
+        }
+    }
+
+    @DynamicPropertySource
+    static void configureDiscoveryInstances(DynamicPropertyRegistry registry) {
+        Supplier<Object> authUri = () -> "http://127.0.0.1:" + authStubPort;
+        Supplier<Object> systemUri = () -> "http://127.0.0.1:" + systemStubPort;
+        registry.add("spring.cloud.discovery.client.simple.instances." + AUTH_SERVICE_ID + "[0].uri", authUri);
+        registry.add("spring.cloud.discovery.client.simple.instances." + SYSTEM_SERVICE_ID + "[0].uri", systemUri);
+    }
+
+    @Test
+    @DisplayName("静态配置、Nacos 网关模板与动态路由清单对齐 4 条路由、anonymous-only-paths 与 crypto/sign 排除")
+    void shouldAlignFourRoutesAnonymousOnlyAndCryptoSignExclusions() throws IOException {
+        Path serverRoot = locateServerRoot();
+        YamlPropertySourceLoader loader = new YamlPropertySourceLoader();
+
+        PropertySource<?> gwBase = loadYaml(loader, "gw-base",
+                serverRoot.resolve("ateng-solid-cloud/ateng-solid-cloud-gateway/src/main/resources/application.yml"));
+        PropertySource<?> gwNacos = loadYaml(loader, "gw-nacos",
+                serverRoot.resolve("deploy/nacos/ateng-solid-cloud-gateway.yaml"));
+
+        for (PropertySource<?> ps : List.of(gwBase, gwNacos)) {
+            assertThat(ps.getProperty("ateng.cloud.gateway.crypto.exclude-paths[0]")).isEqualTo("/.well-known/*");
+            assertThat(ps.getProperty("ateng.cloud.gateway.crypto.exclude-paths[1]")).isEqualTo("/oauth2/*");
+            assertThat(ps.getProperty("ateng.cloud.gateway.sign.exclude-paths[0]")).isEqualTo("/.well-known/*");
+            assertThat(ps.getProperty("ateng.cloud.gateway.sign.exclude-paths[1]")).isEqualTo("/oauth2/*");
+        }
+
+        NacosRouteDefinitionRepository repository = new NacosRouteDefinitionRepository(
+                null, new AtengGatewayDynamicRouteProperties(), new ObjectMapper(), null);
+        String json = Files.readString(serverRoot.resolve("deploy/nacos/gateway-routes.json"), StandardCharsets.UTF_8);
+        assertThat(repository.publishRoutes(json, false)).isTrue();
+        Map<String, RouteDefinition> snapshot = repository.getRoutesSnapshot();
+
+        assertThat(snapshot.get("solid-ext-sso-server-wellknown").getUri()).isEqualTo(URI.create("lb://" + AUTH_SERVICE_ID));
+        assertThat(snapshot.get("solid-ext-sso-server-protocol").getUri()).isEqualTo(URI.create("lb://" + AUTH_SERVICE_ID));
+        assertThat(snapshot.get("solid-ext-sso-server-auth-admin").getOrder()).isEqualTo(-10);
+        assertThat(snapshot.get("solid-ext-sso-server-auth-admin").getUri()).isEqualTo(URI.create("lb://" + AUTH_SERVICE_ID));
+        assertThat(snapshot.get("solid-ext-sso-server-manage").getOrder()).isZero();
+        assertThat(snapshot.get("solid-ext-sso-server-manage").getUri()).isEqualTo(URI.create("lb://" + SYSTEM_SERVICE_ID));
+    }
+
+    @Test
+    @DisplayName("公开协议路由剥离入站 satoken-admin 头且受保护桥接/管理路由未登录拦截 401")
+    void shouldStripTokenHeaderOnAnonymousProtocolPathsAndProtectAdminRoutes() throws IOException {
+        List<RouteDefinition> routes = routeDefinitionLocator.getRouteDefinitions().collectList().block();
+        assertThat(routes).isNotNull();
+        assertThat(routes).extracting(RouteDefinition::getId).contains(
+                "solid-ext-sso-server-wellknown",
+                "solid-ext-sso-server-protocol",
+                "solid-ext-sso-server-auth-admin",
+                "solid-ext-sso-server-manage"
+        );
+
+        // 匿名访问 Discovery 即使携带 satoken-admin 也必须清洗剥离
+        EntityExchangeResult<byte[]> discoveryRes = webTestClient.get()
+                .uri("/.well-known/openid-configuration")
+                .header(ADMIN_TOKEN_HEADER, "fake-admin-token")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody().returnResult();
+        JsonNode discoveryEcho = objectMapper.readTree(discoveryRes.getResponseBody());
+        assertThat(discoveryEcho.path("service").asText()).isEqualTo(AUTH_SERVICE_ID);
+        assertThat(discoveryEcho.path("adminToken").asText()).isEmpty();
+        assertThat(SaSameUtil.isValid(discoveryEcho.path("sameToken").asText())).isTrue();
+
+        // /admin/ext/sso-server/authorize/inspect 与 /admin/ext/sso-server/clients/page 未登录必须返回 401
+        webTestClient.post()
+                .uri("/admin/ext/sso-server/authorize/inspect")
+                .exchange()
+                .expectStatus().isEqualTo(HttpStatus.UNAUTHORIZED);
+        webTestClient.get()
+                .uri("/admin/ext/sso-server/clients/page")
+                .exchange()
+                .expectStatus().isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    @DisplayName("SsoServerGatewayCorsOriginProvider 正确区分公开只读、Redis Set 动态放行/拒绝与他路透传")
+    void shouldResolveGatewayCorsPoliciesProperly() {
+        ReactiveStringRedisTemplate redisTemplate = mock(ReactiveStringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ReactiveSetOperations<String, String> setOps = mock(ReactiveSetOperations.class);
+        when(redisTemplate.opsForSet()).thenReturn(setOps);
+        when(setOps.members(anyString())).thenReturn(Flux.just("https://app.example.com/"));
+
+        @SuppressWarnings("unchecked")
+        ObjectProvider<ReactiveStringRedisTemplate> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(redisTemplate);
+
+        SsoServerGatewayCorsOriginProvider corsProvider =
+                new SsoServerGatewayCorsOriginProvider(provider, new MockEnvironment());
+
+        // Discovery 公开只读
+        GatewayCorsPolicy discoveryPolicy = corsProvider.resolve(
+                MockServerWebExchange.from(MockServerHttpRequest.get("/.well-known/jwks.json"))).block();
+        assertThat(discoveryPolicy).isNotNull();
+        assertThat(discoveryPolicy.isAllowAnyOrigin()).isTrue();
+        assertThat(discoveryPolicy.isAllowCredentials()).isFalse();
+
+        // Token 端点命中 Redis Set 放行且禁凭证
+        GatewayCorsPolicy tokenPolicy = corsProvider.resolve(
+                MockServerWebExchange.from(MockServerHttpRequest.post("/oauth2/token"))).block();
+        assertThat(tokenPolicy).isNotNull();
+        assertThat(tokenPolicy.isOriginAllowed("https://app.example.com")).isTrue();
+        assertThat(tokenPolicy.isOriginAllowed("https://evil.example.com")).isFalse();
+        assertThat(tokenPolicy.isAllowCredentials()).isFalse();
+
+        // 无 Redis 环境下 Fail-Closed 拒绝
+        @SuppressWarnings("unchecked")
+        ObjectProvider<ReactiveStringRedisTemplate> emptyProvider = mock(ObjectProvider.class);
+        when(emptyProvider.getIfAvailable()).thenReturn(null);
+        SsoServerGatewayCorsOriginProvider failClosedProvider =
+                new SsoServerGatewayCorsOriginProvider(emptyProvider, new MockEnvironment());
+        GatewayCorsPolicy deniedPolicy = failClosedProvider.resolve(
+                MockServerWebExchange.from(MockServerHttpRequest.post("/oauth2/token"))).block();
+        assertThat(deniedPolicy).isNotNull();
+        assertThat(deniedPolicy.isDenied()).isTrue();
+
+        // /admin/** 一律返回 Mono.empty() 透传
+        assertThat(corsProvider.resolve(
+                MockServerWebExchange.from(MockServerHttpRequest.get("/admin/system/user/page"))).block()).isNull();
+    }
+
+    private static void handleStubRequest(HttpExchange exchange, String serviceId) throws IOException {
+        Headers reqHeaders = exchange.getRequestHeaders();
+        Map<String, String> payload = new LinkedHashMap<>();
+        payload.put("service", serviceId);
+        payload.put("path", exchange.getRequestURI().getPath());
+        String adminToken = reqHeaders.getFirst(ADMIN_TOKEN_HEADER);
+        payload.put("adminToken", adminToken == null ? "" : adminToken);
+        String sameToken = reqHeaders.getFirst(SAME_TOKEN_HEADER);
+        payload.put("sameToken", sameToken == null ? "" : sameToken);
+
+        exchange.getResponseHeaders().set("Content-Type", "application/json;charset=UTF-8");
+        byte[] bytes = STUB_MAPPER.writeValueAsBytes(payload);
+        exchange.sendResponseHeaders(HttpStatus.OK.value(), bytes.length);
+        try (OutputStream out = exchange.getResponseBody()) {
+            out.write(bytes);
+        }
+    }
+
+    private static PropertySource<?> loadYaml(YamlPropertySourceLoader loader, String name, Path path) throws IOException {
+        List<PropertySource<?>> sources = loader.load(name, new FileSystemResource(path));
+        assertThat(sources).hasSize(1);
+        return sources.getFirst();
+    }
+
+    private static Path locateServerRoot() {
+        Path current = Path.of("").toAbsolutePath().normalize();
+        for (int i = 0; i < 6 && current != null; i++) {
+            if (Files.isRegularFile(current.resolve("pom.xml"))
+                    && Files.isRegularFile(current.resolve("ateng-solid-cloud/pom.xml"))) {
+                return current;
+            }
+            if (Files.isRegularFile(current.resolve("ateng-solid-server/pom.xml"))
+                    && Files.isRegularFile(current.resolve("ateng-solid-server/ateng-solid-cloud/pom.xml"))) {
+                return current.resolve("ateng-solid-server");
+            }
+            current = current.getParent();
+        }
+        throw new IllegalStateException("无法定位 ateng-solid-server 仓库根目录");
+    }
+}

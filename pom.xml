@@ -43,6 +43,7 @@
         <module>ateng-solid-ext-task-center</module>
         <module>ateng-solid-ext-audit-diff</module>
         <module>ateng-solid-ext-sso-server-api</module>
+        <module>ateng-solid-ext-sso-server-auth</module>
         <module>ateng-solid-ext-sso-server-storage</module>
         <module>ateng-solid-bootstrap</module>
         <module>ateng-solid-cloud</module>
@@ -204,6 +205,11 @@
             <dependency>
                 <groupId>io.github.atengk</groupId>
                 <artifactId>ateng-solid-ext-sso-server-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.atengk</groupId>
+                <artifactId>ateng-solid-ext-sso-server-auth</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

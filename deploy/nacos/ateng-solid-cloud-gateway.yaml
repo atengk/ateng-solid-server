@@ -152,6 +152,28 @@ spring:
           predicates:
             - Path=/admin/ext/audit-diff/**
         # === EXT:AUDIT_DIFF_CFG:END ===
+        # === EXT:SSO_SERVER_CFG:START ===
+        - id: solid-ext-sso-server-wellknown
+          uri: lb://ateng-solid-cloud-auth
+          order: 0
+          predicates:
+            - Path=/.well-known/openid-configuration,/.well-known/jwks.json
+        - id: solid-ext-sso-server-protocol
+          uri: lb://ateng-solid-cloud-auth
+          order: 0
+          predicates:
+            - Path=/oauth2/authorize,/oauth2/token,/oauth2/userinfo,/oauth2/revoke,/oauth2/logout
+        - id: solid-ext-sso-server-auth-admin
+          uri: lb://ateng-solid-cloud-auth
+          order: -10
+          predicates:
+            - Path=/admin/ext/sso-server/authorize/**
+        - id: solid-ext-sso-server-manage
+          uri: lb://ateng-solid-cloud-system
+          order: 0
+          predicates:
+            - Path=/admin/ext/sso-server/**
+        # === EXT:SSO_SERVER_CFG:END ===
         - id: solid-auth-online
           uri: lb://ateng-solid-cloud-auth
           order: -10
@@ -277,10 +299,24 @@ ateng:
           - /admin/ext/screen/ws
           - /public/ext/screen/**
           # === EXT:SCREEN_CFG:END ===
+          # === EXT:SSO_SERVER_CFG:START ===
+          - /.well-known/*
+          - /oauth2/*
+          # === EXT:SSO_SERVER_CFG:END ===
         # === EXT:SCREEN_CFG:START ===
         ws-ticket:
           enabled: false
         # === EXT:SCREEN_CFG:END ===
+      # === EXT:SSO_SERVER_CFG:START ===
+      crypto:
+        exclude-paths:
+          - /.well-known/*
+          - /oauth2/*
+      sign:
+        exclude-paths:
+          - /.well-known/*
+          - /oauth2/*
+      # === EXT:SSO_SERVER_CFG:END ===
       tenant:
         enabled: true
         header-name: X-Tenant-Id
