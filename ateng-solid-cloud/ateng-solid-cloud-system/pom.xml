@@ -101,6 +101,12 @@
             <artifactId>ateng-solid-ext-task-center</artifactId>
         </dependency>
         <!-- === EXT:TASK_CENTER_DEP:END === -->
+        <!-- === EXT:AUDIT_DIFF_DEP:START === -->
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-solid-ext-audit-diff</artifactId>
+        </dependency>
+        <!-- === EXT:AUDIT_DIFF_DEP:END === -->
 
         <!-- ateng-cloud 注册发现、配置与 Dubbo 3 Triple（显式补全 optional 的 Nacos 注册驱动） -->
         <dependency>

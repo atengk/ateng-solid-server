@@ -548,6 +548,14 @@ ateng:
         task-retention-days: 30
         cleanup-cron: "0 45 3 * * ?"
       # === EXT:TASK_CENTER_CFG:END ===
+      # === EXT:AUDIT_DIFF_CFG:START ===
+      audit-diff:
+        enabled: ${SOLID_EXT_AUDIT_DIFF_ENABLED:false}
+        retention-days: ${SOLID_EXT_AUDIT_DIFF_RETENTION_DAYS:180}
+        cleanup-cron: "0 50 3 * * ?"
+        max-trace-query-limit: 50
+        redacted-config-keys: []
+      # === EXT:AUDIT_DIFF_CFG:END ===
 
 logging:
   charset:

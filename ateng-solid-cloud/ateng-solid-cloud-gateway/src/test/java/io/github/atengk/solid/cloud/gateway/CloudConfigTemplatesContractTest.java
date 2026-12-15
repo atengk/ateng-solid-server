@@ -515,6 +515,10 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.solid.ext.task-center.enabled", "${SOLID_EXT_TASK_CENTER_ENABLED:false}"),
                 Map.entry("ateng.solid.ext.task-center.upload-mode", "${SOLID_EXT_TASK_CENTER_UPLOAD_MODE:AUTO}"),
                 // === EXT:TASK_CENTER_CFG:END ===
+                // === EXT:AUDIT_DIFF_CFG:START ===
+                Map.entry("ateng.solid.ext.audit-diff.enabled", "${SOLID_EXT_AUDIT_DIFF_ENABLED:false}"),
+                Map.entry("ateng.solid.ext.audit-diff.retention-days", "${SOLID_EXT_AUDIT_DIFF_RETENTION_DAYS:180}"),
+                // === EXT:AUDIT_DIFF_CFG:END ===
                 Map.entry("management.server.port", "${SOLID_SYSTEM_MANAGEMENT_PORT:29102}"),
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,dynamicDatasource,redis")
         ));

@@ -41,6 +41,7 @@
         <module>ateng-solid-ext-screen</module>
         <module>ateng-solid-ext-message</module>
         <module>ateng-solid-ext-task-center</module>
+        <module>ateng-solid-ext-audit-diff</module>
         <module>ateng-solid-bootstrap</module>
         <module>ateng-solid-cloud</module>
     </modules>
@@ -191,6 +192,11 @@
             <dependency>
                 <groupId>io.github.atengk</groupId>
                 <artifactId>ateng-solid-ext-task-center</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.atengk</groupId>
+                <artifactId>ateng-solid-ext-audit-diff</artifactId>
                 <version>${project.version}</version>
             </dependency>
 

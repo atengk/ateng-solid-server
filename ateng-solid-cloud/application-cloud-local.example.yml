@@ -476,6 +476,15 @@ ateng:
         task-retention-days: 30
         cleanup-cron: "0 45 3 * * ?"
       # === EXT:TASK_CENTER_CFG:END ===
+      # === EXT:AUDIT_DIFF_CFG:START ===
+      audit-diff:
+        # 字段级数据变更 Diff 审计总开关（默认关闭；本地联调启用时改为 true 或注入 SOLID_EXT_AUDIT_DIFF_ENABLED=true）
+        enabled: ${SOLID_EXT_AUDIT_DIFF_ENABLED:false}
+        retention-days: ${SOLID_EXT_AUDIT_DIFF_RETENTION_DAYS:180}
+        cleanup-cron: "0 50 3 * * ?"
+        max-trace-query-limit: 50
+        redacted-config-keys: []
+      # === EXT:AUDIT_DIFF_CFG:END ===
     auth:
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}
       # 在线会话不透明句柄 AES-256-GCM 签名密钥（认证与系统壳集群部署必须固定一致）
