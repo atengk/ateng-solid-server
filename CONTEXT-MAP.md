@@ -26,6 +26,7 @@
 - **[Ext Screen 实时数据大屏中心](./ateng-solid-ext-screen/CONTEXT.md)**（`ateng-solid-ext-screen`）：Wave 3 可视化大屏与受控免登投屏扩展（`/admin/ext/screen/**`、`/public/ext/screen/**`、`ws` 双端点 `/admin/ext/screen/ws` & `/public/ext/screen/ws`，错误码段 `117000~117999`、独立 Flyway `ext_screen` 顺位 `160` 与物理双列隔离双表 + 种子 `56000~56007`），承载 `ScreenSchema v1` 强校验、白名单指标注册与 4 项零副作用演示指标、受控免登录两步解锁投屏、`share:{shareId}` 跨集群即时踢断（4002）、屏幕群组 Fail-Closed 鉴权、`1s` 无人零空转去重单点采样与 `prod` Redis/Redisson Fail-Fast 守卫；单体挂 `bootstrap`、Cloud 挂 `cloud-system` 且网关配 `solid-ext-screen-{ws,public}` 与 `solid-ext-screen` 三路由，与 `ext-notice` 共享 `ateng-boot-realtime` 底座。
 - **[Ext Message 多通道消息中心](./ateng-solid-ext-message/CONTEXT.md)**（`ateng-solid-ext-message`）：Wave 3 外部触达模板与台账中心扩展（`/admin/ext/message/**`，错误码段 `118000~118999`、独立 Flyway `ext_message` 顺位 `170` 与三表 + 种子 `57000~57005`），收敛企微/钉钉/飞书/SMS/EMAIL 五类通道、双列密文与留空编辑、扁平 `${var}` 权威预览、零 PII 在职选人与 `platform_shared` 仅限 SMS/EMAIL 受控兜底、及基于根行 CAS 的不可变人工重发闭环；单体挂 `bootstrap`、Cloud 挂 `cloud-system`（网关 `solid-ext-message`），与 `ext-auth-otp` 协同共享 `ateng-boot-{sms,mail}` 底座。
 - **[Ext Task Center 异步任务中心](./ateng-solid-ext-task-center/CONTEXT.md)**（`ateng-solid-ext-task-center`）：Wave 3 P1 通用异步导入导出与长耗时任务中心扩展（`/admin/ext/task-center/**`，错误码段 `119001~119018`、独立 Flyway `ext_task_center` 顺位 `180` 与 `ext_async_task` 单表 + 种子 `58000~58002`），承载 `PRESIGNED_SINGLE`/`PRESIGNED_MULTIPART`/`SERVER_PROXY` 三模自适应上传与提交一步消费安全闸、Java 虚拟线程受管执行引擎（开跑前零密文安全复核、`[B65]` 超管透传、5 分钟分布式租约与 60 秒续租、跨实例 Redis Pub/Sub 取消及两类孤儿自愈）、双层视角隔离（`/my/**` 自服务 + `/manage/**` 只读治理禁下载重跑）、`StrictEncrypt` 参数加密、只读不可变重跑、每日低峰三级清理（含 `[B67]` 前缀清扫）及 `prod` 启动 Fail-Fast 防线；单体挂 `bootstrap`、Cloud 挂 `cloud-system`（网关 `solid-ext-task-center` 与 `solid-storage-local` `60s` 响应超时）。
+- **[Ext Audit Diff 数据变更审计](./ateng-solid-ext-audit-diff/CONTEXT.md)**（`ateng-solid-ext-audit-diff`）：Wave 3 P1 字段级前后数据变更 Diff 审计扩展（只读 `/admin/ext/audit-diff/**`，错误码段 `121001~121006`、独立双库 Flyway `ext_audit_diff` 顺位 `200` 与 `ext_audit_diff` 只读单表 + 种子 `60000~60001`），基于 `ateng-boot-audit-diff` 与 `common/spi/audit`（`AuditDiffService`/`NoopAuditDiffService`）实现单开关自动装配联动（`ExtAuditDiffEnvironmentPostProcessor`）、8 大治理域（10 项 `bizType`）事务提交后异步直落与三道永久不可逆安全防线（`@AuditDiffField` / `SysConfigDiffFieldRedactor` / `AuditDiffItemAssembler` 对 PII `MASKED`、改密 `***[ENCRYPTED_CHANGED]`、敏感配置 `***[PROTECTED]` 遮罩）、重名菜单上下文译文、个人中心 `ownerTenantId=0` 观察隔离、每日 `03:50` 分布式锁分批清理与 `prod` 按需 Fail-Fast 守卫；单体挂 `bootstrap`、Cloud 挂 `cloud-system`（网关 `solid-ext-audit-diff`）。
 - **[Bootstrap 单体装配中心](./ateng-solid-bootstrap/CONTEXT.md)**（`ateng-solid-bootstrap`）：单体聚合主启动宿主、五档配置文件（`application*.yml`）、本地事件桥接及 22 条共享核 ArchUnit 架构守卫集成点（含 `/open/**` 必标 `@OpenPlatformScope`、`/public/ext/screen/**` 必标 `@Anonymous` 及任务中心非控制器与扩展独立守卫），与同仓 `ateng-solid-cloud/*` 微服务启动壳长期并存。
 - **[Cloud 微服务启动壳群](./ateng-solid-cloud/CONTEXT.md)**（`ateng-solid-cloud/{gateway,auth,system}`）：基于 `ateng-cloud` 极简三件套（`gateway` + `nacos` + `dubbo`）的分布式启动壳群，仅承载边缘网关鉴权/路由、薄 `@DubboService` 门面（`autowireCandidate=false`）、跨服异步审计桥接、3 套壳边界 ArchUnit 守卫、`dubbo.application.register-mode: interface` 多协议注册隔离与停机/双端口隐身装配。
 
@@ -56,6 +57,7 @@ flowchart TD
     EXT_SCREEN["ateng-solid-ext-screen<br/>(/admin/ext/screen/** & /public/ext/screen/** · 117xxx)"]
     EXT_MESSAGE["ateng-solid-ext-message<br/>(/admin/ext/message/** · 118xxx)"]
     EXT_TASK_CENTER["ateng-solid-ext-task-center<br/>(/admin/ext/task-center/** · 119xxx)"]
+    EXT_AUDIT_DIFF["ateng-solid-ext-audit-diff<br/>(/admin/ext/audit-diff/** · 121xxx)"]
     SYS["ateng-solid-system<br/>(/admin/system/** · sys_*)"]
     SEC["ateng-solid-security<br/>(跨壳安全护栏 · 零持久层)"]
     SYS_API["ateng-solid-system-api<br/>(Remote*Service · DTO/Command · 102xxx)"]
@@ -75,6 +77,7 @@ flowchart TD
     BOOT --> EXT_SCREEN
     BOOT --> EXT_MESSAGE
     BOOT --> EXT_TASK_CENTER
+    BOOT --> EXT_AUDIT_DIFF
     BOOT --> SYS
     BOOT --> SEC
 
@@ -94,6 +97,7 @@ flowchart TD
     CSYS --> EXT_SCREEN
     CSYS --> EXT_MESSAGE
     CSYS --> EXT_TASK_CENTER
+    CSYS --> EXT_AUDIT_DIFF
     CSYS --> SYS
     CSYS --> SEC
 
@@ -109,6 +113,7 @@ flowchart TD
     EXT_SCREEN -->|仅依赖纯契约| SYS_API
     EXT_MESSAGE -->|仅依赖纯契约| SYS_API
     EXT_TASK_CENTER -->|仅依赖纯契约| SYS_API
+    EXT_AUDIT_DIFF -->|仅依赖纯契约| SYS_API
     SYS -->|实现契约| SYS_API
     SEC -->|仅依赖纯契约| SYS_API
     EXT_SOCIAL_AUTH -->|消费契约| EXT_SOCIAL_API
@@ -120,9 +125,10 @@ flowchart TD
     EXT_SCREEN -->|实现 ScreenMetricPublisher & 注册 SolidMetricDataProvider| COMMON
     EXT_MESSAGE -->|实现 MessageSendService SPI| COMMON
     EXT_TASK_CENTER -->|实现 SolidAsyncTaskSubmitter SPI & 响应 UserDeletedEvent| COMMON
+    EXT_AUDIT_DIFF -->|实现 AuditDiffService SPI| COMMON
     EXT_MFA_AUTH -->|消费契约| EXT_MFA_API
     EXT_MFA_AUTH -->|SPI 接入认证核| AUTH
-    SYS -->|发布 UserDeletedEvent & 实现 SolidAsyncTaskHandler SPI| COMMON
+    SYS -->|发布 UserDeletedEvent & 实现 SolidAsyncTaskHandler SPI & 调用 AuditDiffService SPI| COMMON
     AUTH --> COMMON
     EXT_FILE --> COMMON
     EXT_NOTICE --> COMMON
@@ -137,7 +143,7 @@ flowchart TD
     SYS_API --> COMMON
 
     GW -.->|"HTTP /admin/{auth,ext/auth-otp,ext/auth-social/{authorize,callback},ext/auth-mfa/setup}/** + SA-SAME-TOKEN"| CAUTH
-    GW -.->|"HTTP /admin/{system,ext}/** & ext/auth-social/bindings/** (-10) & ext/auth-mfa/{personal,admin}/** (-10) & ext/task-center/** (60s) & /open/** & /admin/ext/screen/ws & /public/ext/screen/** (C14匿名清洗) & /storage/local/download (60s)"| CSYS
+    GW -.->|"HTTP /admin/{system,ext}/** & ext/auth-social/bindings/** (-10) & ext/auth-mfa/{personal,admin}/** (-10) & ext/task-center/** (60s) & ext/audit-diff/** & /open/** & /admin/ext/screen/ws & /public/ext/screen/** (C14匿名清洗) & /storage/local/download (60s)"| CSYS
     CAUTH -.->|"Dubbo 3 Triple + 异步审计 + RemoteSocialBindingService / RemoteMfaCredentialService"| CSYS
 ```
 
