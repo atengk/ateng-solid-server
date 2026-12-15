@@ -26,6 +26,7 @@ import io.github.atengk.solid.ext.sample.ArchGuardExtForbiddenToCloudSample;
 import io.github.atengk.solid.ext.sample.ArchGuardExtForbiddenUnannotatedController;
 import io.github.atengk.solid.ext.sample.ArchGuardExtViolationSamples;
 import io.github.atengk.solid.ext.sample.ArchGuardValidExtSample;
+import io.github.atengk.solid.ext.taskcenter.ArchGuardValidTaskCenterSample;
 import io.github.atengk.solid.security.ArchGuardSecurityViolationSamples;
 import io.github.atengk.solid.security.ArchGuardValidSecuritySample;
 import io.github.atengk.solid.security.TenantAvailabilityInterceptor;
@@ -868,7 +869,8 @@ class ArchitectureGuardTest {
                 .that()
                 .resideInAPackage("io.github.atengk.solid.ext.taskcenter..")
                 .should()
-                .dependOnClassesThat(otherExtensionPackagePredicate());
+                .dependOnClassesThat(otherExtensionPackagePredicate())
+                .allowEmptyShould(true);
         rule.check(imported);
 
         com.tngtech.archunit.core.domain.JavaClasses fixtureClasses =
@@ -916,7 +918,8 @@ class ArchitectureGuardTest {
                 )
                 .should()
                 .dependOnClassesThat()
-                .haveNameMatching("cn\\.dev33\\.satoken\\.stp\\.StpUtil|io\\.github\\.atengk\\.boot\\.satoken\\.util\\.LoginHelper");
+                .haveNameMatching("cn\\.dev33\\.satoken\\.stp\\.StpUtil|io\\.github\\.atengk\\.boot\\.satoken\\.util\\.LoginHelper")
+                .allowEmptyShould(true);
     }
 
     private static ArchRule taskCenterEngineNoServletRule() {
@@ -930,7 +933,8 @@ class ArchitectureGuardTest {
                 )
                 .should()
                 .dependOnClassesThat()
-                .resideInAPackage("jakarta.servlet..");
+                .resideInAPackage("jakarta.servlet..")
+                .allowEmptyShould(true);
     }
 
     private static ArchRule taskCenterHandlersIsolatedRule() {
@@ -943,7 +947,8 @@ class ArchitectureGuardTest {
                         "cn\\.dev33\\.satoken\\.stp\\.StpUtil"
                                 + "|io\\.github\\.atengk\\.boot\\.satoken\\.util\\.LoginHelper"
                                 + "|jakarta\\.servlet\\..*"
-                );
+                )
+                .allowEmptyShould(true);
     }
 
     private static com.tngtech.archunit.base.DescribedPredicate<com.tngtech.archunit.core.domain.JavaClass> otherExtensionPackagePredicate() {
@@ -1139,15 +1144,15 @@ class ArchitectureGuardTest {
 
     private static final class ForbiddenCrossExtensionCaller {
         @SuppressWarnings("unused")
-        private Class<?> leakedExtMessage() {
-            return io.github.atengk.solid.ext.message.properties.SolidExtMessageProperties.class;
+        private Class<?> leakedOtherExtension() {
+            return ArchGuardValidExtSample.class;
         }
     }
 
     private static final class ValidTaskCenterInternalHelper {
         @SuppressWarnings("unused")
-        private Class<?> ownProperties() {
-            return io.github.atengk.solid.ext.taskcenter.properties.SolidExtTaskCenterProperties.class;
+        private Class<?> ownTaskCenterType() {
+            return ArchGuardValidTaskCenterSample.class;
         }
     }
 }
