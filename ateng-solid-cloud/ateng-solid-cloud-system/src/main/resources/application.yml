@@ -536,6 +536,34 @@ ateng:
         log-retention-days: 30
         log-cleanup-cron: "0 45 3 * * ?"
       # === EXT:MESSAGE_CFG:END ===
+      # === EXT:TASK_CENTER_CFG:START ===
+      task-center:
+        enabled: ${SOLID_EXT_TASK_CENTER_ENABLED:false}
+        upload-mode: ${SOLID_EXT_TASK_CENTER_UPLOAD_MODE:AUTO}
+        max-file-size: 50MB
+        presigned-single-threshold: 20MB
+        part-size: 5MB
+        upload-session-ttl: 2h
+        presigned-upload-ttl: 1h
+        download-url-ttl: 5m
+        max-concurrent-per-user: 3
+        max-concurrent-per-tenant: 10
+        max-node-concurrency: 4
+        max-rows-per-task: 100000
+        import-batch-size: 500
+        preview-error-limit: 200
+        progress-flush-percent-step: 5
+        progress-flush-interval: 2s
+        lease-duration: 5m
+        heartbeat-interval: 60s
+        orphan-scan-interval: 2m
+        pending-timeout: 15m
+        shutdown-grace-period: 15s
+        source-orphan-ttl: 24h
+        artifact-retention-days: 7
+        task-retention-days: 30
+        cleanup-cron: "0 45 3 * * ?"
+      # === EXT:TASK_CENTER_CFG:END ===
 
 logging:
   charset:

@@ -95,6 +95,12 @@
             <artifactId>ateng-solid-ext-message</artifactId>
         </dependency>
         <!-- === EXT:MESSAGE_DEP:END === -->
+        <!-- === EXT:TASK_CENTER_DEP:START === -->
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-solid-ext-task-center</artifactId>
+        </dependency>
+        <!-- === EXT:TASK_CENTER_DEP:END === -->
 
         <!-- ateng-cloud 注册发现、配置与 Dubbo 3 Triple（显式补全 optional 的 Nacos 注册驱动） -->
         <dependency>

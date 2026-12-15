@@ -32,6 +32,8 @@ spring:
           uri: lb://ateng-solid-cloud-system
           predicates:
             - Path=/storage/local/download
+          metadata:
+            response-timeout: 60000
         # === EXT:FILE_CFG:START ===
         - id: solid-ext-file
           uri: lb://ateng-solid-cloud-system
@@ -134,6 +136,15 @@ spring:
           predicates:
             - Path=/admin/ext/message/**
         # === EXT:MESSAGE_CFG:END ===
+        # === EXT:TASK_CENTER_CFG:START ===
+        - id: solid-ext-task-center
+          uri: lb://ateng-solid-cloud-system
+          order: 0
+          predicates:
+            - Path=/admin/ext/task-center/**
+          metadata:
+            response-timeout: 60000
+        # === EXT:TASK_CENTER_CFG:END ===
         - id: solid-auth-online
           uri: lb://ateng-solid-cloud-auth
           order: -10

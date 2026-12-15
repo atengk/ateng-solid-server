@@ -59,6 +59,8 @@ class GatewayYamlBaselineTest {
         assertThat(base.getProperty("spring.cloud.gateway.routes[2].uri")).isEqualTo("lb://ateng-solid-cloud-system");
         assertThat(base.getProperty("spring.cloud.gateway.routes[2].predicates[0]"))
                 .isEqualTo("Path=/storage/local/download");
+        assertThat(base.getProperty("spring.cloud.gateway.routes[2].metadata.response-timeout"))
+                .isEqualTo(60000);
         assertThat(base.getProperty("ateng.cloud.gateway.dynamic-route.enabled"))
                 .isEqualTo("${SOLID_GATEWAY_DYNAMIC_ROUTE_ENABLED:true}");
     }

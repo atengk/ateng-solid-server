@@ -511,6 +511,10 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.solid.ext.message.allow-platform-fallback", "${SOLID_EXT_MESSAGE_ALLOW_PLATFORM_FALLBACK:false}"),
                 Map.entry("ateng.solid.ext.message.allow-private-webhook-in-non-prod", false),
                 // === EXT:MESSAGE_CFG:END ===
+                // === EXT:TASK_CENTER_CFG:START ===
+                Map.entry("ateng.solid.ext.task-center.enabled", "${SOLID_EXT_TASK_CENTER_ENABLED:false}"),
+                Map.entry("ateng.solid.ext.task-center.upload-mode", "${SOLID_EXT_TASK_CENTER_UPLOAD_MODE:AUTO}"),
+                // === EXT:TASK_CENTER_CFG:END ===
                 Map.entry("management.server.port", "${SOLID_SYSTEM_MANAGEMENT_PORT:29102}"),
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,dynamicDatasource,redis")
         ));

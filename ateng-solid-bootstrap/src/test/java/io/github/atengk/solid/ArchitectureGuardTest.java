@@ -821,6 +821,143 @@ class ArchitectureGuardTest {
         };
     }
 
+    @Test
+    @DisplayName("Rule 21: ext-task-center 非控制器边界及一切 SolidAsyncTaskHandler 实现严禁直接耦合 Web 会话与 Servlet")
+    void shouldEnforceTaskCenterNonControllerAndHandlerBoundaries() {
+        com.tngtech.archunit.core.domain.JavaClasses imported =
+                new com.tngtech.archunit.core.importer.ClassFileImporter()
+                        .withImportOption(com.tngtech.archunit.core.importer.ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+                        .importPackages("io.github.atengk.solid");
+
+        taskCenterNonControllerNoSessionRule().check(imported);
+        taskCenterEngineNoServletRule().check(imported);
+        taskCenterHandlersIsolatedRule().check(imported);
+
+        com.tngtech.archunit.core.domain.JavaClasses sampleFixtures =
+                new com.tngtech.archunit.core.importer.ClassFileImporter().importClasses(
+                        ForbiddenAsyncTaskHandlerWithSession.class,
+                        ValidStatelessAsyncTaskHandler.class
+                );
+        org.assertj.core.api.Assertions.assertThatCode(() ->
+                taskCenterHandlersIsolatedRule().check(
+                        sampleFixtures.that(com.tngtech.archunit.base.DescribedPredicate.describe(
+                                "valid handler sample",
+                                c -> c.isEquivalentTo(ValidStatelessAsyncTaskHandler.class)
+                        ))
+                )
+        ).doesNotThrowAnyException();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                taskCenterHandlersIsolatedRule().check(
+                        sampleFixtures.that(com.tngtech.archunit.base.DescribedPredicate.describe(
+                                "forbidden handler sample",
+                                c -> c.isEquivalentTo(ForbiddenAsyncTaskHandlerWithSession.class)
+                        ))
+                )
+        ).isInstanceOf(AssertionError.class);
+    }
+
+    @Test
+    @DisplayName("Rule 22: ext-task-center 扩展包严禁依赖其他任何 ext-* 扩展模块")
+    void shouldEnforceTaskCenterIndependenceFromOtherExtensions() {
+        com.tngtech.archunit.core.domain.JavaClasses imported =
+                new com.tngtech.archunit.core.importer.ClassFileImporter()
+                        .withImportOption(com.tngtech.archunit.core.importer.ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+                        .importPackages("io.github.atengk.solid");
+
+        ArchRule rule = noClasses()
+                .that()
+                .resideInAPackage("io.github.atengk.solid.ext.taskcenter..")
+                .should()
+                .dependOnClassesThat(otherExtensionPackagePredicate());
+        rule.check(imported);
+
+        com.tngtech.archunit.core.domain.JavaClasses fixtureClasses =
+                new com.tngtech.archunit.core.importer.ClassFileImporter().importClasses(
+                        ForbiddenCrossExtensionCaller.class,
+                        ValidTaskCenterInternalHelper.class
+                );
+        ArchRule fixtureRule = noClasses()
+                .should()
+                .dependOnClassesThat(otherExtensionPackagePredicate());
+        org.assertj.core.api.Assertions.assertThatCode(() ->
+                fixtureRule.check(
+                        fixtureClasses.that(com.tngtech.archunit.base.DescribedPredicate.describe(
+                                "valid task center helper",
+                                c -> c.isEquivalentTo(ValidTaskCenterInternalHelper.class)
+                        ))
+                )
+        ).doesNotThrowAnyException();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                fixtureRule.check(
+                        fixtureClasses.that(com.tngtech.archunit.base.DescribedPredicate.describe(
+                                "forbidden cross ext caller",
+                                c -> c.isEquivalentTo(ForbiddenCrossExtensionCaller.class)
+                        ))
+                )
+        ).isInstanceOf(AssertionError.class);
+    }
+
+    private static ArchRule taskCenterNonControllerNoSessionRule() {
+        return noClasses()
+                .that()
+                .resideInAnyPackage(
+                        "io.github.atengk.solid.ext.taskcenter.autoconfigure..",
+                        "io.github.atengk.solid.ext.taskcenter.engine..",
+                        "io.github.atengk.solid.ext.taskcenter.entity..",
+                        "io.github.atengk.solid.ext.taskcenter.enums..",
+                        "io.github.atengk.solid.ext.taskcenter.guard..",
+                        "io.github.atengk.solid.ext.taskcenter.listener..",
+                        "io.github.atengk.solid.ext.taskcenter.mapper..",
+                        "io.github.atengk.solid.ext.taskcenter.properties..",
+                        "io.github.atengk.solid.ext.taskcenter.scheduler..",
+                        "io.github.atengk.solid.ext.taskcenter.service..",
+                        "io.github.atengk.solid.ext.taskcenter.session..",
+                        "io.github.atengk.solid.ext.taskcenter.support.."
+                )
+                .should()
+                .dependOnClassesThat()
+                .haveNameMatching("cn\\.dev33\\.satoken\\.stp\\.StpUtil|io\\.github\\.atengk\\.boot\\.satoken\\.util\\.LoginHelper");
+    }
+
+    private static ArchRule taskCenterEngineNoServletRule() {
+        return noClasses()
+                .that()
+                .resideInAnyPackage(
+                        "io.github.atengk.solid.ext.taskcenter.engine..",
+                        "io.github.atengk.solid.ext.taskcenter.scheduler..",
+                        "io.github.atengk.solid.ext.taskcenter.listener..",
+                        "io.github.atengk.solid.ext.taskcenter.service.."
+                )
+                .should()
+                .dependOnClassesThat()
+                .resideInAPackage("jakarta.servlet..");
+    }
+
+    private static ArchRule taskCenterHandlersIsolatedRule() {
+        return noClasses()
+                .that()
+                .implement(io.github.atengk.solid.common.spi.task.SolidAsyncTaskHandler.class)
+                .should()
+                .dependOnClassesThat()
+                .haveNameMatching(
+                        "cn\\.dev33\\.satoken\\.stp\\.StpUtil"
+                                + "|io\\.github\\.atengk\\.boot\\.satoken\\.util\\.LoginHelper"
+                                + "|jakarta\\.servlet\\..*"
+                );
+    }
+
+    private static com.tngtech.archunit.base.DescribedPredicate<com.tngtech.archunit.core.domain.JavaClass> otherExtensionPackagePredicate() {
+        return com.tngtech.archunit.base.DescribedPredicate.describe(
+                "other ext-* extension packages excluding taskcenter",
+                javaClass -> {
+                    String pkg = javaClass.getPackageName();
+                    return pkg != null
+                            && pkg.startsWith("io.github.atengk.solid.ext.")
+                            && !pkg.startsWith("io.github.atengk.solid.ext.taskcenter");
+                }
+        );
+    }
+
     @RestController
     private static final class ForbiddenBootstrapController {
     }
@@ -931,6 +1068,86 @@ class ArchitectureGuardTest {
         @GetMapping("/shares/{shareToken}/meta")
         public String meta() {
             return "ok";
+        }
+    }
+
+    private static final class ForbiddenAsyncTaskHandlerWithSession
+            implements io.github.atengk.solid.common.spi.task.SolidAsyncTaskHandler {
+        @Override
+        public String getTaskCode() {
+            return "forbidden_task";
+        }
+
+        @Override
+        public String getDisplayName() {
+            return "Forbidden";
+        }
+
+        @Override
+        public io.github.atengk.solid.common.spi.task.AsyncTaskType getTaskType() {
+            return io.github.atengk.solid.common.spi.task.AsyncTaskType.EXPORT;
+        }
+
+        @Override
+        public io.github.atengk.solid.common.spi.task.AsyncTaskCommitMode getCommitMode() {
+            return io.github.atengk.solid.common.spi.task.AsyncTaskCommitMode.READ_ONLY;
+        }
+
+        @Override
+        public String getRequiredPermission() {
+            return "system:user:list";
+        }
+
+        @Override
+        public void execute(io.github.atengk.solid.common.spi.task.SolidAsyncTaskContext context) {
+            io.github.atengk.boot.satoken.util.LoginHelper.isLogin();
+        }
+    }
+
+    private static final class ValidStatelessAsyncTaskHandler
+            implements io.github.atengk.solid.common.spi.task.SolidAsyncTaskHandler {
+        @Override
+        public String getTaskCode() {
+            return "valid_task";
+        }
+
+        @Override
+        public String getDisplayName() {
+            return "Valid";
+        }
+
+        @Override
+        public io.github.atengk.solid.common.spi.task.AsyncTaskType getTaskType() {
+            return io.github.atengk.solid.common.spi.task.AsyncTaskType.EXPORT;
+        }
+
+        @Override
+        public io.github.atengk.solid.common.spi.task.AsyncTaskCommitMode getCommitMode() {
+            return io.github.atengk.solid.common.spi.task.AsyncTaskCommitMode.READ_ONLY;
+        }
+
+        @Override
+        public String getRequiredPermission() {
+            return "system:user:list";
+        }
+
+        @Override
+        public void execute(io.github.atengk.solid.common.spi.task.SolidAsyncTaskContext context) {
+            context.reportTotal(0L);
+        }
+    }
+
+    private static final class ForbiddenCrossExtensionCaller {
+        @SuppressWarnings("unused")
+        private Class<?> leakedExtMessage() {
+            return io.github.atengk.solid.ext.message.properties.SolidExtMessageProperties.class;
+        }
+    }
+
+    private static final class ValidTaskCenterInternalHelper {
+        @SuppressWarnings("unused")
+        private Class<?> ownProperties() {
+            return io.github.atengk.solid.ext.taskcenter.properties.SolidExtTaskCenterProperties.class;
         }
     }
 }
