@@ -187,6 +187,15 @@ spring:
           predicates:
             - Path=/admin/ext/sso-server/**
         # === EXT:SSO_SERVER_CFG:END ===
+        # === EXT:WORKFLOW_CFG:START ===
+        - id: solid-ext-workflow
+          uri: lb://ateng-solid-cloud-system
+          order: 0
+          predicates:
+            - Path=/admin/ext/workflow/**
+          metadata:
+            response-timeout: 60000
+        # === EXT:WORKFLOW_CFG:END ===
         - id: solid-auth-online
           uri: lb://ateng-solid-cloud-auth
           order: -10

@@ -591,6 +591,14 @@ ateng:
         admin-frontend-origin: ${SOLID_EXT_SSO_SERVER_ADMIN_ORIGIN:http://localhost:28000}
         allow-insecure-http-redirect: ${SOLID_EXT_SSO_SERVER_ALLOW_INSECURE_HTTP:false}
       # === EXT:SSO_SERVER_CFG:END ===
+      # === EXT:WORKFLOW_CFG:START ===
+      workflow:
+        enabled: ${SOLID_EXT_WORKFLOW_ENABLED:false}
+        attachment:
+          upload-mode: ${SOLID_EXT_WORKFLOW_UPLOAD_MODE:AUTO}
+        notify:
+          notice-enabled: ${SOLID_EXT_WORKFLOW_NOTICE_ENABLED:true}
+      # === EXT:WORKFLOW_CFG:END ===
 
 logging:
   charset:

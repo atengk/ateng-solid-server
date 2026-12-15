@@ -87,6 +87,7 @@ flowchart TD
     BOOT --> EXT_SCREEN
     BOOT --> EXT_MESSAGE
     BOOT --> EXT_TASK_CENTER
+    BOOT --> EXT_WORKFLOW
     BOOT --> EXT_AUDIT_DIFF
     BOOT --> EXT_SSO_AUTH
     BOOT --> EXT_SSO_STORAGE
@@ -110,6 +111,7 @@ flowchart TD
     CSYS --> EXT_SCREEN
     CSYS --> EXT_MESSAGE
     CSYS --> EXT_TASK_CENTER
+    CSYS --> EXT_WORKFLOW
     CSYS --> EXT_AUDIT_DIFF
     CSYS --> EXT_SSO_STORAGE
     CSYS --> SYS
@@ -167,7 +169,7 @@ flowchart TD
     SYS_API --> COMMON
 
     GW -.->|"HTTP /.well-known/* & /oauth2/* & /admin/{auth,ext/auth-otp,ext/auth-social/{authorize,callback},ext/auth-mfa/setup,ext/sso-server/authorize}/** + SA-SAME-TOKEN"| CAUTH
-    GW -.->|"HTTP /admin/{system,ext}/** & ext/auth-social/bindings/** (-10) & ext/auth-mfa/{personal,admin}/** (-10) & ext/task-center/** (60s) & ext/audit-diff/** & /open/** & /admin/ext/screen/ws & /public/ext/screen/** (C14匿名清洗) & /storage/local/download (60s)"| CSYS
+    GW -.->|"HTTP /admin/{system,ext}/** & ext/auth-social/bindings/** (-10) & ext/auth-mfa/{personal,admin}/** (-10) & ext/task-center/** (60s) & ext/workflow/** (60s) & ext/audit-diff/** & /open/** & /admin/ext/screen/ws & /public/ext/screen/** (C14匿名清洗) & /storage/local/download (60s)"| CSYS
     CAUTH -.->|"Dubbo 3 Triple + 异步审计 + RemoteSocialBindingService / RemoteMfaCredentialService / RemoteSsoServerRuntimeService"| CSYS
 ```
 

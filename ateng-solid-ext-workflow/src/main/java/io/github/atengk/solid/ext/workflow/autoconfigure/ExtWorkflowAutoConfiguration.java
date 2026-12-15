@@ -10,14 +10,19 @@ import io.github.atengk.boot.workflow.spi.WorkflowOperatorProvider;
 import io.github.atengk.boot.workflow.spi.WorkflowServiceTaskHandler;
 import io.github.atengk.boot.workflow.spi.WorkflowTenantProvider;
 import io.github.atengk.boot.workflow.spi.repository.CcRecordRepository;
+import io.github.atengk.boot.workflow.spi.repository.ExecutionTokenRepository;
+import io.github.atengk.boot.workflow.spi.repository.ProcessDefinitionRepository;
 import io.github.atengk.boot.workflow.spi.repository.ProcessDefinitionVersionRepository;
 import io.github.atengk.boot.workflow.spi.repository.ProcessInstanceRepository;
+import io.github.atengk.boot.workflow.spi.repository.TaskHistoryRepository;
 import io.github.atengk.boot.workflow.spi.repository.WorkflowTaskRepository;
 import io.github.atengk.boot.workflow.template.WorkflowTemplate;
 import io.github.atengk.solid.common.event.DomainEventPublisher;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
 import io.github.atengk.solid.common.spi.extension.ExtensionFlywayConventions;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.common.spi.message.MessageSendService;
+import io.github.atengk.solid.common.spi.notice.NoticeSendService;
 import io.github.atengk.solid.ext.workflow.api.properties.SolidExtWorkflowProperties;
 import io.github.atengk.solid.ext.workflow.api.service.RemoteWorkflowService;
 import io.github.atengk.solid.ext.workflow.attachment.DefaultWorkflowAttachmentUploadSessionStore;
@@ -25,8 +30,15 @@ import io.github.atengk.solid.ext.workflow.attachment.RedisWorkflowAttachmentUpl
 import io.github.atengk.solid.ext.workflow.attachment.WorkflowAttachmentSecurityGuard;
 import io.github.atengk.solid.ext.workflow.attachment.WorkflowAttachmentService;
 import io.github.atengk.solid.ext.workflow.attachment.WorkflowAttachmentUploadSessionStore;
+import io.github.atengk.solid.ext.workflow.controller.WorkflowAttachmentController;
+import io.github.atengk.solid.ext.workflow.controller.WorkflowDefinitionController;
+import io.github.atengk.solid.ext.workflow.controller.WorkflowInstanceController;
+import io.github.atengk.solid.ext.workflow.controller.WorkflowManageController;
+import io.github.atengk.solid.ext.workflow.controller.WorkflowWebOperatorResolver;
+import io.github.atengk.solid.ext.workflow.controller.WorkflowWorkbenchController;
 import io.github.atengk.solid.ext.workflow.guard.ExtWorkflowProdFailFastGuard;
 import io.github.atengk.solid.ext.workflow.handler.AmountRiskTagServiceTaskHandler;
+import io.github.atengk.solid.ext.workflow.listener.WorkflowNotificationListener;
 import io.github.atengk.solid.ext.workflow.mapper.ExtWfAttachmentMapper;
 import io.github.atengk.solid.ext.workflow.preset.WorkflowPresetLibrary;
 import io.github.atengk.solid.ext.workflow.resolver.SolidWorkflowAssigneeResolver;
@@ -37,6 +49,10 @@ import io.github.atengk.solid.ext.workflow.scheduler.WorkflowDistributedLock;
 import io.github.atengk.solid.ext.workflow.security.WorkflowFormReadMasker;
 import io.github.atengk.solid.ext.workflow.security.WorkflowInstanceAccessGuard;
 import io.github.atengk.solid.ext.workflow.service.DefaultRemoteWorkflowService;
+import io.github.atengk.solid.ext.workflow.service.WorkflowDefinitionManageService;
+import io.github.atengk.solid.ext.workflow.service.WorkflowMonitorManageService;
+import io.github.atengk.solid.ext.workflow.service.WorkflowRuntimeService;
+import io.github.atengk.solid.ext.workflow.service.WorkflowViewAssembler;
 import io.github.atengk.solid.ext.workflow.spi.SolidWorkflowOperatorProvider;
 import io.github.atengk.solid.ext.workflow.spi.SolidWorkflowTenantProvider;
 import io.github.atengk.solid.ext.workflow.support.WorkflowNodePolicySupport;
@@ -54,6 +70,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.env.Environment;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -98,6 +115,14 @@ public class ExtWorkflowAutoConfiguration {
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnProperty(prefix = "ateng.solid.ext.workflow", name = "enabled", havingValue = "true")
     @MapperScan("io.github.atengk.solid.ext.workflow.mapper")
+    @Import({
+            WorkflowWebOperatorResolver.class,
+            WorkflowDefinitionController.class,
+            WorkflowInstanceController.class,
+            WorkflowWorkbenchController.class,
+            WorkflowManageController.class,
+            WorkflowAttachmentController.class
+    })
     static class EnabledWorkflowConfiguration {
 
         /**
@@ -448,7 +473,7 @@ public class ExtWorkflowAutoConfiguration {
          * @return {@link RemoteWorkflowService}
          */
         @Bean
-        @ConditionalOnMissingBean(RemoteWorkflowService.class)
+        @ConditionalOnMissingBean(DefaultRemoteWorkflowService.class)
         public RemoteWorkflowService defaultRemoteWorkflowService(
                 WorkflowTemplate workflowTemplate,
                 ProcessDefinitionVersionRepository versionRepository,
@@ -466,6 +491,182 @@ public class ExtWorkflowAutoConfiguration {
                     assigneeResolver,
                     attachmentService,
                     domainEventPublisher
+            );
+        }
+
+        /**
+         * 注册工作流视图装配器与批量用户解析工具。
+         *
+         * @param recipientServiceProvider   组织选人服务提供器
+         * @param workflowPropertiesProvider 底座引擎属性提供器
+         * @return {@link WorkflowViewAssembler}
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public WorkflowViewAssembler workflowViewAssembler(
+                ObjectProvider<RemoteRecipientService> recipientServiceProvider,
+                ObjectProvider<WorkflowProperties> workflowPropertiesProvider
+        ) {
+            return new WorkflowViewAssembler(recipientServiceProvider, workflowPropertiesProvider);
+        }
+
+        /**
+         * 注册流程定义治理、白名单发现、预设模板与选人聚合服务。
+         *
+         * @param workflowTemplate            工作流门面
+         * @param definitionRepository        流程定义仓储
+         * @param definitionValidator         流程定义强校验器
+         * @param presetLibrary               只读示范预设库
+         * @param serviceTaskHandlersProvider 自动节点处理器白名单提供器
+         * @param recipientServiceProvider    组织选人服务提供器
+         * @param viewAssembler               视图装配器
+         * @return {@link WorkflowDefinitionManageService}
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public WorkflowDefinitionManageService workflowDefinitionManageService(
+                WorkflowTemplate workflowTemplate,
+                ProcessDefinitionRepository definitionRepository,
+                WorkflowDefinitionValidator definitionValidator,
+                WorkflowPresetLibrary presetLibrary,
+                ObjectProvider<WorkflowServiceTaskHandler> serviceTaskHandlersProvider,
+                ObjectProvider<RemoteRecipientService> recipientServiceProvider,
+                WorkflowViewAssembler viewAssembler
+        ) {
+            return new WorkflowDefinitionManageService(
+                    workflowTemplate,
+                    definitionRepository,
+                    definitionValidator,
+                    presetLibrary,
+                    serviceTaskHandlersProvider,
+                    recipientServiceProvider,
+                    viewAssembler
+            );
+        }
+
+        /**
+         * 注册工作流个人发起、审批办理与抄送工作台核心服务。
+         *
+         * @param workflowTemplate     工作流门面
+         * @param definitionRepository 流程定义仓储
+         * @param versionRepository    发布版本仓储
+         * @param instanceRepository   实例仓储
+         * @param tokenRepository      令牌仓储
+         * @param taskRepository       任务仓储
+         * @param historyRepository    流水仓储
+         * @param nodePolicySupport    节点动作与发起范围策略校验器
+         * @param assigneeResolver     全量选人守卫
+         * @param accessGuard          参与身份 IDOR 守卫
+         * @param formReadMasker       读侧隐藏字段剥离仲裁器
+         * @param attachmentService    审批附件服务
+         * @param domainEventPublisher 领域事件发布器
+         * @param viewAssembler        视图装配器
+         * @return {@link WorkflowRuntimeService}
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public WorkflowRuntimeService workflowRuntimeService(
+                WorkflowTemplate workflowTemplate,
+                ProcessDefinitionRepository definitionRepository,
+                ProcessDefinitionVersionRepository versionRepository,
+                ProcessInstanceRepository instanceRepository,
+                ExecutionTokenRepository tokenRepository,
+                WorkflowTaskRepository taskRepository,
+                TaskHistoryRepository historyRepository,
+                WorkflowNodePolicySupport nodePolicySupport,
+                SolidWorkflowAssigneeResolver assigneeResolver,
+                WorkflowInstanceAccessGuard accessGuard,
+                WorkflowFormReadMasker formReadMasker,
+                WorkflowAttachmentService attachmentService,
+                DomainEventPublisher domainEventPublisher,
+                WorkflowViewAssembler viewAssembler
+        ) {
+            return new WorkflowRuntimeService(
+                    workflowTemplate,
+                    definitionRepository,
+                    versionRepository,
+                    instanceRepository,
+                    tokenRepository,
+                    taskRepository,
+                    historyRepository,
+                    nodePolicySupport,
+                    assigneeResolver,
+                    accessGuard,
+                    formReadMasker,
+                    attachmentService,
+                    domainEventPublisher,
+                    viewAssembler
+            );
+        }
+
+        /**
+         * 注册全租户实例监控排查与管理员干预服务。
+         *
+         * @param workflowTemplate     工作流门面
+         * @param definitionRepository 流程定义仓储
+         * @param versionRepository    发布版本仓储
+         * @param instanceRepository   实例仓储
+         * @param tokenRepository      令牌仓储
+         * @param taskRepository       任务仓储
+         * @param historyRepository    流水仓储
+         * @param assigneeResolver     全量选人守卫
+         * @param formReadMasker       读侧字段仲裁器
+         * @param domainEventPublisher 领域事件发布器
+         * @param viewAssembler        视图装配器
+         * @return {@link WorkflowMonitorManageService}
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public WorkflowMonitorManageService workflowMonitorManageService(
+                WorkflowTemplate workflowTemplate,
+                ProcessDefinitionRepository definitionRepository,
+                ProcessDefinitionVersionRepository versionRepository,
+                ProcessInstanceRepository instanceRepository,
+                ExecutionTokenRepository tokenRepository,
+                WorkflowTaskRepository taskRepository,
+                TaskHistoryRepository historyRepository,
+                SolidWorkflowAssigneeResolver assigneeResolver,
+                WorkflowFormReadMasker formReadMasker,
+                DomainEventPublisher domainEventPublisher,
+                WorkflowViewAssembler viewAssembler
+        ) {
+            return new WorkflowMonitorManageService(
+                    workflowTemplate,
+                    definitionRepository,
+                    versionRepository,
+                    instanceRepository,
+                    tokenRepository,
+                    taskRepository,
+                    historyRepository,
+                    assigneeResolver,
+                    formReadMasker,
+                    domainEventPublisher,
+                    viewAssembler
+            );
+        }
+
+        /**
+         * 注册工作流提交后通知联动与离职协同非破坏性监听器。
+         *
+         * @param properties                扩展配置属性
+         * @param instanceRepository        实例仓储
+         * @param noticeSendServiceProvider 站内信门面提供器
+         * @param messageSendServiceProvider 外部消息门面提供器
+         * @return {@link WorkflowNotificationListener}
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public WorkflowNotificationListener workflowNotificationListener(
+                SolidExtWorkflowProperties properties,
+                ProcessInstanceRepository instanceRepository,
+                ObjectProvider<NoticeSendService> noticeSendServiceProvider,
+                ObjectProvider<MessageSendService> messageSendServiceProvider
+        ) {
+            return new WorkflowNotificationListener(
+                    properties,
+                    instanceRepository,
+                    noticeSendServiceProvider,
+                    messageSendServiceProvider
             );
         }
 
