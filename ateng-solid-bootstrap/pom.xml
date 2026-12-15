@@ -125,6 +125,12 @@
             <artifactId>ateng-solid-ext-audit-diff</artifactId>
         </dependency>
         <!-- === EXT:AUDIT_DIFF_DEP:END === -->
+        <!-- === EXT:SSO_SERVER_DEP:START === -->
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-solid-ext-sso-server-storage</artifactId>
+        </dependency>
+        <!-- === EXT:SSO_SERVER_DEP:END === -->
 
         <!-- 迁移底座（已随 ateng-boot:1.2.0 正式发布并锁版启用） -->
         <dependency>

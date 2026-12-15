@@ -568,6 +568,13 @@ ateng:
         max-trace-query-limit: 50
         redacted-config-keys: []
       # === EXT:AUDIT_DIFF_CFG:END ===
+      # === EXT:SSO_SERVER_CFG:START ===
+      sso-server:
+        enabled: ${SOLID_EXT_SSO_SERVER_ENABLED:false}
+        issuer: ${SOLID_EXT_SSO_SERVER_ISSUER:}
+        admin-frontend-origin: ${SOLID_EXT_SSO_SERVER_ADMIN_ORIGIN:http://localhost:28000}
+        allow-insecure-http-redirect: ${SOLID_EXT_SSO_SERVER_ALLOW_INSECURE_HTTP:false}
+      # === EXT:SSO_SERVER_CFG:END ===
 
 logging:
   charset:
