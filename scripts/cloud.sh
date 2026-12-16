@@ -57,7 +57,7 @@ OPT_WITH_TESTS=false
 OPT_FG=false
 OPT_FORCE=false
 OPT_SKIP_ENV_CHECK=false
-OPT_START_TIMEOUT=90
+OPT_START_TIMEOUT=180
 OPT_STOP_TIMEOUT=25
 OPT_FOLLOW=false
 OPT_LINES=100
@@ -120,7 +120,7 @@ show_help() {
       --fg                    单壳前台运行调试模式（仅单壳 start 可用）
       --force                 stop/restart 时强制清理未纳管的端口占用进程
       --skip-env-check        跳过本地/prod 必填环境变量校验
-      --timeout <sec>         单壳启动就绪等待超时秒数（默认: 90）
+      --timeout <sec>         单壳启动就绪等待超时秒数（默认: 180）
       --stop-timeout <sec>    单壳优雅停机等待超时秒数（默认: 25）
   -f, --follow                logs 子命令持续追踪日志输出
   -n, --lines <num>           logs 子命令显示行数（默认: 100）

@@ -9,7 +9,7 @@
 # 支持子命令：
 #   start       [--profile dev|prod] [--port 28100] [--mgmt-port 29100] [--env-file path] [--jar path]
 #               [--jvm-opts "..."] [--app-args "..."] [--build] [--clean] [--with-tests]
-#               [--fg] [--skip-env-check] [--timeout 60] [--log-dir dir] [--pid-dir dir]
+#               [--fg] [--skip-env-check] [--timeout 180] [--log-dir dir] [--pid-dir dir]
 #               [-- <Spring Boot 应用运行参数...>]
 #   stop        [--port 28100] [--mgmt-port 29100] [--stop-timeout 25] [--force] [--log-dir dir] [--pid-dir dir]
 #   restart     [同 start / stop 参数，支持 --app-args 与 -- 透传]
@@ -58,7 +58,7 @@ OPT_WITH_TESTS=false
 OPT_FG=false
 OPT_FORCE=false
 OPT_SKIP_ENV_CHECK=false
-OPT_START_TIMEOUT=60
+OPT_START_TIMEOUT=180
 OPT_STOP_TIMEOUT=25
 OPT_FOLLOW=false
 OPT_LINES=100
@@ -130,7 +130,7 @@ show_help() {
       --fg                    前台运行（仅限 start 调试使用）
       --force                 stop/restart 时强制清理未纳管的端口占用进程
       --skip-env-check        跳过本地/prod 必填 SOLID_* 环境变量校验
-      --timeout <sec>         启动就绪等待超时秒数（默认: 60）
+      --timeout <sec>         启动就绪等待超时秒数（默认: 180）
       --stop-timeout <sec>    优雅停机等待超时秒数（默认: 25）
   -f, --follow                logs 子命令持续追踪日志输出
   -n, --lines <num>           logs 子命令显示行数（默认: 100）
