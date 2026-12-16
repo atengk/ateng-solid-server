@@ -1,16 +1,19 @@
 package io.github.atengk.solid.cloud.gateway;
 
 import cn.dev33.satoken.same.SaSameUtil;
+import cn.dev33.satoken.stp.StpLogic;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import io.github.atengk.cloud.gateway.filter.SaTokenGatewayFilter;
 import io.github.atengk.cloud.gateway.model.GatewayCorsPolicy;
 import io.github.atengk.cloud.gateway.properties.AtengGatewayDynamicRouteProperties;
 import io.github.atengk.cloud.gateway.route.NacosRouteDefinitionRepository;
 import io.github.atengk.solid.cloud.gateway.config.SsoServerGatewayCorsOriginProvider;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -68,9 +71,15 @@ class CloudGatewayExtSsoServerContractAndRouteTest {
 
     private static final String AUTH_SERVICE_ID = "ateng-solid-cloud-auth";
     private static final String SYSTEM_SERVICE_ID = "ateng-solid-cloud-system";
+    private static final String ADMIN_LOGIN_TYPE = "admin";
     private static final String ADMIN_TOKEN_HEADER = "satoken-admin";
     private static final String SAME_TOKEN_HEADER = "SA-SAME-TOKEN";
+    private static final String USER_ID_HEADER = "X-User-Id";
+    private static final String TENANT_ID_HEADER = "X-Tenant-Id";
+    private static final String LOGIN_USER_ATTR = "login_user";
     private static final ObjectMapper STUB_MAPPER = new ObjectMapper();
+
+    private final List<String> mintedLoginIds = new java.util.ArrayList<>();
 
     private static HttpServer authStubServer;
     private static HttpServer systemStubServer;
@@ -107,6 +116,19 @@ class CloudGatewayExtSsoServerContractAndRouteTest {
         if (systemStubServer != null) {
             systemStubServer.stop(0);
         }
+    }
+
+    @AfterEach
+    void cleanUpSessions() {
+        StpLogic adminLogic = SaTokenGatewayFilter.getOrCreateStpLogic(ADMIN_LOGIN_TYPE);
+        for (String loginId : mintedLoginIds) {
+            try {
+                adminLogic.logout(loginId);
+            } catch (RuntimeException ignored) {
+                // ignore cleanup failure
+            }
+        }
+        mintedLoginIds.clear();
     }
 
     @DynamicPropertySource
@@ -150,7 +172,7 @@ class CloudGatewayExtSsoServerContractAndRouteTest {
     }
 
     @Test
-    @DisplayName("公开协议路由剥离入站 satoken-admin 头且受保护桥接/管理路由未登录拦截 401")
+    @DisplayName("公开协议路由通过 anonymous-only-paths 清洗身份头且受保护桥接/管理路由未登录拦截 401")
     void shouldStripTokenHeaderOnAnonymousProtocolPathsAndProtectAdminRoutes() throws IOException {
         List<RouteDefinition> routes = routeDefinitionLocator.getRouteDefinitions().collectList().block();
         assertThat(routes).isNotNull();
@@ -161,16 +183,21 @@ class CloudGatewayExtSsoServerContractAndRouteTest {
                 "solid-ext-sso-server-manage"
         );
 
-        // 匿名访问 Discovery 即使携带 satoken-admin 也必须清洗剥离
+        String adminToken = mintAdminToken("9950_9960", "9960", "9950");
+
+        // 匿名访问 Discovery 即使顺带有效 satoken-admin 与伪造身份头，经 anonymous-only-paths 必须彻底清洗 X-User-Id/X-Tenant-Id
         EntityExchangeResult<byte[]> discoveryRes = webTestClient.get()
                 .uri("/.well-known/openid-configuration")
-                .header(ADMIN_TOKEN_HEADER, "fake-admin-token")
+                .header(ADMIN_TOKEN_HEADER, adminToken)
+                .header(USER_ID_HEADER, "999999")
+                .header(TENANT_ID_HEADER, "888888")
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody().returnResult();
         JsonNode discoveryEcho = objectMapper.readTree(discoveryRes.getResponseBody());
         assertThat(discoveryEcho.path("service").asText()).isEqualTo(AUTH_SERVICE_ID);
-        assertThat(discoveryEcho.path("adminToken").asText()).isEmpty();
+        assertThat(discoveryEcho.path("userId").asText()).isEmpty();
+        assertThat(discoveryEcho.path("tenantId").asText()).isEmpty();
         assertThat(SaSameUtil.isValid(discoveryEcho.path("sameToken").asText())).isTrue();
 
         // /admin/ext/sso-server/authorize/inspect 与 /admin/ext/sso-server/clients/page 未登录必须返回 401
@@ -231,6 +258,18 @@ class CloudGatewayExtSsoServerContractAndRouteTest {
                 MockServerWebExchange.from(MockServerHttpRequest.get("/admin/system/user/page"))).block()).isNull();
     }
 
+    private String mintAdminToken(String loginId, String userId, String tenantId) {
+        StpLogic adminLogic = SaTokenGatewayFilter.getOrCreateStpLogic(ADMIN_LOGIN_TYPE);
+        String token = adminLogic.createLoginSession(loginId);
+        mintedLoginIds.add(loginId);
+        adminLogic.getSessionByLoginId(loginId).set(LOGIN_USER_ATTR, Map.of(
+                "userId", Long.valueOf(userId),
+                "tenantId", Long.valueOf(tenantId),
+                "roles", List.of("admin")
+        ));
+        return token;
+    }
+
     private static void handleStubRequest(HttpExchange exchange, String serviceId) throws IOException {
         Headers reqHeaders = exchange.getRequestHeaders();
         Map<String, String> payload = new LinkedHashMap<>();
@@ -238,6 +277,10 @@ class CloudGatewayExtSsoServerContractAndRouteTest {
         payload.put("path", exchange.getRequestURI().getPath());
         String adminToken = reqHeaders.getFirst(ADMIN_TOKEN_HEADER);
         payload.put("adminToken", adminToken == null ? "" : adminToken);
+        String userId = reqHeaders.getFirst(USER_ID_HEADER);
+        payload.put("userId", userId == null ? "" : userId);
+        String tenantId = reqHeaders.getFirst(TENANT_ID_HEADER);
+        payload.put("tenantId", tenantId == null ? "" : tenantId);
         String sameToken = reqHeaders.getFirst(SAME_TOKEN_HEADER);
         payload.put("sameToken", sameToken == null ? "" : sameToken);
 

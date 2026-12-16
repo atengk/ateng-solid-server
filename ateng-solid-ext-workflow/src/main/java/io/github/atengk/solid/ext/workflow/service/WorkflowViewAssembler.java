@@ -100,13 +100,20 @@ public class WorkflowViewAssembler {
             return Collections.emptyMap();
         }
         try {
-            List<RecipientUserDTO> users = recipientService.listUsersByIds(tenantId, new ArrayList<>(uniqueIds));
+            List<Long> idList = new ArrayList<>(uniqueIds);
+            // 先通过活跃用户契约收敛在职未删主键，防止 listUsersByIds 含历史停用用户干扰失联待办判定
+            List<Long> activeIds = recipientService.resolveActiveUserIdsByUserIds(tenantId, idList, idList.size());
+            if (CollectionUtils.isEmpty(activeIds)) {
+                return Collections.emptyMap();
+            }
+            List<RecipientUserDTO> users = recipientService.listUsersByIds(tenantId, activeIds);
             if (CollectionUtils.isEmpty(users)) {
                 return Collections.emptyMap();
             }
+            Set<Long> activeIdSet = new HashSet<>(activeIds);
             Map<Long, RecipientUserDTO> map = new HashMap<>(users.size() * 2);
             for (RecipientUserDTO user : users) {
-                if (user != null && user.getUserId() != null) {
+                if (user != null && user.getUserId() != null && activeIdSet.contains(user.getUserId())) {
                     map.put(user.getUserId(), user);
                 }
             }

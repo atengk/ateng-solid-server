@@ -37,6 +37,8 @@ import java.util.List;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasItems;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -136,7 +138,8 @@ class CloudSystemExtTaskCenterEnabledIntegrationTest {
                             .header(ADMIN_TOKEN_HEADER, adminToken))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
-                    .andExpect(jsonPath("$.data[0].taskCode").value("cloud_stub_export"));
+                    .andExpect(jsonPath("$.data[*].taskCode", hasItems("cloud_stub_export", "sys_user_export", "sys_user_import")))
+                    .andExpect(jsonPath("$.data[*].taskCode", hasItem("cloud_stub_export")));
 
             mockMvc.perform(get("/admin/ext/task-center/my/tasks/page")
                             .header(SAME_TOKEN_HEADER, sameToken)

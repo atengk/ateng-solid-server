@@ -1,8 +1,8 @@
 package io.github.atengk.solid.ext.sso.server.storage.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.atengk.boot.core.exception.BusinessException;
-import io.github.atengk.boot.core.util.JsonUtil;
 import io.github.atengk.boot.core.util.RsaUtil;
 import io.github.atengk.boot.core.util.TransactionUtil;
 import io.github.atengk.solid.ext.sso.server.api.dto.SsoJwkPublicDTO;
@@ -49,6 +49,11 @@ public class SsoJwkKeyService {
 
     private static final String ALG_RS256 = "RS256";
     private static final Base64.Encoder BASE64_URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
+    /**
+     * 符合 RFC 7519 的独立标准 Jackson 序列化器，确保 {@code exp}/{@code iat}/{@code auth_time} 等
+     * {@code NumericDate} 始终按 JSON 数值输出，避免受全局 Web {@code Long -> String} 序列化器污染。
+     */
+    private static final ObjectMapper JWS_OBJECT_MAPPER = new ObjectMapper();
 
     private final ExtSsoJwkKeyMapper jwkKeyMapper;
     private final SolidExtSsoServerProperties properties;
@@ -129,9 +134,9 @@ public class SsoJwkKeyService {
             effectiveHeader.put("kid", active.getKid());
 
             String headerPart = BASE64_URL_ENCODER.encodeToString(
-                    JsonUtil.getObjectMapper().writeValueAsBytes(effectiveHeader));
+                    JWS_OBJECT_MAPPER.writeValueAsBytes(effectiveHeader));
             String claimsPart = BASE64_URL_ENCODER.encodeToString(
-                    JsonUtil.getObjectMapper().writeValueAsBytes(claims));
+                    JWS_OBJECT_MAPPER.writeValueAsBytes(claims));
             String signingInput = headerPart + "." + claimsPart;
             byte[] signatureBytes = RsaUtil.signSha256(signingInput.getBytes(StandardCharsets.US_ASCII), privateKey);
             return signingInput + "." + BASE64_URL_ENCODER.encodeToString(signatureBytes);

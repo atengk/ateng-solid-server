@@ -26,15 +26,17 @@ import io.github.atengk.solid.ext.sso.server.storage.support.SsoRuntimeSyncPubli
 import io.github.atengk.solid.ext.sso.server.storage.support.SsoStorageAccessSupport;
 import org.mybatis.spring.annotation.MapperScan;
 import org.redisson.api.RedissonClient;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.env.Environment;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 import java.util.Set;
@@ -149,60 +151,85 @@ public class ExtSsoServerStorageAutoConfiguration {
     }
 
     /**
-     * 未装配 Redisson 时提供基于 {@code ReentrantLock} 的单机 JWK 初始化锁兜底。
-     *
-     * @return 本地锁实现
-     */
-    @Bean
-    @ConditionalOnMissingBean(SsoJwkInitLock.class)
-    public SsoJwkInitLock localSsoJwkInitLock() {
-        return new LocalSsoJwkInitLock();
-    }
-
-    /**
-     * 未装配 Redis 时提供空操作运行态同步发布器兜底。
-     *
-     * @return 空操作发布器
-     */
-    @Bean
-    @ConditionalOnMissingBean(SsoRuntimeSyncPublisher.class)
-    public SsoRuntimeSyncPublisher noopSsoRuntimeSyncPublisher() {
-        return new NoopSsoRuntimeSyncPublisher();
-    }
-
-    /**
-     * 当类路径与容器均存在 {@link RedissonClient} 时装配分布式 JWK 初始化锁。
+     * 当类路径存在 {@link RedissonClient} 时，在 Bean 实例化阶段延迟解析分布式锁，否则回落单机锁。
      */
     @Configuration(proxyBeanMethods = false)
+    @ConditionalOnProperty(prefix = "ateng.solid.ext.sso-server", name = "enabled", havingValue = "true")
     @ConditionalOnClass(name = "org.redisson.api.RedissonClient")
     static class RedissonLockConfiguration {
 
         @Bean
-        @ConditionalOnBean(type = "org.redisson.api.RedissonClient")
         @ConditionalOnMissingBean(SsoJwkInitLock.class)
-        public SsoJwkInitLock redissonSsoJwkInitLock(
-                RedissonClient redissonClient,
+        public SsoJwkInitLock ssoJwkInitLock(
+                ObjectProvider<Environment> environmentProvider,
+                ObjectProvider<RedissonClient> redissonClientProvider,
                 SolidExtSsoServerProperties properties
         ) {
-            return new RedissonSsoJwkInitLock(redissonClient, properties);
+            RedissonClient redissonClient = isRedisEnabled(environmentProvider) && redissonClientProvider != null
+                    ? redissonClientProvider.getIfAvailable()
+                    : null;
+            return redissonClient != null
+                    ? new RedissonSsoJwkInitLock(redissonClient, properties)
+                    : new LocalSsoJwkInitLock();
         }
     }
 
     /**
-     * 当类路径与容器均存在 {@link StringRedisTemplate} 时装配 Redis CORS 投影与 Pub/Sub 发布器。
+     * 类路径缺失 {@link RedissonClient} 时装配基于 {@code ReentrantLock} 的单机 JWK 初始化锁兜底。
      */
     @Configuration(proxyBeanMethods = false)
+    @ConditionalOnProperty(prefix = "ateng.solid.ext.sso-server", name = "enabled", havingValue = "true")
+    @ConditionalOnMissingClass("org.redisson.api.RedissonClient")
+    static class LocalLockFallbackConfiguration {
+
+        @Bean
+        @ConditionalOnMissingBean(SsoJwkInitLock.class)
+        public SsoJwkInitLock localSsoJwkInitLock() {
+            return new LocalSsoJwkInitLock();
+        }
+    }
+
+    /**
+     * 当类路径存在 {@link StringRedisTemplate} 时，在 Bean 实例化阶段延迟解析运行态同步发布器，否则回落空操作发布器。
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnProperty(prefix = "ateng.solid.ext.sso-server", name = "enabled", havingValue = "true")
     @ConditionalOnClass(name = "org.springframework.data.redis.core.StringRedisTemplate")
     static class RedisSyncPublisherConfiguration {
 
         @Bean
-        @ConditionalOnBean(type = "org.springframework.data.redis.core.StringRedisTemplate")
         @ConditionalOnMissingBean(SsoRuntimeSyncPublisher.class)
-        public SsoRuntimeSyncPublisher redisSsoRuntimeSyncPublisher(
-                StringRedisTemplate stringRedisTemplate,
+        public SsoRuntimeSyncPublisher ssoRuntimeSyncPublisher(
+                ObjectProvider<Environment> environmentProvider,
+                ObjectProvider<StringRedisTemplate> redisTemplateProvider,
                 SolidExtSsoServerProperties properties
         ) {
-            return new RedisSsoRuntimeSyncPublisher(stringRedisTemplate, properties);
+            StringRedisTemplate redisTemplate = isRedisEnabled(environmentProvider) && redisTemplateProvider != null
+                    ? redisTemplateProvider.getIfAvailable()
+                    : null;
+            return redisTemplate != null
+                    ? new RedisSsoRuntimeSyncPublisher(redisTemplate, properties)
+                    : new NoopSsoRuntimeSyncPublisher();
         }
+    }
+
+    /**
+     * 类路径缺失 {@link StringRedisTemplate} 时装配空操作运行态同步发布器兜底。
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnProperty(prefix = "ateng.solid.ext.sso-server", name = "enabled", havingValue = "true")
+    @ConditionalOnMissingClass("org.springframework.data.redis.core.StringRedisTemplate")
+    static class NoopSyncPublisherFallbackConfiguration {
+
+        @Bean
+        @ConditionalOnMissingBean(SsoRuntimeSyncPublisher.class)
+        public SsoRuntimeSyncPublisher noopSsoRuntimeSyncPublisher() {
+            return new NoopSsoRuntimeSyncPublisher();
+        }
+    }
+
+    private static boolean isRedisEnabled(ObjectProvider<Environment> environmentProvider) {
+        Environment env = environmentProvider != null ? environmentProvider.getIfAvailable() : null;
+        return env == null || !Boolean.FALSE.equals(env.getProperty("ateng.boot.redis.enabled", Boolean.class, Boolean.TRUE));
     }
 }

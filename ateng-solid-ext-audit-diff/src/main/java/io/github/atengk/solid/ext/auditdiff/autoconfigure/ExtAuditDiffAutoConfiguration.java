@@ -30,7 +30,6 @@ import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -67,7 +66,11 @@ import java.util.Map;
                 "io.github.atengk.solid.common.autoconfigure.AuditDiffCommonAutoConfiguration",
                 "io.github.atengk.boot.auditdiff.autoconfigure.AtengAuditDiffAutoConfiguration"
         },
-        afterName = "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration"
+        afterName = {
+                "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration",
+                "org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration",
+                "io.github.atengk.boot.redis.autoconfigure.AtengRedisAutoConfiguration"
+        }
 )
 @EnableConfigurationProperties(SolidExtAuditDiffProperties.class)
 public class ExtAuditDiffAutoConfiguration {
@@ -266,23 +269,37 @@ public class ExtAuditDiffAutoConfiguration {
         }
 
         /**
-         * 仅在容器存在 {@code StringRedisTemplate} Bean 时装配清理分布式互斥锁（核心写/查全程零 Redis 依赖）。
+         * 类路径存在 {@code StringRedisTemplate} 时在 Bean 实例化阶段延迟解析清理分布式互斥锁（避免 {@code @ComponentScan} 提前求值）。
          */
         @Configuration(proxyBeanMethods = false)
+        @ConditionalOnProperty(prefix = "ateng.solid.ext.audit-diff", name = "enabled", havingValue = "true")
         @ConditionalOnClass(name = "org.springframework.data.redis.core.StringRedisTemplate")
-        @ConditionalOnBean(type = "org.springframework.data.redis.core.StringRedisTemplate")
         static class RedisCleanupInfrastructureConfiguration {
 
             /**
-             * 注册基于 Redis 原子 Lua 脚本的低峰清理分布式锁。
+             * 当分布式 Redis 激活且存在 {@link StringRedisTemplate} 时注册低峰清理分布式锁，否则返回 {@code null}。
              *
-             * @param redisTemplate StringRedisTemplate
-             * @return {@link RedisAuditDiffCleanupLock}
+             * @param environmentProvider   环境配置提供器
+             * @param redisTemplateProvider StringRedisTemplate 提供器
+             * @return {@link AuditDiffCleanupLock}（未启用 Redis 时返回 {@code null}）
              */
             @Bean
             @ConditionalOnMissingBean(AuditDiffCleanupLock.class)
-            public AuditDiffCleanupLock redisAuditDiffCleanupLock(StringRedisTemplate redisTemplate) {
-                return new RedisAuditDiffCleanupLock(redisTemplate);
+            public AuditDiffCleanupLock redisAuditDiffCleanupLock(
+                    ObjectProvider<Environment> environmentProvider,
+                    ObjectProvider<StringRedisTemplate> redisTemplateProvider
+            ) {
+                Environment env = environmentProvider != null ? environmentProvider.getIfAvailable() : null;
+                boolean redisEnabled = env == null || !Boolean.FALSE.equals(
+                        env.getProperty("ateng.boot.redis.enabled", Boolean.class, Boolean.TRUE)
+                );
+                if (!redisEnabled) {
+                    return null;
+                }
+                StringRedisTemplate redisTemplate = redisTemplateProvider != null
+                        ? redisTemplateProvider.getIfAvailable()
+                        : null;
+                return redisTemplate != null ? new RedisAuditDiffCleanupLock(redisTemplate) : null;
             }
         }
 

@@ -76,7 +76,7 @@ sequenceDiagram
 
 ## 4. 双态部署边界与已知限制
 
-- **Cloud 网关职责切分**：Cloud 模式下，4 条标准路由（`solid-ext-sso-server-{wellknown,protocol,auth-admin,manage}`）及 `C14 anonymous-only-paths` 清洗、`C21` 网关侧动态 CORS 均收敛于 `ateng-solid-cloud-gateway`；本切片与 `bootstrap`、`cloud-auth` 保持完全同源行为契约。
+- **Cloud 网关职责切分**：Cloud 模式下，4 条标准路由（`solid-ext-sso-server-wellknown`、`solid-ext-sso-server-protocol`、`solid-ext-sso-server-auth-admin`、`solid-ext-sso-server-manage`）及 `C14 anonymous-only-paths` 清洗、`C21` 网关侧动态 CORS 均收敛于 `ateng-solid-cloud-gateway`；本切片与 `bootstrap`、`cloud-auth` 保持完全同源行为契约。
 - **私钥零出域**：本模块不感知 JWK 私钥、不直接读写 MySQL 表，全部依赖均收敛于 `RemoteSsoServerRuntimeService`。
 
 ---

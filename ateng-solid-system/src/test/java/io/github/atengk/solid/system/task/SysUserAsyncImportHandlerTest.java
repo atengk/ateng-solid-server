@@ -162,10 +162,12 @@ class SysUserAsyncImportHandlerTest {
                     assertThat(err.rawValue()).doesNotContain("not-an-email-addr").contains("*");
                 });
 
-        // 校验生成的《纠错清单.xlsx》无 POI 悬浮批注且包含行号列与失败原因列
+        // 校验生成的《纠错清单.xlsx》数据行无 POI 悬浮批注（仅允许模板表头自带 @ExcelPrompt）且包含所有错误行
         try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(ctx.artifactBytes))) {
             Sheet sheet = wb.getSheetAt(0);
-            assertThat(sheet.getCellComments()).isEmpty();
+            assertThat(sheet.getCellComments().keySet().stream()
+                    .filter(addr -> addr.getRow() > 0)
+                    .toList()).isEmpty();
             assertThat(sheet.getLastRowNum()).isEqualTo(3);
         }
     }

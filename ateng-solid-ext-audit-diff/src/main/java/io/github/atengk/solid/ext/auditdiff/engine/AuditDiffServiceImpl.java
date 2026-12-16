@@ -236,6 +236,7 @@ public class AuditDiffServiceImpl implements AuditDiffService {
 
     private void appendCollectionSpec(AuditDiffBuilder builder, AuditDiffCollectionSpec spec) {
         String fieldName = spec.fieldName().trim();
+        String collectionFieldPath = fieldName + "[]";
         String fieldLabel = StringUtils.hasText(spec.fieldLabel()) ? spec.fieldLabel().trim() : fieldName;
 
         List<AuditDiffLabeledValue> oldItems = spec.oldItems();
@@ -270,7 +271,7 @@ public class AuditDiffServiceImpl implements AuditDiffService {
             String raw = added.rawValue();
             String disp = StringUtils.hasText(added.displayLabel()) ? added.displayLabel().trim() : raw;
             builder.addItem(AuditDiffItem.builder()
-                    .fieldPath(fieldName)
+                    .fieldPath(collectionFieldPath)
                     .fieldName(fieldName)
                     .fieldLabel(fieldLabel)
                     .changeType(DiffChangeType.ADDED)
@@ -286,7 +287,7 @@ public class AuditDiffServiceImpl implements AuditDiffService {
             String raw = removed.rawValue();
             String disp = StringUtils.hasText(removed.displayLabel()) ? removed.displayLabel().trim() : raw;
             builder.addItem(AuditDiffItem.builder()
-                    .fieldPath(fieldName)
+                    .fieldPath(collectionFieldPath)
                     .fieldName(fieldName)
                     .fieldLabel(fieldLabel)
                     .changeType(DiffChangeType.REMOVED)

@@ -1,5 +1,6 @@
 package io.github.atengk.solid.ext.workflow.controller;
 
+import cn.dev33.satoken.stp.StpLogic;
 import io.github.atengk.boot.core.code.CommonResultCode;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.satoken.model.LoginUser;
@@ -11,6 +12,9 @@ import io.github.atengk.solid.ext.workflow.support.WorkflowOperatorContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.util.StringUtils;
+
+import java.util.Collections;
+import java.util.List;
 
 /**
  * 工作流 Web 控制器层会话与操作租户身份解析器（将 Sa-Token 静态调用严格收口在 {@code controller} 包内部）。
@@ -53,29 +57,47 @@ public class WorkflowWebOperatorResolver {
         String username = resolveUsername(loginUser, userId);
         boolean superAdmin = loginUser.hasRole(SolidConstants.SUPER_ADMIN_ROLE)
                 || LoginHelper.isSuperAdmin(SolidConstants.ADMIN_LOGIN_TYPE);
+        StpLogic stpLogic = superAdmin ? null : LoginHelper.getStpLogic(SolidConstants.ADMIN_LOGIN_TYPE);
+        List<String> dynamicPermissions = stpLogic != null
+                ? safePermissions(stpLogic.getPermissionList())
+                : Collections.emptyList();
         return new WorkflowOperatorContext(
                 effectiveTenantId,
                 ownerTenantId,
                 userId,
                 username,
                 superAdmin,
-                hasPermission(superAdmin, loginUser, PERM_DEFINITION),
-                hasPermission(superAdmin, loginUser, PERM_PUBLISH),
-                hasPermission(superAdmin, loginUser, PERM_START),
-                hasPermission(superAdmin, loginUser, PERM_APPROVE),
-                hasPermission(superAdmin, loginUser, PERM_MONITOR),
-                hasPermission(superAdmin, loginUser, PERM_INTERVENE)
+                hasPermission(superAdmin, loginUser, stpLogic, dynamicPermissions, PERM_DEFINITION),
+                hasPermission(superAdmin, loginUser, stpLogic, dynamicPermissions, PERM_PUBLISH),
+                hasPermission(superAdmin, loginUser, stpLogic, dynamicPermissions, PERM_START),
+                hasPermission(superAdmin, loginUser, stpLogic, dynamicPermissions, PERM_APPROVE),
+                hasPermission(superAdmin, loginUser, stpLogic, dynamicPermissions, PERM_MONITOR),
+                hasPermission(superAdmin, loginUser, stpLogic, dynamicPermissions, PERM_INTERVENE)
         );
     }
 
-    private static boolean hasPermission(boolean superAdmin, LoginUser loginUser, String permission) {
+    private static boolean hasPermission(
+            boolean superAdmin,
+            LoginUser loginUser,
+            StpLogic stpLogic,
+            List<String> dynamicPermissions,
+            String permission
+    ) {
         if (superAdmin) {
             return true;
         }
         if (loginUser != null && loginUser.hasPermission(permission)) {
             return true;
         }
+        if (stpLogic != null && !dynamicPermissions.isEmpty()
+                && stpLogic.hasElement(dynamicPermissions, permission)) {
+            return true;
+        }
         return LoginHelper.hasPermission(SolidConstants.ADMIN_LOGIN_TYPE, permission);
+    }
+
+    private static List<String> safePermissions(List<String> permissions) {
+        return permissions != null ? permissions : Collections.emptyList();
     }
 
     private static String resolveUsername(LoginUser loginUser, Long userId) {

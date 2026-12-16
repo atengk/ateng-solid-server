@@ -48,6 +48,7 @@ import org.springframework.test.web.servlet.setup.DefaultMockMvcBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -291,8 +292,8 @@ class ExtAuditDiffLifecycleAndApiIntegrationTest {
                     .andExpect(jsonPath("$.code").value(200))
                     .andExpect(jsonPath("$.data.total").value(1))
                     .andReturn();
-            JsonNode pageFirst = mapper.readTree(pageRes.getResponse().getContentAsString())
-                    .path("data").path("list").get(0);
+            JsonNode pageFirst = mapper.readTree(pageRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                    .path("data").path("records").get(0);
             assertThat(pageFirst.has("diffItemsJson")).isFalse();
             assertThat(pageFirst.has("items")).isFalse();
             String userDiffId = pageFirst.path("id").asText();
@@ -303,7 +304,7 @@ class ExtAuditDiffLifecycleAndApiIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
                     .andReturn();
-            JsonNode detailItems = mapper.readTree(userDetailRes.getResponse().getContentAsString())
+            JsonNode detailItems = mapper.readTree(userDetailRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
                     .path("data").path("items");
             assertThat(detailItems).hasSize(3);
             assertThat(detailItems.get(0).path("protectionMode").asText()).isEqualTo("MASKED");
@@ -332,20 +333,28 @@ class ExtAuditDiffLifecycleAndApiIntegrationTest {
                     .andExpect(jsonPath("$.data.truncated").value(true))
                     .andExpect(jsonPath("$.data.records.length()").value(2))
                     .andReturn();
-            assertThat(traceRes.getResponse().getContentAsString())
+            assertThat(traceRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
                     .doesNotContain("MockOldInitPwd1", "MockNewInitPwd2");
 
-            mockMvc.perform(get("/admin/ext/audit-diff/by-trace")
+            MvcResult fullTraceRes = mockMvc.perform(get("/admin/ext/audit-diff/by-trace")
                             .header(ADMIN_TOKEN_HEADER, tokenA)
                             .param("traceId", traceIdWithColon)
                             .param("limit", "10"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
                     .andExpect(jsonPath("$.data.totalCount").value(3))
-                    .andExpect(jsonPath("$.data.records[1].items[0].protectionMode").value("REDACTED"))
-                    .andExpect(jsonPath("$.data.records[1].items[0].newDisplayValue").value("***[PROTECTED]"))
-                    .andExpect(jsonPath("$.data.records[2].items[0].protectionMode").value("NONE"))
-                    .andExpect(jsonPath("$.data.records[2].items[0].newDisplayValue").value("8"));
+                    .andReturn();
+            JsonNode traceRecords = mapper.readTree(fullTraceRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                    .path("data").path("records");
+            assertThat(traceRecords).hasSize(3);
+            JsonNode userTraceRec = findTraceRecordByBizId(traceRecords, "90001");
+            JsonNode redactedConfigRec = findTraceRecordByBizId(traceRecords, "90002");
+            JsonNode plainConfigRec = findTraceRecordByBizId(traceRecords, "90003");
+            assertThat(userTraceRec.path("items").get(0).path("protectionMode").asText()).isEqualTo("MASKED");
+            assertThat(redactedConfigRec.path("items").get(0).path("protectionMode").asText()).isEqualTo("REDACTED");
+            assertThat(redactedConfigRec.path("items").get(0).path("newDisplayValue").asText()).isEqualTo("***[PROTECTED]");
+            assertThat(plainConfigRec.path("items").get(0).path("protectionMode").asText()).isEqualTo("NONE");
+            assertThat(plainConfigRec.path("items").get(0).path("newDisplayValue").asText()).isEqualTo("8");
 
             mockMvc.perform(get("/admin/ext/audit-diff/by-trace")
                             .header(ADMIN_TOKEN_HEADER, tokenA)
@@ -399,6 +408,15 @@ class ExtAuditDiffLifecycleAndApiIntegrationTest {
         DefaultMockMvcBuilder builder = MockMvcBuilders.webAppContextSetup(wac);
         new SpringBootMockMvcBuilderCustomizer(wac).customize(builder);
         return builder.build();
+    }
+
+    private static JsonNode findTraceRecordByBizId(JsonNode records, String bizId) {
+        for (JsonNode record : records) {
+            if (bizId.equals(record.path("bizId").asText())) {
+                return record;
+            }
+        }
+        throw new AssertionError("未在 by-trace 结果中找到 bizId=" + bizId);
     }
 
     private static void awaitCondition(BooleanSupplier condition) throws InterruptedException {

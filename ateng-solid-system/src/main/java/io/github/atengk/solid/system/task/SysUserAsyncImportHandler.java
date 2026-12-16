@@ -266,7 +266,7 @@ public class SysUserAsyncImportHandler implements SolidAsyncTaskHandler {
                 .unlimitedErrorRows()
                 .rowDataConsumer(batch -> processValidatedRowBatch(context, totalRows, session, batch, failWriter))
                 .streamingErrorConsumer(errors -> recordJsrErrors(context, totalRows, session, errors, failWriter))
-                .errorBatchSize(IMPORT_BATCH_SIZE)
+                .errorBatchSize(1)
                 .progressConsumer(progress -> reportProgressSafely(context, totalRows, session, "正在分批导入用户数据"))
                 .progressInterval(IMPORT_BATCH_SIZE)
                 .cancelledChecker(context::isCancelled)
@@ -419,17 +419,17 @@ public class SysUserAsyncImportHandler implements SolidAsyncTaskHandler {
 
             if (freshKeys.existingUsernames().contains(row.username())
                     || !seenInMiniBatchUsers.add(row.username())) {
-                conflictField = "用户账号";
+                conflictField = "username";
                 conflictRawValue = row.username();
                 conflictMessage = "并发导入冲突：用户账号 " + row.username() + " 在当前租户下已存在";
             } else if (encryptedPhone != null && (freshKeys.existingEncryptedPhones().contains(encryptedPhone)
                     || !seenInMiniBatchPhones.add(encryptedPhone))) {
-                conflictField = "手机号码";
+                conflictField = "phone";
                 conflictRawValue = item.dto().getPhone();
                 conflictMessage = "并发导入冲突：手机号码在当前租户下已被占用";
             } else if (encryptedEmail != null && (freshKeys.existingEncryptedEmails().contains(encryptedEmail)
                     || !seenInMiniBatchEmails.add(encryptedEmail))) {
-                conflictField = "电子邮箱";
+                conflictField = "email";
                 conflictRawValue = item.dto().getEmail();
                 conflictMessage = "并发导入冲突：电子邮箱在当前租户下已被占用";
             }
@@ -504,7 +504,7 @@ public class SysUserAsyncImportHandler implements SolidAsyncTaskHandler {
                 quotaErrors.add(ExcelErrorRow.of(
                         UserImportDTO.class,
                         rejectedItem.rowIndex(),
-                        "用户账号",
+                        "username",
                         rejectedItem.dto().getUsername(),
                         QUOTA_FULL_MESSAGE,
                         rejectedItem.dto()
@@ -527,7 +527,7 @@ public class SysUserAsyncImportHandler implements SolidAsyncTaskHandler {
             quotaErrors.add(ExcelErrorRow.of(
                     UserImportDTO.class,
                     row.rowIndex(),
-                    "用户账号",
+                    "username",
                     row.dto().getUsername(),
                     QUOTA_FULL_MESSAGE,
                     row.dto()

@@ -258,7 +258,7 @@ class AsyncTaskEngineGovernanceTest {
 
         RemotePermissionService permissionService = mock(RemotePermissionService.class);
         when(permissionService.checkActorExecution(anyLong(), anyLong(), anyLong(), anyString()))
-                .thenReturn(new ActorExecutionCheckDTO(true, true, false));
+                .thenReturn(new ActorExecutionCheckDTO(true, false, true));
 
         MyTaskService myTaskService = new MyTaskService(
                 mapper,

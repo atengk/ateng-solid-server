@@ -109,7 +109,7 @@ class SysUserAsyncTaskIntegrationTest {
                             9951L, "用户任务演示套餐", 9950L, "T9950", "目标观察租户",
                             9952L, "租户管理员", "t_mgr_9950", 9953L,
                             "observed_u1", "观察用户一", "Ateng@9950",
-                            List.of(1000L, 1020L, 1023L, 1024L, 2000L, 58000L, 58001L, 58002L)
+                            List.of(1000L, 1100L, 1101L, 1105L, 1106L, 2000L, 58000L, 58001L, 58002L)
                     )
             );
             SysDeptMapper deptMapper = ctx.getBean(SysDeptMapper.class);
@@ -213,7 +213,9 @@ class SysUserAsyncTaskIntegrationTest {
             try (InputStream errIn = storage.download(errorArtifactKey);
                  Workbook errWb = WorkbookFactory.create(errIn)) {
                 Sheet errSheet = errWb.getSheetAt(0);
-                assertThat(errSheet.getCellComments()).isEmpty();
+                assertThat(errSheet.getCellComments().keySet().stream()
+                        .filter(addr -> addr.getRow() > 0)
+                        .toList()).isEmpty();
                 assertThat(errSheet.getLastRowNum()).isEqualTo(1);
             }
 

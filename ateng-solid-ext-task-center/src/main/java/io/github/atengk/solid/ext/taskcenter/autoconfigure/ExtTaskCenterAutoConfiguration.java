@@ -47,11 +47,10 @@ import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -82,7 +81,11 @@ import java.time.Clock;
  */
 @AutoConfiguration(
         beforeName = "io.github.atengk.solid.common.autoconfigure.TaskCommonAutoConfiguration",
-        afterName = "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration"
+        afterName = {
+                "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration",
+                "org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration",
+                "io.github.atengk.boot.redis.autoconfigure.AtengRedisAutoConfiguration"
+        }
 )
 @EnableConfigurationProperties(SolidExtTaskCenterProperties.class)
 public class ExtTaskCenterAutoConfiguration {
@@ -184,127 +187,173 @@ public class ExtTaskCenterAutoConfiguration {
         }
 
         /**
-         * 仅在容器具备分布式 Redis 基础设施时装配上传会话、锁、热进度与 Pub/Sub 取消组件。
+         * 当类路径存在 Redis 客户端时，在 Bean 实例化阶段（Phase 2）按 {@code ObjectProvider} 延迟解析
+         * {@link StringRedisTemplate}，规避 {@code @ComponentScan} 提前解析 {@code @ConditionalOnBean} 导致的假阴性。
          */
         @Configuration(proxyBeanMethods = false)
+        @ConditionalOnProperty(prefix = "ateng.solid.ext.task-center", name = "enabled", havingValue = "true")
         @ConditionalOnClass(name = "org.springframework.data.redis.core.StringRedisTemplate")
-        @ConditionalOnBean(type = "org.springframework.data.redis.core.StringRedisTemplate")
-        static class RedisInfrastructureConfiguration {
+        static class RedisAwareInfrastructureConfiguration {
 
             /**
-             * 注册 Redis 原子 Lua 上传会话存储委托。
+             * 注册主自适应上传会话存储门面（Redis 启用且就绪时优先装配分布式 Redis 委托，否则降级由门面 Fail-Closed 或回落内存）。
              *
-             * @param redisTemplate        StringRedisTemplate
-             * @param objectMapperProvider 可选 JSON 序列化器提供器
-             * @return {@link RedisTaskUploadSessionStore}
+             * @param environmentProvider   环境提供器
+             * @param redisTemplateProvider StringRedisTemplate 提供器
+             * @param objectMapperProvider  可选 JSON 序列化器提供器
+             * @return {@link TaskUploadSessionStore}
              */
-            @Bean(name = "redisTaskUploadSessionStore")
-            public TaskUploadSessionStore redisTaskUploadSessionStore(
-                    StringRedisTemplate redisTemplate,
+            @Bean
+            @Primary
+            @ConditionalOnMissingBean(TaskUploadSessionStore.class)
+            public TaskUploadSessionStore defaultTaskUploadSessionStore(
+                    ObjectProvider<Environment> environmentProvider,
+                    ObjectProvider<StringRedisTemplate> redisTemplateProvider,
                     ObjectProvider<ObjectMapper> objectMapperProvider
             ) {
-                return new RedisTaskUploadSessionStore(
-                        redisTemplate,
-                        objectMapperProvider.getIfAvailable(ObjectMapper::new)
-                );
+                StringRedisTemplate redisTemplate = resolveActiveRedisTemplate(environmentProvider, redisTemplateProvider);
+                TaskUploadSessionStore redisDelegate = redisTemplate != null
+                        ? new RedisTaskUploadSessionStore(redisTemplate, resolveObjectMapper(objectMapperProvider))
+                        : null;
+                return new DefaultTaskUploadSessionStore(environmentProvider, redisDelegate);
             }
 
             /**
-             * 注册 Redis 分布式锁实现。
+             * 注册分布式互斥锁（优先 Redis Lua 锁，未启用 Redis 时回落单机锁）。
              *
-             * @param redisTemplate StringRedisTemplate
+             * @param environmentProvider   环境提供器
+             * @param redisTemplateProvider StringRedisTemplate 提供器
              * @return {@link TaskDistributedLock}
              */
             @Bean
             @ConditionalOnMissingBean(TaskDistributedLock.class)
-            public TaskDistributedLock redisTaskDistributedLock(StringRedisTemplate redisTemplate) {
-                return new RedisTaskDistributedLock(redisTemplate);
+            public TaskDistributedLock taskDistributedLock(
+                    ObjectProvider<Environment> environmentProvider,
+                    ObjectProvider<StringRedisTemplate> redisTemplateProvider
+            ) {
+                StringRedisTemplate redisTemplate = resolveActiveRedisTemplate(environmentProvider, redisTemplateProvider);
+                return redisTemplate != null
+                        ? new RedisTaskDistributedLock(redisTemplate)
+                        : new LocalTaskDistributedLock();
             }
 
             /**
-             * 注册 Redis 热进度缓存实现。
+             * 注册任务热进度缓存（优先 Redis 存储，未启用 Redis 时回落本地存储）。
              *
-             * @param redisTemplate        StringRedisTemplate
-             * @param objectMapperProvider 可选 JSON 序列化器提供器
+             * @param environmentProvider   环境提供器
+             * @param redisTemplateProvider StringRedisTemplate 提供器
+             * @param objectMapperProvider  可选 JSON 序列化器提供器
              * @return {@link TaskProgressStore}
              */
             @Bean
             @ConditionalOnMissingBean(TaskProgressStore.class)
-            public TaskProgressStore redisTaskProgressStore(
-                    StringRedisTemplate redisTemplate,
+            public TaskProgressStore taskProgressStore(
+                    ObjectProvider<Environment> environmentProvider,
+                    ObjectProvider<StringRedisTemplate> redisTemplateProvider,
                     ObjectProvider<ObjectMapper> objectMapperProvider
             ) {
-                return new RedisTaskProgressStore(
-                        redisTemplate,
-                        objectMapperProvider.getIfAvailable(ObjectMapper::new)
-                );
+                StringRedisTemplate redisTemplate = resolveActiveRedisTemplate(environmentProvider, redisTemplateProvider);
+                return redisTemplate != null
+                        ? new RedisTaskProgressStore(redisTemplate, resolveObjectMapper(objectMapperProvider))
+                        : new LocalTaskProgressStore();
             }
 
             /**
-             * 注册基于底座 {@link RedisMessageListenerContainer} 的跨实例取消 Pub/Sub 总线。
+             * 注册跨实例取消信号总线（优先 Redis Pub/Sub，未启用 Redis 时回落本地总线）。
              *
-             * @param redisTemplate             StringRedisTemplate
+             * @param environmentProvider       环境提供器
+             * @param redisTemplateProvider     StringRedisTemplate 提供器
              * @param listenerContainerProvider 可选消息监听容器提供器
              * @return {@link TaskCancelBus}
              */
             @Bean
             @ConditionalOnMissingBean(TaskCancelBus.class)
-            public TaskCancelBus redisTaskCancelBus(
-                    StringRedisTemplate redisTemplate,
+            public TaskCancelBus taskCancelBus(
+                    ObjectProvider<Environment> environmentProvider,
+                    ObjectProvider<StringRedisTemplate> redisTemplateProvider,
                     ObjectProvider<RedisMessageListenerContainer> listenerContainerProvider
             ) {
-                return new RedisTaskCancelBus(redisTemplate, listenerContainerProvider);
+                StringRedisTemplate redisTemplate = resolveActiveRedisTemplate(environmentProvider, redisTemplateProvider);
+                return redisTemplate != null
+                        ? new RedisTaskCancelBus(redisTemplate, listenerContainerProvider)
+                        : new LocalTaskCancelBus();
+            }
+
+            private static StringRedisTemplate resolveActiveRedisTemplate(
+                    ObjectProvider<Environment> environmentProvider,
+                    ObjectProvider<StringRedisTemplate> redisTemplateProvider
+            ) {
+                if (!isRedisEnabled(environmentProvider)) {
+                    return null;
+                }
+                return redisTemplateProvider != null ? redisTemplateProvider.getIfAvailable() : null;
+            }
+
+            private static ObjectMapper resolveObjectMapper(ObjectProvider<ObjectMapper> objectMapperProvider) {
+                return objectMapperProvider != null
+                        ? objectMapperProvider.getIfAvailable(ObjectMapper::new)
+                        : new ObjectMapper();
             }
         }
 
         /**
-         * 注册主自适应上传会话存储门面（Redis 可用时强制走分布式 Fail-Closed，离线/关停时降级有界内存）。
-         *
-         * @param environmentProvider 环境提供器
-         * @param redisDelegateProvider 可选 Redis 上传会话委托
-         * @return {@link DefaultTaskUploadSessionStore}
+         * 类路径缺失 Redis 客户端时注册全套单机/内存兜底实现。
          */
-        @Bean
-        @Primary
-        @ConditionalOnMissingBean(name = "defaultTaskUploadSessionStore")
-        public DefaultTaskUploadSessionStore defaultTaskUploadSessionStore(
-                ObjectProvider<Environment> environmentProvider,
-                @Qualifier("redisTaskUploadSessionStore") ObjectProvider<TaskUploadSessionStore> redisDelegateProvider
-        ) {
-            return new DefaultTaskUploadSessionStore(environmentProvider, redisDelegateProvider.getIfAvailable());
+        @Configuration(proxyBeanMethods = false)
+        @ConditionalOnProperty(prefix = "ateng.solid.ext.task-center", name = "enabled", havingValue = "true")
+        @ConditionalOnMissingClass("org.springframework.data.redis.core.StringRedisTemplate")
+        static class LocalFallbackInfrastructureConfiguration {
+
+            /**
+             * 注册无 Redis 依赖环境下的自适应上传会话存储门面。
+             *
+             * @param environmentProvider 环境提供器
+             * @return {@link DefaultTaskUploadSessionStore}
+             */
+            @Bean
+            @Primary
+            @ConditionalOnMissingBean(TaskUploadSessionStore.class)
+            public TaskUploadSessionStore defaultTaskUploadSessionStore(ObjectProvider<Environment> environmentProvider) {
+                return new DefaultTaskUploadSessionStore(environmentProvider, null);
+            }
+
+            /**
+             * 注册本地分布式锁兜底实现（仅当未装配 Redis 时启用）。
+             *
+             * @return {@link LocalTaskDistributedLock}
+             */
+            @Bean
+            @ConditionalOnMissingBean(TaskDistributedLock.class)
+            public TaskDistributedLock localTaskDistributedLock() {
+                return new LocalTaskDistributedLock();
+            }
+
+            /**
+             * 注册本地热进度缓存兜底实现（仅当未装配 Redis 时启用）。
+             *
+             * @return {@link LocalTaskProgressStore}
+             */
+            @Bean
+            @ConditionalOnMissingBean(TaskProgressStore.class)
+            public TaskProgressStore localTaskProgressStore() {
+                return new LocalTaskProgressStore();
+            }
+
+            /**
+             * 注册本地取消信号总线兜底实现（仅当未装配 Redis 时启用）。
+             *
+             * @return {@link LocalTaskCancelBus}
+             */
+            @Bean
+            @ConditionalOnMissingBean(TaskCancelBus.class)
+            public TaskCancelBus localTaskCancelBus() {
+                return new LocalTaskCancelBus();
+            }
         }
 
-        /**
-         * 注册本地分布式锁兜底实现（仅当未装配 Redis 时启用）。
-         *
-         * @return {@link LocalTaskDistributedLock}
-         */
-        @Bean
-        @ConditionalOnMissingBean(TaskDistributedLock.class)
-        public TaskDistributedLock localTaskDistributedLock() {
-            return new LocalTaskDistributedLock();
-        }
-
-        /**
-         * 注册本地热进度缓存兜底实现（仅当未装配 Redis 时启用）。
-         *
-         * @return {@link LocalTaskProgressStore}
-         */
-        @Bean
-        @ConditionalOnMissingBean(TaskProgressStore.class)
-        public TaskProgressStore localTaskProgressStore() {
-            return new LocalTaskProgressStore();
-        }
-
-        /**
-         * 注册本地取消信号总线兜底实现（仅当未装配 Redis 时启用）。
-         *
-         * @return {@link LocalTaskCancelBus}
-         */
-        @Bean
-        @ConditionalOnMissingBean(TaskCancelBus.class)
-        public TaskCancelBus localTaskCancelBus() {
-            return new LocalTaskCancelBus();
+        private static boolean isRedisEnabled(ObjectProvider<Environment> environmentProvider) {
+            Environment env = environmentProvider != null ? environmentProvider.getIfAvailable() : null;
+            return env == null || !Boolean.FALSE.equals(env.getProperty("ateng.boot.redis.enabled", Boolean.class, Boolean.TRUE));
         }
 
         /**

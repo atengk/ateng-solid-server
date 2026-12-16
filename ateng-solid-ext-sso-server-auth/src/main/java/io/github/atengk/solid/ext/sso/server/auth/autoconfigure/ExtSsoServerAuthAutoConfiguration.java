@@ -118,6 +118,7 @@ public class ExtSsoServerAuthAutoConfiguration {
      * 仅在类路径存在 {@link RedisMessageListenerContainer} 时装配 Pub/Sub 热同步订阅器。
      */
     @Configuration(proxyBeanMethods = false)
+    @ConditionalOnProperty(prefix = "ateng.solid.ext.sso-server", name = "enabled", havingValue = "true")
     @ConditionalOnClass(name = "org.springframework.data.redis.listener.RedisMessageListenerContainer")
     static class RedisRuntimeSyncSubscriptionConfiguration {
 

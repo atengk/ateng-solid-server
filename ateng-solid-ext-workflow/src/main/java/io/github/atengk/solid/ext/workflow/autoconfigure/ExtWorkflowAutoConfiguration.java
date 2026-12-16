@@ -61,11 +61,10 @@ import io.github.atengk.solid.system.api.service.RemoteRecipientService;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -93,7 +92,9 @@ import java.time.Clock;
         beforeName = "io.github.atengk.boot.workflow.autoconfigure.AtengWorkflowAutoConfiguration",
         afterName = {
                 "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration",
-                "io.github.atengk.boot.mybatisplus.autoconfigure.AtengMybatisPlusAutoConfiguration"
+                "io.github.atengk.boot.mybatisplus.autoconfigure.AtengMybatisPlusAutoConfiguration",
+                "org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration",
+                "io.github.atengk.boot.redis.autoconfigure.AtengRedisAutoConfiguration"
         }
 )
 @EnableConfigurationProperties(SolidExtWorkflowProperties.class)
@@ -315,75 +316,106 @@ public class ExtWorkflowAutoConfiguration {
         }
 
         /**
-         * 仅在容器存在 {@code StringRedisTemplate} 时注册 Redis 分布式上传会话存储与分布式清理锁。
+         * 类路径存在 Redis 客户端时，在 Bean 实例化阶段按 {@code ObjectProvider} 延迟解析 {@link StringRedisTemplate}。
          */
         @Configuration(proxyBeanMethods = false)
+        @ConditionalOnProperty(prefix = "ateng.solid.ext.workflow", name = "enabled", havingValue = "true")
         @ConditionalOnClass(name = "org.springframework.data.redis.core.StringRedisTemplate")
-        @ConditionalOnBean(type = "org.springframework.data.redis.core.StringRedisTemplate")
-        static class RedisInfrastructureConfiguration {
+        static class RedisAwareInfrastructureConfiguration {
 
             /**
-             * 注册 Redis 原子 Lua 审批附件上传会话存储委托。
+             * 注册主上传会话存储路由门面（Redis 启用且就绪时优先使用 Redis 原子委托）。
              *
-             * @param redisTemplate        StringRedisTemplate
-             * @param objectMapperProvider JSON 序列化器提供器
-             * @return {@link RedisWorkflowAttachmentUploadSessionStore}
-             */
-            @Bean(name = "redisWorkflowAttachmentUploadSessionStore")
-            public WorkflowAttachmentUploadSessionStore redisWorkflowAttachmentUploadSessionStore(
-                    StringRedisTemplate redisTemplate,
-                    ObjectProvider<ObjectMapper> objectMapperProvider
-            ) {
-                return new RedisWorkflowAttachmentUploadSessionStore(
-                        redisTemplate,
-                        objectMapperProvider.getIfAvailable(ObjectMapper::new)
-                );
-            }
-
-            /**
-             * 注册 Redis 分布式清理锁。
-             *
-             * @param redisTemplate StringRedisTemplate
-             * @return {@link WorkflowDistributedLock}
+             * @param environmentProvider   环境提供器
+             * @param redisTemplateProvider StringRedisTemplate 提供器
+             * @param objectMapperProvider  可选 JSON 序列化器提供器
+             * @return {@link WorkflowAttachmentUploadSessionStore}
              */
             @Bean
             @Primary
+            @ConditionalOnMissingBean(WorkflowAttachmentUploadSessionStore.class)
+            public WorkflowAttachmentUploadSessionStore workflowAttachmentUploadSessionStore(
+                    ObjectProvider<Environment> environmentProvider,
+                    ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+                    ObjectProvider<ObjectMapper> objectMapperProvider
+            ) {
+                StringRedisTemplate redisTemplate = resolveActiveRedisTemplate(environmentProvider, redisTemplateProvider);
+                ObjectMapper objectMapper = objectMapperProvider != null
+                        ? objectMapperProvider.getIfAvailable(ObjectMapper::new)
+                        : new ObjectMapper();
+                WorkflowAttachmentUploadSessionStore redisDelegate = redisTemplate != null
+                        ? new RedisWorkflowAttachmentUploadSessionStore(redisTemplate, objectMapper)
+                        : null;
+                return new DefaultWorkflowAttachmentUploadSessionStore(environmentProvider, redisDelegate);
+            }
+
+            /**
+             * 注册分布式清理锁（Redis 就绪时使用 Redis 分布式锁，否则回落本地锁）。
+             *
+             * @param environmentProvider   环境提供器
+             * @param redisTemplateProvider StringRedisTemplate 提供器
+             * @return {@link WorkflowDistributedLock}
+             */
+            @Bean
             @ConditionalOnMissingBean(WorkflowDistributedLock.class)
-            public WorkflowDistributedLock redisWorkflowDistributedLock(StringRedisTemplate redisTemplate) {
-                return new RedisWorkflowDistributedLock(redisTemplate);
+            public WorkflowDistributedLock workflowDistributedLock(
+                    ObjectProvider<Environment> environmentProvider,
+                    ObjectProvider<StringRedisTemplate> redisTemplateProvider
+            ) {
+                StringRedisTemplate redisTemplate = resolveActiveRedisTemplate(environmentProvider, redisTemplateProvider);
+                return redisTemplate != null
+                        ? new RedisWorkflowDistributedLock(redisTemplate)
+                        : new LocalWorkflowDistributedLock();
+            }
+
+            private static StringRedisTemplate resolveActiveRedisTemplate(
+                    ObjectProvider<Environment> environmentProvider,
+                    ObjectProvider<StringRedisTemplate> redisTemplateProvider
+            ) {
+                Environment env = environmentProvider != null ? environmentProvider.getIfAvailable() : null;
+                boolean redisEnabled = env == null || !Boolean.FALSE.equals(
+                        env.getProperty("ateng.boot.redis.enabled", Boolean.class, Boolean.TRUE)
+                );
+                if (!redisEnabled) {
+                    return null;
+                }
+                return redisTemplateProvider != null ? redisTemplateProvider.getIfAvailable() : null;
             }
         }
 
         /**
-         * 注册主上传会话存储路由门面（优先 Redis 原子委托，未启用 Redis 时降级有界内存）。
-         *
-         * @param environmentProvider 环境提供器
-         * @param redisDelegate       Redis 会话委托提供器
-         * @return {@link WorkflowAttachmentUploadSessionStore}
+         * 类路径缺失 Redis 客户端时注册审批附件上传会话与清理锁的单机/内存兜底实现。
          */
-        @Bean
-        @Primary
-        @ConditionalOnMissingBean(name = "workflowAttachmentUploadSessionStore")
-        public WorkflowAttachmentUploadSessionStore workflowAttachmentUploadSessionStore(
-                ObjectProvider<Environment> environmentProvider,
-                @Qualifier("redisWorkflowAttachmentUploadSessionStore")
-                ObjectProvider<WorkflowAttachmentUploadSessionStore> redisDelegate
-        ) {
-            return new DefaultWorkflowAttachmentUploadSessionStore(
-                    environmentProvider,
-                    redisDelegate.getIfAvailable()
-            );
-        }
+        @Configuration(proxyBeanMethods = false)
+        @ConditionalOnProperty(prefix = "ateng.solid.ext.workflow", name = "enabled", havingValue = "true")
+        @ConditionalOnMissingClass("org.springframework.data.redis.core.StringRedisTemplate")
+        static class LocalFallbackInfrastructureConfiguration {
 
-        /**
-         * 注册单机/离线测试用分布式锁兜底实现。
-         *
-         * @return {@link WorkflowDistributedLock}
-         */
-        @Bean
-        @ConditionalOnMissingBean(WorkflowDistributedLock.class)
-        public WorkflowDistributedLock localWorkflowDistributedLock() {
-            return new LocalWorkflowDistributedLock();
+            /**
+             * 注册无 Redis 类路径环境下的上传会话路由门面。
+             *
+             * @param environmentProvider 环境提供器
+             * @return {@link WorkflowAttachmentUploadSessionStore}
+             */
+            @Bean
+            @Primary
+            @ConditionalOnMissingBean(WorkflowAttachmentUploadSessionStore.class)
+            public WorkflowAttachmentUploadSessionStore workflowAttachmentUploadSessionStore(
+                    ObjectProvider<Environment> environmentProvider
+            ) {
+                return new DefaultWorkflowAttachmentUploadSessionStore(environmentProvider, null);
+            }
+
+            /**
+             * 注册单机/离线测试用分布式锁兜底实现。
+             *
+             * @return {@link WorkflowDistributedLock}
+             */
+            @Bean
+            @ConditionalOnMissingBean(WorkflowDistributedLock.class)
+            public WorkflowDistributedLock localWorkflowDistributedLock() {
+                return new LocalWorkflowDistributedLock();
+            }
         }
 
         /**

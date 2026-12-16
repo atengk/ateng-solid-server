@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.core.util.IdUtil;
 import io.github.atengk.boot.storage.exception.StorageException;
+import io.github.atengk.boot.storage.exception.StorageResultCode;
 import io.github.atengk.boot.storage.model.PresignedDownloadRequest;
 import io.github.atengk.boot.storage.model.PresignedUploadRequest;
 import io.github.atengk.boot.storage.model.PresignedUrl;
@@ -270,8 +271,9 @@ public class WorkflowAttachmentService {
             if (nested != null) {
                 throw nested;
             }
-            if (ex instanceof StorageException storageEx) {
-                throw new BusinessException(ExtWorkflowResultCode.ATTACHMENT_STORAGE_ERROR, storageEx.getMsg(), storageEx);
+            StorageException storageEx = findStorageException(ex);
+            if (storageEx != null) {
+                throw translateUploadProxyStorageException(storage, session, storageEx);
             }
             throw ex;
         }
@@ -727,11 +729,37 @@ public class WorkflowAttachmentService {
         return session.getExpectedSize() - partSize * (totalParts - 1L);
     }
 
+    private BusinessException translateUploadProxyStorageException(
+            StorageOperations storage,
+            WorkflowAttachmentUploadSession session,
+            StorageException storageEx
+    ) {
+        Integer code = storageEx.getCode();
+        if (Objects.equals(code, StorageResultCode.STORAGE_FILE_TYPE_MISMATCH.getCode())
+                || Objects.equals(code, StorageResultCode.STORAGE_FILE_NOT_ALLOWED.getCode())
+                || Objects.equals(code, StorageResultCode.STORAGE_SIZE_EXCEEDED.getCode())) {
+            cleanupFailedComplete(storage, session);
+            return new BusinessException(ExtWorkflowResultCode.ATTACHMENT_UPLOAD_INVALID, storageEx.getMsg(), storageEx);
+        }
+        return new BusinessException(ExtWorkflowResultCode.ATTACHMENT_STORAGE_ERROR, storageEx.getMsg(), storageEx);
+    }
+
     private static BusinessException findWorkflowBusinessException(Throwable throwable) {
         Throwable cursor = throwable;
         while (cursor != null) {
-            if (cursor instanceof BusinessException be) {
+            if (cursor instanceof BusinessException be && !(cursor instanceof StorageException)) {
                 return be;
+            }
+            cursor = cursor.getCause();
+        }
+        return null;
+    }
+
+    private static StorageException findStorageException(Throwable throwable) {
+        Throwable cursor = throwable;
+        while (cursor != null) {
+            if (cursor instanceof StorageException se) {
+                return se;
             }
             cursor = cursor.getCause();
         }

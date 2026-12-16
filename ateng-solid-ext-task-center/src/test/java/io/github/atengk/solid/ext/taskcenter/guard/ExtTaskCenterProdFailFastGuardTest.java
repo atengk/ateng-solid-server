@@ -29,7 +29,7 @@ import static org.mockito.Mockito.mock;
 class ExtTaskCenterProdFailFastGuardTest {
 
     private static final String VALID_BASE64_32_KEY =
-            Base64.getEncoder().encodeToString("AtengSolidTaskCenterProdKey32Byte".getBytes(StandardCharsets.UTF_8));
+            Base64.getEncoder().encodeToString("AtengSolidTaskCenterProdKey32Byt".getBytes(StandardCharsets.UTF_8));
 
     @Test
     @DisplayName("prod 环境下 Redis 与加密密钥均合规或非 prod / 关闭态应当正常放行")

@@ -20,6 +20,7 @@ import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
 import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
 import io.github.atengk.solid.system.api.dto.AvatarUploadDTO;
 import io.github.atengk.solid.system.api.dto.ExtensionDescriptorDTO;
+import io.github.atengk.solid.system.api.dto.OidcUserClaimsDTO;
 import io.github.atengk.solid.system.api.dto.PersonalProfileDTO;
 import io.github.atengk.solid.system.api.dto.RecipientDeptOptionDTO;
 import io.github.atengk.solid.system.api.dto.RecipientRoleOptionDTO;
@@ -89,7 +90,8 @@ class SystemApiContractTest {
                 "uploadAvatar",
                 "updatePasswordHash",
                 "upgradePasswordHash",
-                "listContactAddresses"
+                "listContactAddresses",
+                "getOidcUserClaims"
         );
         assertThat(RemoteUserService.class.getDeclaredMethod(
                 "upgradePasswordHash", Long.class, Long.class, String.class
@@ -130,7 +132,9 @@ class SystemApiContractTest {
                 "listUsersByIds",
                 "resolveActiveUserIdsByDeptIds",
                 "resolveActiveUserIdsByRoleIds",
-                "resolveActiveUserIdsByUserIds"
+                "resolveActiveUserIdsByUserIds",
+                "resolveReportingLineLeaderIds",
+                "resolveDeptLeaderUserId"
         );
         for (Method method : RemoteRecipientService.class.getDeclaredMethods()) {
             if (!method.isSynthetic()) {
@@ -196,6 +200,7 @@ class SystemApiContractTest {
                 AdminProfileDTO.class.getName(),
                 AvatarUploadDTO.class.getName(),
                 ExtensionDescriptorDTO.class.getName(),
+                OidcUserClaimsDTO.class.getName(),
                 PersonalProfileDTO.class.getName(),
                 RecipientDeptOptionDTO.class.getName(),
                 RecipientRoleOptionDTO.class.getName(),
@@ -223,6 +228,22 @@ class SystemApiContractTest {
 
         ActorExecutionCheckDTO executionCheck = new ActorExecutionCheckDTO(true, false, true);
         assertThat(roundTrip(executionCheck)).isEqualTo(executionCheck);
+
+        OidcUserClaimsDTO oidcClaims = OidcUserClaimsDTO.builder()
+                .userId(1001L)
+                .tenantId(0L)
+                .tenantCode("0")
+                .tenantAvailable(true)
+                .userEnabled(true)
+                .username("contract_user")
+                .nickname("契约用户")
+                .avatarUrl("https://cdn.example.com/avatar.png")
+                .gender("1")
+                .email("contract@example.com")
+                .phone("13800138000")
+                .updateTime(baseTime)
+                .build();
+        assertThat(roundTrip(oidcClaims)).isEqualTo(oidcClaims);
 
         AdminAuthUserDTO authUser = AdminAuthUserDTO.builder()
                 .userId(1001L)

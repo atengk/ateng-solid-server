@@ -60,6 +60,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -111,7 +112,13 @@ class WorkflowWebServicesAndMaskingTest {
         RecipientUserDTO activeUser = new RecipientUserDTO();
         activeUser.setUserId(10L);
         activeUser.setNickname("张三");
-        when(recipientService.listUsersByIds(eq(1001L), any())).thenReturn(List.of(activeUser));
+        RecipientUserDTO inactiveUser = new RecipientUserDTO();
+        inactiveUser.setUserId(99L);
+        inactiveUser.setNickname("已停用李四");
+        when(recipientService.resolveActiveUserIdsByUserIds(eq(1001L), any(), anyInt()))
+                .thenReturn(List.of(10L));
+        when(recipientService.listUsersByIds(eq(1001L), any()))
+                .thenReturn(List.of(activeUser, inactiveUser));
 
         StaticListableBeanFactory factory = new StaticListableBeanFactory(
                 Map.of("recipientService", recipientService, "workflowProperties", new WorkflowProperties()));

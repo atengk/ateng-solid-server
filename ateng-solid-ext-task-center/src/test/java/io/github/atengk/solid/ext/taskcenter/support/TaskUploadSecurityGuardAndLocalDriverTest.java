@@ -99,9 +99,21 @@ class TaskUploadSecurityGuardAndLocalDriverTest {
 
         long partSize = properties.resolveEffectiveProxyPartSizeBytes();
         long totalBytes = partSize + 1024L;
+
+        // 严格阻断路径穿越字符 ".."
+        TaskUploadInitRequest traversalReq = new TaskUploadInitRequest();
+        traversalReq.setTaskCode(handler.getTaskCode());
+        traversalReq.setOriginalName("../evil_prefix/users.xlsx");
+        traversalReq.setFileSize(totalBytes);
+        assertThatThrownBy(() -> service.initUpload(operator, traversalReq))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(ExtTaskCenterResultCode.TASK_UPLOAD_FILE_TYPE_INVALID.getCode());
+
+        // 剥离浏览器伪路径前缀（如 fakepath/），保留纯安全文件名 users.xlsx
         TaskUploadInitRequest initReq = new TaskUploadInitRequest();
         initReq.setTaskCode(handler.getTaskCode());
-        initReq.setOriginalName("../evil_prefix/users.xlsx");
+        initReq.setOriginalName("fakepath/users.xlsx");
         initReq.setFileSize(totalBytes);
 
         TaskUploadInitVO initVo = service.initUpload(operator, initReq);
@@ -246,7 +258,7 @@ class TaskUploadSecurityGuardAndLocalDriverTest {
     @DisplayName("Redis 上传会话存储故障时严格 Fail-Closed 抛出 119017，禁止静默降级内存")
     void shouldFailClosedWith119017WhenRedisSessionStoreUnavailable() {
         StringRedisTemplate brokenRedis = mock(StringRedisTemplate.class);
-        when(brokenRedis.execute(any(), anyList(), any()))
+        when(brokenRedis.execute(any(), anyList(), any(Object[].class)))
                 .thenThrow(new QueryTimeoutException("redis timeout"));
 
         RedisTaskUploadSessionStore redisStore = new RedisTaskUploadSessionStore(brokenRedis, new ObjectMapper());
@@ -295,7 +307,7 @@ class TaskUploadSecurityGuardAndLocalDriverTest {
     private static RemotePermissionService allowAllPermissions() {
         RemotePermissionService mock = mock(RemotePermissionService.class);
         when(mock.checkActorExecution(anyLong(), anyLong(), anyLong(), anyString()))
-                .thenReturn(new ActorExecutionCheckDTO(true, true, false));
+                .thenReturn(new ActorExecutionCheckDTO(true, false, true));
         return mock;
     }
 

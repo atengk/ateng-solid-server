@@ -30,6 +30,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class AuditDiffItemAssembler {
 
+    private static final String COLLECTION_PATH_SUFFIX = "[]";
     private static final TypeReference<List<AuditDiffItem>> DIFF_ITEM_LIST_TYPE = new TypeReference<>() {
     };
     private static final TypeReference<Map<String, Object>> EXTRA_MAP_TYPE = new TypeReference<>() {
@@ -90,22 +91,21 @@ public class AuditDiffItemAssembler {
             return Collections.emptyList();
         }
 
-        // 1. 按 fieldPath（缺省 fieldName）保序分组，准备识别纯增删集合芯片组
+        // 1. 按归一化基路径（剥离末尾 "[]" 显式集合后缀）保序分组，准备识别单/多元素集合芯片组
         Map<String, List<AuditDiffItem>> grouped = new LinkedHashMap<>();
         for (AuditDiffItem item : items) {
             if (item == null) {
                 continue;
             }
-            String groupKey = StringUtils.hasText(item.getFieldPath())
-                    ? item.getFieldPath()
-                    : String.valueOf(item.getFieldName());
+            String groupKey = normalizeBasePath(item.getFieldPath(), item.getFieldName());
             grouped.computeIfAbsent(groupKey, ignored -> new ArrayList<>()).add(item);
         }
 
         List<AuditDiffItemVO> assembled = new ArrayList<>(grouped.size());
-        for (List<AuditDiffItem> group : grouped.values()) {
-            if (isMultiElementCollectionGroup(group)) {
-                assembled.add(mergeCollectionGroup(group));
+        for (Map.Entry<String, List<AuditDiffItem>> entry : grouped.entrySet()) {
+            List<AuditDiffItem> group = entry.getValue();
+            if (isCollectionGroup(group)) {
+                assembled.add(mergeCollectionGroup(group, entry.getKey()));
             } else {
                 for (AuditDiffItem item : group) {
                     assembled.add(toSingleItemVO(item));
@@ -115,19 +115,37 @@ public class AuditDiffItemAssembler {
         return Collections.unmodifiableList(assembled);
     }
 
-    private static boolean isMultiElementCollectionGroup(List<AuditDiffItem> group) {
-        if (group.size() <= 1) {
+    private static String normalizeBasePath(String fieldPath, String fieldName) {
+        String candidate = StringUtils.hasText(fieldPath) ? fieldPath.trim() : String.valueOf(fieldName);
+        if (candidate.endsWith(COLLECTION_PATH_SUFFIX) && candidate.length() > COLLECTION_PATH_SUFFIX.length()) {
+            return candidate.substring(0, candidate.length() - COLLECTION_PATH_SUFFIX.length());
+        }
+        return candidate;
+    }
+
+    private static boolean hasExplicitCollectionMarker(AuditDiffItem item) {
+        return item != null
+                && StringUtils.hasText(item.getFieldPath())
+                && item.getFieldPath().trim().endsWith(COLLECTION_PATH_SUFFIX);
+    }
+
+    private static boolean isCollectionGroup(List<AuditDiffItem> group) {
+        if (group.isEmpty()) {
             return false;
         }
+        boolean hasMarker = false;
         for (AuditDiffItem item : group) {
             if (item.getChangeType() != DiffChangeType.ADDED && item.getChangeType() != DiffChangeType.REMOVED) {
                 return false;
             }
+            if (hasExplicitCollectionMarker(item)) {
+                hasMarker = true;
+            }
         }
-        return true;
+        return hasMarker || group.size() > 1;
     }
 
-    private static AuditDiffItemVO mergeCollectionGroup(List<AuditDiffItem> group) {
+    private static AuditDiffItemVO mergeCollectionGroup(List<AuditDiffItem> group, String baseFieldPath) {
         AuditDiffItem first = group.getFirst();
         List<String> addedItems = new ArrayList<>();
         List<String> removedItems = new ArrayList<>();
@@ -161,7 +179,7 @@ public class AuditDiffItemAssembler {
 
         boolean masked = highestMode != DiffProtectionMode.NONE;
         return AuditDiffItemVO.builder()
-                .fieldPath(first.getFieldPath())
+                .fieldPath(baseFieldPath)
                 .fieldName(first.getFieldName())
                 .fieldLabel(first.getFieldLabel())
                 .changeType(mergedChangeType)

@@ -2,6 +2,7 @@ package io.github.atengk.solid.ext.taskcenter.service;
 
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.storage.exception.StorageException;
+import io.github.atengk.boot.storage.exception.StorageResultCode;
 import io.github.atengk.boot.storage.model.PresignedUploadRequest;
 import io.github.atengk.boot.storage.model.PresignedUrl;
 import io.github.atengk.boot.storage.model.StorageObject;
@@ -268,9 +269,9 @@ public class TaskUploadService {
             if (nested != null) {
                 throw nested;
             }
-            if (ex instanceof StorageException storageEx) {
-                throw new BusinessException(
-                        ExtTaskCenterResultCode.TASK_UPLOAD_STORAGE_VERIFY_FAILED, storageEx.getMsg(), storageEx);
+            StorageException storageEx = findStorageException(ex);
+            if (storageEx != null) {
+                throw translateUploadProxyStorageException(operator, uploadToken, storageEx);
             }
             throw ex;
         }
@@ -519,11 +520,51 @@ public class TaskUploadService {
         return session.getDeclaredSize() - partSize * (totalParts - 1L);
     }
 
+    private BusinessException translateUploadProxyStorageException(
+            TaskOperatorContext operator,
+            String uploadToken,
+            StorageException storageEx
+    ) {
+        Integer code = storageEx.getCode();
+        if (Objects.equals(code, StorageResultCode.STORAGE_FILE_TYPE_MISMATCH.getCode())
+                || Objects.equals(code, StorageResultCode.STORAGE_FILE_NOT_ALLOWED.getCode())) {
+            abortUploadQuietly(operator, uploadToken);
+            return new BusinessException(
+                    ExtTaskCenterResultCode.TASK_UPLOAD_FILE_TYPE_INVALID, storageEx.getMsg(), storageEx);
+        }
+        if (Objects.equals(code, StorageResultCode.STORAGE_SIZE_EXCEEDED.getCode())) {
+            abortUploadQuietly(operator, uploadToken);
+            return new BusinessException(
+                    ExtTaskCenterResultCode.TASK_UPLOAD_FILE_TOO_LARGE, storageEx.getMsg(), storageEx);
+        }
+        return new BusinessException(
+                ExtTaskCenterResultCode.TASK_UPLOAD_STORAGE_VERIFY_FAILED, storageEx.getMsg(), storageEx);
+    }
+
+    private void abortUploadQuietly(TaskOperatorContext operator, String uploadToken) {
+        try {
+            abortUpload(operator, uploadToken);
+        } catch (RuntimeException cleanupEx) {
+            log.warn("代理上传校验失败后清理会话异常: uploadToken={}", uploadToken, cleanupEx);
+        }
+    }
+
     private static BusinessException findBusinessException(Throwable throwable) {
         Throwable cursor = throwable;
         while (cursor != null) {
-            if (cursor instanceof BusinessException be) {
+            if (cursor instanceof BusinessException be && !(cursor instanceof StorageException)) {
                 return be;
+            }
+            cursor = cursor.getCause();
+        }
+        return null;
+    }
+
+    private static StorageException findStorageException(Throwable throwable) {
+        Throwable cursor = throwable;
+        while (cursor != null) {
+            if (cursor instanceof StorageException se) {
+                return se;
             }
             cursor = cursor.getCause();
         }

@@ -4,6 +4,7 @@ import io.github.atengk.boot.web.trace.TraceFilter;
 import io.github.atengk.solid.ext.sso.server.auth.cache.SsoAuthRuntimeCache;
 import io.github.atengk.solid.ext.sso.server.auth.web.SsoServerMonolithCorsFilter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
@@ -19,6 +20,7 @@ import org.springframework.context.annotation.Configuration;
  * @since 2026-12-15
  */
 @Configuration(proxyBeanMethods = false)
+@ConditionalOnProperty(prefix = "ateng.solid.ext.sso-server", name = "enabled", havingValue = "true")
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @ConditionalOnMissingClass("org.apache.dubbo.config.annotation.DubboReference")
 public class SsoServerMonolithCorsConfiguration {

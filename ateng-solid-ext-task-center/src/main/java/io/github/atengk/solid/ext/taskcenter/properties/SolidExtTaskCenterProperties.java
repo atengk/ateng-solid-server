@@ -236,6 +236,10 @@ public class SolidExtTaskCenterProperties implements InitializingBean {
         if (taskRetentionDays < 1) {
             throw new IllegalArgumentException("ateng.solid.ext.task-center.task-retention-days 必须 >= 1");
         }
+        if (taskRetentionDays < artifactRetentionDays) {
+            throw new IllegalArgumentException(
+                    "ateng.solid.ext.task-center.task-retention-days 必须 >= artifact-retention-days（任务台账保留天数不能小于产物保留天数）");
+        }
         if (!StringUtils.hasText(cleanupCron) || !CronExpression.isValidExpression(cleanupCron.trim())) {
             throw new IllegalArgumentException("ateng.solid.ext.task-center.cleanup-cron 必须为合法 Cron 表达式");
         }

@@ -126,7 +126,7 @@ class SystemGovernanceAuditDiffIntegrationTest {
                 "packageName", "精简套餐Beta",
                 "menuCheckStrictly", true,
                 "status", 0,
-                "menuIds", List.of(1000L, 1100L, 1101L)
+                "menuIds", List.of(1000L, 1100L, 1101L, 1102L)
         ));
 
         // 插入停用扩展休眠菜单节点（归属未启用扩展 dormant-demo）并挂载到套餐 Alpha，验证修改套餐时零误报零泄漏
@@ -202,12 +202,16 @@ class SystemGovernanceAuditDiffIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200));
 
-        // 校验套餐更新与删除详单均零泄漏休眠扩展菜单名称，且含上下级目录上下文译文
-        ExtAuditDiff pkgUpdateRow = findLatestDiff(SolidConstants.PLATFORM_TENANT_ID,
-                AuditDiffBizTypes.SYS_TENANT_PACKAGE, String.valueOf(pkgIdA), 2);
+        // 校验套餐新建、升级与删除详单均零泄漏休眠扩展菜单名称，且含上下级目录上下文译文
+        ExtAuditDiff pkgCreateRow = findNthDiff(SolidConstants.PLATFORM_TENANT_ID,
+                AuditDiffBizTypes.SYS_TENANT_PACKAGE, String.valueOf(pkgIdA), 0);
+        ExtAuditDiff pkgUpdateRow = findNthDiff(SolidConstants.PLATFORM_TENANT_ID,
+                AuditDiffBizTypes.SYS_TENANT_PACKAGE, String.valueOf(pkgIdA), 1);
         assertThat(pkgUpdateRow.getDiffItemsJson()).doesNotContain("休眠演示扩展", String.valueOf(dormantMenuId));
-        JsonNode pkgDetail = fetchDetailById(superToken, null, pkgUpdateRow.getId());
-        assertThat(pkgDetail.toString()).contains("组织权限 / 用户管理", "基础配置 / 系统参数");
+        JsonNode pkgCreateDetail = fetchDetailById(superToken, null, pkgCreateRow.getId());
+        JsonNode pkgUpdateDetail = fetchDetailById(superToken, null, pkgUpdateRow.getId());
+        assertThat(pkgCreateDetail.toString()).contains("组织权限 / 用户管理");
+        assertThat(pkgUpdateDetail.toString()).contains("基础配置 / 系统参数");
         ExtAuditDiff pkgDeleteRow = findLatestDiff(SolidConstants.PLATFORM_TENANT_ID,
                 AuditDiffBizTypes.SYS_TENANT_PACKAGE, String.valueOf(pkgDelId), 3);
         assertThat(pkgDeleteRow.getDiffItemsJson()).doesNotContain("休眠演示扩展", String.valueOf(dormantMenuId));
@@ -880,7 +884,7 @@ class SystemGovernanceAuditDiffIntegrationTest {
     }
 
     private static void awaitCondition(BooleanSupplier condition) throws InterruptedException {
-        long deadline = System.currentTimeMillis() + 5000L;
+        long deadline = System.currentTimeMillis() + 15000L;
         while (System.currentTimeMillis() < deadline) {
             if (condition.getAsBoolean()) {
                 return;

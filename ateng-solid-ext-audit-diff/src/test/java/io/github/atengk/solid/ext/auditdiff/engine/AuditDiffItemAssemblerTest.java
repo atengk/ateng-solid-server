@@ -105,6 +105,51 @@ class AuditDiffItemAssemblerTest {
     }
 
     @Test
+    @DisplayName("单元素带 [] 集合后缀应当归并进芯片集合且保留无后缀单条标量原样输出")
+    void shouldAssembleSingleElementMarkedCollectionAndPreserveScalarItem() throws Exception {
+        List<AuditDiffItem> persistedItems = List.of(
+                AuditDiffItem.builder()
+                        .fieldPath("postName").fieldName("postName").fieldLabel("岗位名称")
+                        .changeType(DiffChangeType.ADDED)
+                        .newRawValue("架构师").newDisplayValue("架构师")
+                        .protectionMode(DiffProtectionMode.NONE).order(1).build(),
+                AuditDiffItem.builder()
+                        .fieldPath("menuIds[]").fieldName("menuIds").fieldLabel("菜单权限")
+                        .changeType(DiffChangeType.ADDED)
+                        .newRawValue("1102").newDisplayValue("用户管理 / 用户新增 [system:user:create]")
+                        .protectionMode(DiffProtectionMode.NONE).order(2).build(),
+                AuditDiffItem.builder()
+                        .fieldPath("roleIds[]").fieldName("roleIds").fieldLabel("分配角色")
+                        .changeType(DiffChangeType.REMOVED)
+                        .oldRawValue("2").oldDisplayValue("访客角色")
+                        .protectionMode(DiffProtectionMode.NONE).order(3).build()
+        );
+
+        List<AuditDiffItemVO> result = assembler.parseAndAssemble(objectMapper.writeValueAsString(persistedItems));
+        assertThat(result).hasSize(3);
+
+        AuditDiffItemVO scalarVo = result.get(0);
+        assertThat(scalarVo.getFieldPath()).isEqualTo("postName");
+        assertThat(scalarVo.getNewDisplayValue()).isEqualTo("架构师");
+        assertThat(scalarVo.getAddedItems()).isEmpty();
+        assertThat(scalarVo.getRemovedItems()).isEmpty();
+
+        AuditDiffItemVO singleAddedMenu = result.get(1);
+        assertThat(singleAddedMenu.getFieldPath()).isEqualTo("menuIds");
+        assertThat(singleAddedMenu.getChangeType()).isEqualTo("ADDED");
+        assertThat(singleAddedMenu.getAddedItems()).containsExactly("用户管理 / 用户新增 [system:user:create]");
+        assertThat(singleAddedMenu.getRemovedItems()).isEmpty();
+        assertThat(singleAddedMenu.getNewDisplayValue()).isNull();
+
+        AuditDiffItemVO singleRemovedRole = result.get(2);
+        assertThat(singleRemovedRole.getFieldPath()).isEqualTo("roleIds");
+        assertThat(singleRemovedRole.getChangeType()).isEqualTo("REMOVED");
+        assertThat(singleRemovedRole.getAddedItems()).isEmpty();
+        assertThat(singleRemovedRole.getRemovedItems()).containsExactly("访客角色");
+        assertThat(singleRemovedRole.getOldDisplayValue()).isNull();
+    }
+
+    @Test
     @DisplayName("明细 JSON 损坏时应当抛出 121006 业务异常")
     void shouldThrow121006WhenJsonCorrupted() {
         assertThatThrownBy(() -> assembler.parseAndAssemble("{corrupted-json"))

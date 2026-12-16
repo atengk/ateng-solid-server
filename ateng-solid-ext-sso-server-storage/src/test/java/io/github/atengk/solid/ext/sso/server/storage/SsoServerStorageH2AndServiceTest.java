@@ -2,6 +2,8 @@ package io.github.atengk.solid.ext.sso.server.storage;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.core.util.PasswordUtil;
@@ -246,9 +248,29 @@ class SsoServerStorageH2AndServiceTest {
         });
         when(jwkKeyMapper.selectList(any())).thenAnswer(inv -> stored.get() == null ? List.of() : List.of(stored.get()));
 
-        String jws = jwkKeyService.signIdTokenJws(Map.of("typ", "JWT"), Map.of("sub", "user-1", "iss", "https://sso.example.com"));
+        String jws = jwkKeyService.signIdTokenJws(
+                Map.of("typ", "JWT"),
+                Map.of(
+                        "sub", "user-1",
+                        "iss", "https://sso.example.com",
+                        "tenant_id", "0",
+                        "iat", 1797380106L,
+                        "exp", 1797383706L,
+                        "auth_time", 1797380100L
+                )
+        );
         String[] parts = jws.split("\\.");
         assertThat(parts).hasSize(3);
+
+        JsonNode payloadNode = new ObjectMapper().readTree(Base64.getUrlDecoder().decode(parts[1]));
+        assertThat(payloadNode.get("exp").isIntegralNumber()).isTrue();
+        assertThat(payloadNode.get("exp").asLong()).isEqualTo(1797383706L);
+        assertThat(payloadNode.get("iat").isIntegralNumber()).isTrue();
+        assertThat(payloadNode.get("iat").asLong()).isEqualTo(1797380106L);
+        assertThat(payloadNode.get("auth_time").isIntegralNumber()).isTrue();
+        assertThat(payloadNode.get("auth_time").asLong()).isEqualTo(1797380100L);
+        assertThat(payloadNode.get("sub").isTextual()).isTrue();
+        assertThat(payloadNode.get("tenant_id").isTextual()).isTrue();
 
         List<SsoJwkPublicDTO> publicJwks = jwkKeyService.listVerificationPublicJwks();
         assertThat(publicJwks).hasSize(1);

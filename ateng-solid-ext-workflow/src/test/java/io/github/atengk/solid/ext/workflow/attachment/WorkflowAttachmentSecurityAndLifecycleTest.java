@@ -1,5 +1,7 @@
 package io.github.atengk.solid.ext.workflow.attachment;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.storage.model.PrefixCleanupResult;
 import io.github.atengk.boot.storage.model.PresignedDownloadRequest;
@@ -23,6 +25,8 @@ import io.github.atengk.solid.ext.workflow.scheduler.WorkflowAttachmentCleanupSc
 import io.github.atengk.solid.ext.workflow.security.WorkflowFormReadMasker;
 import io.github.atengk.solid.ext.workflow.security.WorkflowInstanceAccessGuard;
 import io.github.atengk.solid.ext.workflow.security.WorkflowParticipantView;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
@@ -56,6 +60,11 @@ import static org.mockito.Mockito.when;
 class WorkflowAttachmentSecurityAndLifecycleTest {
 
     private static final Clock FIXED_CLOCK = Clock.fixed(Instant.parse("2026-12-15T10:00:00Z"), ZoneOffset.UTC);
+
+    @BeforeAll
+    static void initMybatisPlusLambdaCache() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), ExtWfAttachment.class);
+    }
 
     @Test
     @DisplayName("附件安全守卫应校验扩展名黑名单、大小限制、8KB 文件头魔数与精确分片流计数")

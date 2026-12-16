@@ -232,7 +232,7 @@ class ExtTaskCenterLifecycleAndApiIntegrationTest {
                             .contentType(MediaType.APPLICATION_OCTET_STREAM)
                             .content(fakeHtml))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value(200));
+                    .andExpect(jsonPath("$.code").value(ExtTaskCenterResultCode.TASK_UPLOAD_FILE_TYPE_INVALID.getCode()));
             mockMvc.perform(post("/admin/ext/task-center/my/tasks")
                             .header(ADMIN_TOKEN_HEADER, tokenA)
                             .contentType(MediaType.APPLICATION_JSON)
@@ -241,7 +241,7 @@ class ExtTaskCenterLifecycleAndApiIntegrationTest {
                                     "uploadToken", fakeToken
                             ))))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value(ExtTaskCenterResultCode.TASK_UPLOAD_FILE_TYPE_INVALID.getCode()));
+                    .andExpect(jsonPath("$.code").value(ExtTaskCenterResultCode.TASK_UPLOAD_SESSION_NOT_FOUND.getCode()));
 
             // 4. 提交只读导出任务：验证 params_json 严密加密、VO 零泄露、短链下载与防 IDOR 越权
             String exportRes = mockMvc.perform(post("/admin/ext/task-center/my/tasks")
