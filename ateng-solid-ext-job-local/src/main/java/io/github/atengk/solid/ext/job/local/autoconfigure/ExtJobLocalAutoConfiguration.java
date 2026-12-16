@@ -1,14 +1,10 @@
 package io.github.atengk.solid.ext.job.local.autoconfigure;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.atengk.boot.core.context.ContextCopyingTaskDecorator;
 import io.github.atengk.boot.core.spi.TenantIgnoreTableProvider;
 import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
-import io.github.atengk.boot.job.local.lock.JobClusterLockProvider;
-import io.github.atengk.boot.job.local.properties.JobLocalProperties;
 import io.github.atengk.boot.job.local.storage.JobLogStorageProvider;
 import io.github.atengk.boot.job.local.storage.JobMetadataRepository;
-import io.github.atengk.boot.job.local.sync.LocalJobClusterSyncProvider;
 import io.github.atengk.boot.job.local.sync.LocalJobDynamicReloadHandler;
 import io.github.atengk.boot.job.local.template.LocalJobTemplate;
 import io.github.atengk.boot.job.local.tenant.TenantProvider;
@@ -36,7 +32,6 @@ import io.github.atengk.solid.ext.job.local.support.SolidTenantProvider;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -46,11 +41,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
-import org.springframework.core.task.AsyncTaskExecutor;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.util.Set;
-import java.util.concurrent.ThreadPoolExecutor;
 
 /**
  * 平台级轻量定时任务管理扩展自动装配，负责单开关零装配隔离、独立 Flyway 迁移、
@@ -312,43 +304,17 @@ public class ExtJobLocalAutoConfiguration {
         }
 
         /**
-         * 注册手动异步触发专用有界受管线程池（满队立即拒绝并转换为业务错误码 114009）。
-         *
-         * @param properties 扩展强类型配置
-         * @return 有界异步执行器
-         */
-        @Bean(name = "extJobLocalTriggerExecutor")
-        @ConditionalOnMissingBean(name = "extJobLocalTriggerExecutor")
-        public ThreadPoolTaskExecutor extJobLocalTriggerExecutor(SolidExtJobLocalProperties properties) {
-            ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-            executor.setCorePoolSize(properties.getTriggerPoolCoreSize());
-            executor.setMaxPoolSize(properties.getTriggerPoolMaxSize());
-            executor.setQueueCapacity(properties.getTriggerQueueCapacity());
-            executor.setThreadNamePrefix("ext-job-local-trigger-");
-            executor.setTaskDecorator(new ContextCopyingTaskDecorator());
-            executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
-            executor.setWaitForTasksToCompleteOnShutdown(true);
-            executor.setAwaitTerminationSeconds(15);
-            executor.initialize();
-            return executor;
-        }
-
-        /**
          * 注册定时任务全生命周期管理与异步触发服务。
          *
-         * @param extJobMapper                   台账持久层
-         * @param localJobTemplate               底座统一任务操作门面
-         * @param handlerRegistry                白名单处理器注册表
-         * @param logStorageProvider             有界异步日志组件
-         * @param platformAccessSupport          平台访问守卫
-         * @param paramSupport                   参数校验与浅合并支持
-         * @param properties                     扩展强类型配置
-         * @param triggerExecutor                有界手动异步触发执行器
-         * @param tenantPropertiesProvider       多租户配置提供器
-         * @param remoteTenantServiceProvider    可用租户契约提供器
-         * @param clusterLockProviderHolder      集群锁提供器
-         * @param clusterSyncProviderHolder      集群同步提供器
-         * @param bootJobLocalPropertiesProvider 底座配置提供器
+         * @param extJobMapper                台账持久层
+         * @param localJobTemplate            底座统一任务操作门面
+         * @param handlerRegistry             白名单处理器注册表
+         * @param logStorageProvider          有界异步日志组件
+         * @param platformAccessSupport       平台访问守卫
+         * @param paramSupport                参数校验与浅合并支持
+         * @param properties                  扩展强类型配置
+         * @param tenantPropertiesProvider    多租户配置提供器
+         * @param remoteTenantServiceProvider 可用租户契约提供器
          * @return 定时任务管理服务
          */
         @Bean
@@ -361,12 +327,8 @@ public class ExtJobLocalAutoConfiguration {
                 ExtJobLocalPlatformAccessSupport platformAccessSupport,
                 ExtJobLocalParamSupport paramSupport,
                 SolidExtJobLocalProperties properties,
-                @Qualifier("extJobLocalTriggerExecutor") AsyncTaskExecutor triggerExecutor,
                 ObjectProvider<SolidTenantProperties> tenantPropertiesProvider,
-                ObjectProvider<RemoteTenantService> remoteTenantServiceProvider,
-                ObjectProvider<JobClusterLockProvider> clusterLockProviderHolder,
-                ObjectProvider<LocalJobClusterSyncProvider> clusterSyncProviderHolder,
-                ObjectProvider<JobLocalProperties> bootJobLocalPropertiesProvider
+                ObjectProvider<RemoteTenantService> remoteTenantServiceProvider
         ) {
             return new ExtJobLocalManageService(
                     extJobMapper,
@@ -376,12 +338,8 @@ public class ExtJobLocalAutoConfiguration {
                     platformAccessSupport,
                     paramSupport,
                     properties,
-                    triggerExecutor,
                     tenantPropertiesProvider,
-                    remoteTenantServiceProvider,
-                    clusterLockProviderHolder,
-                    clusterSyncProviderHolder,
-                    bootJobLocalPropertiesProvider
+                    remoteTenantServiceProvider
             );
         }
 

@@ -217,6 +217,10 @@ public class DbJobMetadataRepository implements JobMetadataRepository {
                 .clusterLockMinHoldTime(entity.getClusterLockMinHoldMs() != null
                         ? Duration.ofMillis(entity.getClusterLockMinHoldMs())
                         : null)
+                .zone(StringUtils.hasText(entity.getZone()) ? entity.getZone().trim() : null)
+                .clusterLockAutoRenew(entity.getClusterLockAutoRenew() == null
+                        ? null
+                        : Integer.valueOf(1).equals(entity.getClusterLockAutoRenew()))
                 .fallbackMethod(entity.getFallbackMethod())
                 .description(entity.getDescription());
 
@@ -276,6 +280,10 @@ public class DbJobMetadataRepository implements JobMetadataRepository {
                 .set(ExtJob::getClusterLockMinHoldMs, def.getClusterLockMinHoldTime() != null
                         ? def.getClusterLockMinHoldTime().toMillis()
                         : null)
+                .set(ExtJob::getZone, StringUtils.hasText(def.getZone()) ? def.getZone().trim() : null)
+                .set(ExtJob::getClusterLockAutoRenew, def.getClusterLockAutoRenew() == null
+                        ? null
+                        : (def.getClusterLockAutoRenew() ? 1 : 0))
                 .set(ExtJob::getFallbackMethod, StringUtils.hasText(def.getFallbackMethod())
                         ? def.getFallbackMethod().trim()
                         : null)
@@ -311,6 +319,10 @@ public class DbJobMetadataRepository implements JobMetadataRepository {
         entity.setClusterLockMinHoldMs(def.getClusterLockMinHoldTime() != null
                 ? def.getClusterLockMinHoldTime().toMillis()
                 : null);
+        entity.setZone(StringUtils.hasText(def.getZone()) ? def.getZone().trim() : null);
+        entity.setClusterLockAutoRenew(def.getClusterLockAutoRenew() == null
+                ? null
+                : (def.getClusterLockAutoRenew() ? 1 : 0));
         entity.setFallbackMethod(StringUtils.hasText(def.getFallbackMethod())
                 ? def.getFallbackMethod().trim()
                 : null);

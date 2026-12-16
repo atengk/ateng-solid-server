@@ -32,6 +32,11 @@ public class CronPreviewVO implements Serializable {
     private boolean valid;
 
     /**
+     * 本次 Cron 预演实际生效的调度时区标识
+     */
+    private String zone;
+
+    /**
      * 未来计划触发时间点列表（正序排列）
      */
     @Builder.Default

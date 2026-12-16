@@ -3,7 +3,6 @@ package io.github.atengk.solid.ext.job.local.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import io.github.atengk.boot.core.context.AsyncContext;
 import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.boot.core.context.UserContextHolder;
 import io.github.atengk.boot.core.exception.BusinessException;
@@ -12,10 +11,9 @@ import io.github.atengk.boot.job.local.enums.JobStatus;
 import io.github.atengk.boot.job.local.enums.JobTenantMode;
 import io.github.atengk.boot.job.local.enums.OverlappingStrategy;
 import io.github.atengk.boot.job.local.enums.TriggerType;
-import io.github.atengk.boot.job.local.lock.JobClusterLockProvider;
 import io.github.atengk.boot.job.local.model.JobInfo;
-import io.github.atengk.boot.job.local.properties.JobLocalProperties;
-import io.github.atengk.boot.job.local.sync.LocalJobClusterSyncProvider;
+import io.github.atengk.boot.job.local.model.JobResult;
+import io.github.atengk.boot.job.local.model.LocalJobRuntimeInfo;
 import io.github.atengk.boot.job.local.template.LocalJobTemplate;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
@@ -47,19 +45,19 @@ import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.core.task.AsyncTaskExecutor;
-import org.springframework.core.task.TaskRejectedException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.util.StringUtils;
 
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.regex.Pattern;
 
@@ -80,8 +78,6 @@ public class ExtJobLocalManageService {
     private static final long MIN_LOCK_LEASE_MS = 1000L;
     private static final long DEFAULT_LOCK_LEASE_MS = 300_000L;
     private static final long DEFAULT_RETRY_INTERVAL_MS = 1000L;
-    private static final String REDIS_LOCK_CLASS = "io.github.atengk.boot.job.local.lock.RedisJobClusterLockProvider";
-    private static final String LOCAL_LOCK_CLASS = "io.github.atengk.boot.job.local.lock.LocalJobClusterLockProvider";
 
     private final ExtJobMapper extJobMapper;
     private final LocalJobTemplate localJobTemplate;
@@ -90,12 +86,8 @@ public class ExtJobLocalManageService {
     private final ExtJobLocalPlatformAccessSupport platformAccessSupport;
     private final ExtJobLocalParamSupport paramSupport;
     private final SolidExtJobLocalProperties properties;
-    private final AsyncTaskExecutor triggerExecutor;
     private final ObjectProvider<SolidTenantProperties> tenantPropertiesProvider;
     private final ObjectProvider<RemoteTenantService> remoteTenantServiceProvider;
-    private final ObjectProvider<JobClusterLockProvider> clusterLockProviderHolder;
-    private final ObjectProvider<LocalJobClusterSyncProvider> clusterSyncProviderHolder;
-    private final ObjectProvider<JobLocalProperties> bootJobLocalPropertiesProvider;
 
     /**
      * 分页查询平台全局定时任务台账（叠加当前节点调度运行态实时观测信息）。
@@ -127,7 +119,8 @@ public class ExtJobLocalManageService {
         Page<ExtJob> page = TenantContextHolder.runWithoutTenant(() ->
                 extJobMapper.selectPage(new Page<>(current, size), wrapper)
         );
-        return ExtJobLocalContextSupport.toPageResult(page, entity -> fillInfoVO(new JobInfoVO(), entity));
+        LocalJobRuntimeInfo engineRuntime = resolveSafeEngineRuntimeInfo();
+        return ExtJobLocalContextSupport.toPageResult(page, entity -> fillInfoVO(new JobInfoVO(), entity, engineRuntime));
     }
 
     /**
@@ -163,7 +156,13 @@ public class ExtJobLocalManageService {
         );
         OverlappingStrategy strategy = parseStrategyOrDefault(request.getStrategy(), OverlappingStrategy.DISCARD);
         JobTenantMode tenantMode = parseTenantModeOrDefault(request.getTenantMode(), JobTenantMode.IGNORE);
-        JobStatus status = parseStatusOrDefault(request.getStatus(), JobStatus.RUNNING);
+        JobStatus status = triggerSpec.triggerType() == TriggerType.MANUAL
+                ? JobStatus.RUNNING
+                : parseStatusOrDefault(request.getStatus(), JobStatus.RUNNING);
+        String normalizedZone = normalizeOptionalZone(request.getZone());
+        Integer clusterLockAutoRenew = request.getClusterLockAutoRenew() == null
+                ? null
+                : (Boolean.TRUE.equals(request.getClusterLockAutoRenew()) ? 1 : 0);
         String sanitizedDefaultParams = paramSupport.sanitizeAndNormalizeJson(
                 request.getDefaultParams(),
                 properties.getMaxParamsLength()
@@ -198,6 +197,8 @@ public class ExtJobLocalManageService {
                 ? request.getClusterLockLeaseMs()
                 : DEFAULT_LOCK_LEASE_MS);
         entity.setClusterLockMinHoldMs(request.getClusterLockMinHoldMs());
+        entity.setZone(normalizedZone);
+        entity.setClusterLockAutoRenew(clusterLockAutoRenew);
         entity.setTenantMode(tenantMode.name());
         entity.setTenantConcurrency(request.getTenantConcurrency() != null ? request.getTenantConcurrency() : 1);
         entity.setStatus(status.name());
@@ -291,6 +292,9 @@ public class ExtJobLocalManageService {
         if (targetStatus == null) {
             throw new BusinessException(CommonBizResultCode.PARAM_INVALID, "不支持的目标状态: " + request.getStatus());
         }
+        if (TriggerType.MANUAL.name().equalsIgnoreCase(existing.getTriggerType())) {
+            throw new BusinessException(CommonBizResultCode.PARAM_INVALID, "纯手动任务不支持启停调度切换");
+        }
 
         if (resolveRuntimeState(existing) != JobRuntimeStateEnum.REGISTERED) {
             throw new BusinessException(ExtJobLocalResultCode.JOB_RUNTIME_UNAVAILABLE);
@@ -314,7 +318,7 @@ public class ExtJobLocalManageService {
     }
 
     /**
-     * 校验参数并异步向有界受管触发线程池投递单次手动执行任务，立即返回受理回执（满队抛 {@code 114009}）。
+     * 校验参数并委托底座受管 Worker 池异步触发单次手动执行，完整透传四维上下文并立即返回受理回执（满队抛 {@code 114009}）。
      *
      * @param id      任务主键
      * @param request 触发入参（允许为 {@code null}）
@@ -339,18 +343,24 @@ public class ExtJobLocalManageService {
 
         String jobName = existing.getJobName();
         LocalDateTime triggerTime = LocalDateTime.now();
-        // 先显式将操作人绑定至 ThreadLocal 并生成 AsyncContext 快照，使异步线程内保留真实触发操作人审计信息
-        Runnable jobAction = () -> TenantContextHolder.runWithTenant(targetTenantId, (Runnable) () ->
-                localJobTemplate.trigger(jobName, sanitizedParams)
-        );
-        Runnable wrappedTask = UserContextHolder.runWithUser(actor.userId(), () -> AsyncContext.wrap(jobAction));
-
+        CompletableFuture<JobResult> future;
         try {
-            triggerExecutor.execute(wrappedTask);
-        } catch (TaskRejectedException ex) {
-            throw new BusinessException(ExtJobLocalResultCode.JOB_TRIGGER_QUEUE_FULL, ex);
+            // 同步包裹用户与目标租户上下文后调用底座异步触发，由底层 AsyncContext.wrap 捕获四维上下文
+            future = UserContextHolder.runWithUser(actor.userId(), () ->
+                    TenantContextHolder.runWithTenant(targetTenantId, () ->
+                            localJobTemplate.triggerAsync(jobName, sanitizedParams)
+                    )
+            );
         } catch (RejectedExecutionException ex) {
             throw new BusinessException(ExtJobLocalResultCode.JOB_TRIGGER_QUEUE_FULL, ex);
+        }
+
+        if (future != null) {
+            future.whenComplete((result, ex) -> {
+                if (ex != null) {
+                    log.warn("手动异步触发任务执行异常: jobName={}, reason={}", jobName, ex.getMessage());
+                }
+            });
         }
 
         return JobTriggerAcceptedVO.builder()
@@ -390,6 +400,18 @@ public class ExtJobLocalManageService {
      * @return Cron 预演结果
      */
     public CronPreviewVO previewCron(String cron, Integer count) {
+        return previewCron(cron, count, null);
+    }
+
+    /**
+     * 按目标时区（或引擎全局默认时区）校验并预演指定 Cron 表达式未来 N 次触发时间。
+     *
+     * @param cron  标准 Spring 6 位 Cron 表达式
+     * @param count 预演条数（为空默认 5，范围 1~20）
+     * @param zone  可选 IANA 时区标识（为空时回落调度引擎全局默认时区）
+     * @return Cron 预演结果
+     */
+    public CronPreviewVO previewCron(String cron, Integer count, String zone) {
         platformAccessSupport.requirePlatformAdmin();
         String trimmedCron = ExtJobLocalContextSupport.trimToNull(cron);
         if (trimmedCron == null || !localJobTemplate.isValidCron(trimmedCron)) {
@@ -399,44 +421,59 @@ public class ExtJobLocalManageService {
         if (effectiveCount < 1 || effectiveCount > MAX_CRON_PREVIEW_COUNT) {
             throw new BusinessException(CommonBizResultCode.PARAM_INVALID, "Cron 预演次数必须介于 1 与 20 之间");
         }
-        List<Instant> instants = localJobTemplate.getNextExecutionTimes(trimmedCron, effectiveCount, Instant.now());
+
+        ZoneId targetZoneId;
+        String trimmedZone = ExtJobLocalContextSupport.trimToNull(zone);
+        if (trimmedZone != null) {
+            targetZoneId = parseZoneIdStrict(trimmedZone);
+        } else {
+            targetZoneId = resolveEngineZoneId(resolveSafeEngineRuntimeInfo());
+        }
+
+        List<Instant> instants = localJobTemplate.getNextExecutionTimes(
+                trimmedCron,
+                effectiveCount,
+                Instant.now(),
+                targetZoneId
+        );
         List<LocalDateTime> previewTimes = instants == null
                 ? Collections.emptyList()
-                : instants.stream().map(ExtJobLocalContextSupport::toLocalDateTime).toList();
+                : instants.stream().map(instant -> LocalDateTime.ofInstant(instant, targetZoneId)).toList();
         return CronPreviewVO.builder()
                 .valid(true)
+                .zone(targetZoneId.getId())
                 .nextExecutionTimes(previewTimes)
                 .build();
     }
 
     /**
-     * 获取当前节点调度集群锁、集群广播同步驱动及异步日志队列健康状态。
+     * 获取当前节点统一调度运行态自省快照与异步日志队列健康状态。
      *
-     * @return 集群状态快照
+     * @return 集群与节点运行态快照
      */
     public JobClusterStatusVO getClusterStatus() {
         platformAccessSupport.requirePlatformAdmin();
-        JobClusterLockProvider lockProvider = clusterLockProviderHolder.getIfAvailable();
-        LocalJobClusterSyncProvider syncProvider = clusterSyncProviderHolder.getIfAvailable();
-
-        String lockType = resolveClusterLockType(lockProvider);
-        String nodeId = syncProvider != null && StringUtils.hasText(syncProvider.getNodeId())
-                ? syncProvider.getNodeId()
-                : "";
-        boolean syncEnabled = syncProvider != null && syncProvider.isEnabled();
-        String syncProviderName = syncProvider != null && StringUtils.hasText(syncProvider.getProviderName())
-                ? syncProvider.getProviderName()
+        LocalJobRuntimeInfo runtime = resolveSafeEngineRuntimeInfo();
+        String lockProvider = StringUtils.hasText(runtime.getClusterLockProvider())
+                ? runtime.getClusterLockProvider()
+                : "NONE";
+        String syncProvider = StringUtils.hasText(runtime.getClusterSyncProvider())
+                ? runtime.getClusterSyncProvider()
                 : "NOOP";
-        String syncTopic = syncProvider != null && StringUtils.hasText(syncProvider.getTopic())
-                ? syncProvider.getTopic()
-                : resolveConfiguredSyncTopic();
 
         return JobClusterStatusVO.builder()
-                .nodeId(nodeId)
-                .clusterLockType(lockType)
-                .clusterSyncEnabled(syncEnabled)
-                .clusterSyncProvider(syncProviderName)
-                .clusterSyncTopic(syncTopic)
+                .nodeId(runtime.getNodeId() != null ? runtime.getNodeId() : "")
+                .namespace(runtime.getNamespace() != null ? runtime.getNamespace() : "")
+                .zone(StringUtils.hasText(runtime.getZone()) ? runtime.getZone() : ZoneId.systemDefault().getId())
+                .clusterLockEnabled(runtime.isClusterLockEnabled())
+                .clusterLockType(lockProvider)
+                .clusterLockAutoRenew(runtime.isClusterLockAutoRenew())
+                .clusterSyncEnabled(runtime.isClusterSyncEnabled())
+                .clusterSyncProvider(syncProvider)
+                .clusterSyncTopic(runtime.getClusterSyncTopic() != null ? runtime.getClusterSyncTopic() : "")
+                .workerMode(StringUtils.hasText(runtime.getWorkerMode()) ? runtime.getWorkerMode() : "AUTO")
+                .activeExecutionCount(runtime.getActiveExecutionCount())
+                .registeredJobCount(runtime.getRegisteredJobCount())
                 .asyncLogQueueSize(logStorageProvider.getQueueSize())
                 .asyncLogQueueCapacity(logStorageProvider.getQueueCapacity())
                 .asyncLogDroppedCount(logStorageProvider.getDroppedCount())
@@ -473,6 +510,11 @@ public class ExtJobLocalManageService {
                 : JobStatus.valueOf(existing.getStatus());
         if (targetStatus == null) {
             throw new BusinessException(CommonBizResultCode.PARAM_INVALID, "不支持的任务状态: " + request.getStatus());
+        }
+        if (triggerSpec.triggerType() == TriggerType.MANUAL
+                && StringUtils.hasText(request.getStatus())
+                && targetStatus != JobStatus.RUNNING) {
+            throw new BusinessException(CommonBizResultCode.PARAM_INVALID, "纯手动任务不支持启停调度切换");
         }
 
         String targetDescription = request.getDescription() != null
@@ -551,12 +593,21 @@ public class ExtJobLocalManageService {
             throw new BusinessException(CommonBizResultCode.PARAM_INVALID, "不支持的多租户模态: " + request.getTenantMode());
         }
 
-        JobStatus status = StringUtils.hasText(request.getStatus())
-                ? parseStatusOrDefault(request.getStatus(), null)
-                : JobStatus.valueOf(existing.getStatus());
+        JobStatus status = triggerSpec.triggerType() == TriggerType.MANUAL
+                ? JobStatus.RUNNING
+                : (StringUtils.hasText(request.getStatus())
+                        ? parseStatusOrDefault(request.getStatus(), null)
+                        : JobStatus.valueOf(existing.getStatus()));
         if (status == null) {
             throw new BusinessException(CommonBizResultCode.PARAM_INVALID, "不支持的任务状态: " + request.getStatus());
         }
+
+        String targetZone = resolveZoneUpdate(request.getZone(), existing.getZone());
+        Integer targetClusterLockAutoRenew = resolveClusterLockAutoRenewUpdate(
+                request.getClusterLockAutoRenew(),
+                request.getClearClusterLockAutoRenew(),
+                existing.getClusterLockAutoRenew()
+        );
 
         String sanitizedDefaultParams = request.getDefaultParams() != null
                 ? paramSupport.sanitizeAndNormalizeJson(request.getDefaultParams(), properties.getMaxParamsLength())
@@ -614,6 +665,8 @@ public class ExtJobLocalManageService {
                                 .set(ExtJob::getClusterLockMinHoldMs, request.getClusterLockMinHoldMs() != null
                                         ? request.getClusterLockMinHoldMs()
                                         : existing.getClusterLockMinHoldMs())
+                                .set(ExtJob::getZone, targetZone)
+                                .set(ExtJob::getClusterLockAutoRenew, targetClusterLockAutoRenew)
                                 .set(ExtJob::getTenantMode, tenantMode.name())
                                 .set(ExtJob::getTenantConcurrency, tenantConcurrency)
                                 .set(ExtJob::getStatus, status.name())
@@ -666,6 +719,30 @@ public class ExtJobLocalManageService {
         if (request.getClusterLockMinHoldMs() != null
                 && !Objects.equals(request.getClusterLockMinHoldMs(), existing.getClusterLockMinHoldMs())) {
             throw new BusinessException(ExtJobLocalResultCode.JOB_STATIC_FIELD_READONLY);
+        }
+        boolean existingManual = TriggerType.MANUAL.name().equalsIgnoreCase(existing.getTriggerType());
+        String requestedTriggerType = ExtJobLocalContextSupport.trimUpperToNull(request.getTriggerType());
+        if (requestedTriggerType != null && (existingManual != TriggerType.MANUAL.name().equals(requestedTriggerType))) {
+            throw new BusinessException(
+                    ExtJobLocalResultCode.JOB_STATIC_FIELD_READONLY,
+                    "静态任务不支持在纯手动与周期调度之间切换"
+            );
+        }
+        if (request.getZone() != null) {
+            String requestedZone = ExtJobLocalContextSupport.trimToNull(request.getZone());
+            if (!Objects.equals(requestedZone, existing.getZone())) {
+                throw new BusinessException(ExtJobLocalResultCode.JOB_STATIC_FIELD_READONLY);
+            }
+        }
+        if (Boolean.TRUE.equals(request.getClearClusterLockAutoRenew())
+                && existing.getClusterLockAutoRenew() != null) {
+            throw new BusinessException(ExtJobLocalResultCode.JOB_STATIC_FIELD_READONLY);
+        }
+        if (request.getClusterLockAutoRenew() != null) {
+            Integer requestedAutoRenew = Boolean.TRUE.equals(request.getClusterLockAutoRenew()) ? 1 : 0;
+            if (!Objects.equals(requestedAutoRenew, existing.getClusterLockAutoRenew())) {
+                throw new BusinessException(ExtJobLocalResultCode.JOB_STATIC_FIELD_READONLY);
+            }
         }
         if (StringUtils.hasText(request.getTenantMode())
                 && !existing.getTenantMode().equals(request.getTenantMode().trim().toUpperCase())) {
@@ -739,7 +816,7 @@ public class ExtJobLocalManageService {
                 }
                 yield new TriggerSpec(TriggerType.FIXED_DELAY, null, null, fixedDelayMs);
             }
-            case MANUAL -> throw new BusinessException(ExtJobLocalResultCode.JOB_TRIGGER_INVALID);
+            case MANUAL -> new TriggerSpec(TriggerType.MANUAL, null, null, null);
         };
     }
 
@@ -786,7 +863,7 @@ public class ExtJobLocalManageService {
         return JobRuntimeStateEnum.REGISTERED;
     }
 
-    private <T extends JobInfoVO> T fillInfoVO(T vo, ExtJob entity) {
+    private <T extends JobInfoVO> T fillInfoVO(T vo, ExtJob entity, LocalJobRuntimeInfo engineRuntime) {
         String jobName = entity.getJobName();
         JobInfo runtimeInfo = localJobTemplate.getJob(jobName);
         JobRuntimeStateEnum runtimeState = resolveRuntimeState(entity);
@@ -796,6 +873,17 @@ public class ExtJobLocalManageService {
                     .map(SolidLocalJobHandler::getDisplayName)
                     .orElse(null);
         }
+
+        Boolean configuredAutoRenew = entity.getClusterLockAutoRenew() == null
+                ? null
+                : Integer.valueOf(1).equals(entity.getClusterLockAutoRenew());
+        String effectiveZone = runtimeInfo != null && StringUtils.hasText(runtimeInfo.getZone())
+                ? runtimeInfo.getZone()
+                : (StringUtils.hasText(entity.getZone()) ? entity.getZone() : engineRuntime.getZone());
+        Boolean effectiveAutoRenew = runtimeInfo != null
+                ? runtimeInfo.isClusterLockAutoRenew()
+                : (configuredAutoRenew != null ? configuredAutoRenew : engineRuntime.isClusterLockAutoRenew());
+        boolean manualJob = TriggerType.MANUAL.name().equalsIgnoreCase(entity.getTriggerType());
 
         vo.setId(entity.getId());
         vo.setJobName(jobName);
@@ -809,9 +897,13 @@ public class ExtJobLocalManageService {
         vo.setStatus(entity.getStatus());
         vo.setRuntimeState(runtimeState.getCode());
         vo.setClusterLock(Integer.valueOf(1).equals(entity.getClusterLock()));
+        vo.setZone(entity.getZone());
+        vo.setEffectiveZone(effectiveZone);
+        vo.setClusterLockAutoRenew(configuredAutoRenew);
+        vo.setEffectiveClusterLockAutoRenew(effectiveAutoRenew);
         vo.setTenantMode(entity.getTenantMode());
         vo.setDescription(entity.getDescription());
-        vo.setNextExecutionTime(runtimeInfo != null && runtimeState == JobRuntimeStateEnum.REGISTERED
+        vo.setNextExecutionTime(!manualJob && runtimeInfo != null && runtimeState == JobRuntimeStateEnum.REGISTERED
                 ? ExtJobLocalContextSupport.toLocalDateTime(runtimeInfo.getNextExecutionTime())
                 : null);
         vo.setExecuting(localJobTemplate.isExecuting(jobName));
@@ -828,7 +920,7 @@ public class ExtJobLocalManageService {
     }
 
     private JobDetailVO toDetailVO(ExtJob entity) {
-        JobDetailVO vo = fillInfoVO(new JobDetailVO(), entity);
+        JobDetailVO vo = fillInfoVO(new JobDetailVO(), entity, resolveSafeEngineRuntimeInfo());
         vo.setInitialDelayMs(entity.getInitialDelayMs());
         vo.setStrategy(entity.getStrategy());
         vo.setTimeoutMs(entity.getTimeoutMs());
@@ -845,27 +937,70 @@ public class ExtJobLocalManageService {
         return vo;
     }
 
-    private String resolveClusterLockType(JobClusterLockProvider lockProvider) {
-        if (lockProvider == null) {
-            return "NONE";
+    private LocalJobRuntimeInfo resolveSafeEngineRuntimeInfo() {
+        LocalJobRuntimeInfo runtimeInfo = localJobTemplate.getRuntimeInfo();
+        if (runtimeInfo != null) {
+            return runtimeInfo;
         }
-        String className = lockProvider.getClass().getName();
-        if (REDIS_LOCK_CLASS.equals(className)) {
-            return "REDIS";
-        }
-        if (LOCAL_LOCK_CLASS.equals(className)) {
-            return "LOCAL";
-        }
-        return "CUSTOM";
+        return LocalJobRuntimeInfo.builder()
+                .nodeId("")
+                .namespace("")
+                .zone(ZoneId.systemDefault().getId())
+                .clusterLockEnabled(false)
+                .clusterLockProvider("NONE")
+                .clusterLockAutoRenew(true)
+                .clusterSyncEnabled(false)
+                .clusterSyncProvider("NOOP")
+                .clusterSyncTopic("")
+                .workerMode("AUTO")
+                .activeExecutionCount(0)
+                .registeredJobCount(0)
+                .build();
     }
 
-    private String resolveConfiguredSyncTopic() {
-        JobLocalProperties bootProps = bootJobLocalPropertiesProvider.getIfAvailable();
-        if (bootProps != null && bootProps.getClusterSync() != null
-                && StringUtils.hasText(bootProps.getClusterSync().getTopic())) {
-            return bootProps.getClusterSync().getTopic();
+    private static ZoneId parseZoneIdStrict(String rawZone) {
+        try {
+            return ZoneId.of(rawZone.trim());
+        } catch (DateTimeException ex) {
+            throw new BusinessException(ExtJobLocalResultCode.JOB_TRIGGER_INVALID, "非法时区标识: " + rawZone, ex);
         }
-        return "";
+    }
+
+    private static ZoneId resolveEngineZoneId(LocalJobRuntimeInfo engineRuntime) {
+        if (engineRuntime != null && StringUtils.hasText(engineRuntime.getZone())) {
+            try {
+                return ZoneId.of(engineRuntime.getZone().trim());
+            } catch (DateTimeException ignored) {
+                return ZoneId.systemDefault();
+            }
+        }
+        return ZoneId.systemDefault();
+    }
+
+    private static String normalizeOptionalZone(String rawZone) {
+        String trimmed = ExtJobLocalContextSupport.trimToNull(rawZone);
+        return trimmed != null ? parseZoneIdStrict(trimmed).getId() : null;
+    }
+
+    private static String resolveZoneUpdate(String requestedZone, String existingZone) {
+        if (requestedZone == null) {
+            return existingZone;
+        }
+        return normalizeOptionalZone(requestedZone);
+    }
+
+    private static Integer resolveClusterLockAutoRenewUpdate(
+            Boolean requestedValue,
+            Boolean clearFlag,
+            Integer existingValue
+    ) {
+        if (Boolean.TRUE.equals(clearFlag)) {
+            return null;
+        }
+        if (requestedValue != null) {
+            return Boolean.TRUE.equals(requestedValue) ? 1 : 0;
+        }
+        return existingValue;
     }
 
     private static String resolveUpdatedCron(ExtJob existing, JobUpdateRequest request, String targetTriggerType) {
@@ -959,7 +1094,8 @@ public class ExtJobLocalManageService {
         }
         if (TriggerType.CRON.name().equals(normalized)
                 || TriggerType.FIXED_RATE.name().equals(normalized)
-                || TriggerType.FIXED_DELAY.name().equals(normalized)) {
+                || TriggerType.FIXED_DELAY.name().equals(normalized)
+                || TriggerType.MANUAL.name().equals(normalized)) {
             return normalized;
         }
         throw new BusinessException(CommonBizResultCode.PARAM_INVALID, "不支持的触发类型筛选: " + raw);

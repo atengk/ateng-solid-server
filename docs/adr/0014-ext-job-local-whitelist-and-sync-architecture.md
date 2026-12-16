@@ -4,7 +4,7 @@
 - **日期**：`2026-12-08`
 - **作者**：Ateng
 - **关联模块**：`ateng-solid-system-api`、`ateng-solid-system`、`ateng-solid-ext-job-local`、`ateng-solid-bootstrap`、`ateng-solid-cloud-system`、`ateng-solid-cloud-gateway`
-- **关联上游与全端约束**：[根仓 ADR-0005（可插拔扩展模型）](../../../docs/adr/0005-kernel-plus-pluggable-extensions.md) · [`phase2-wave2-spec7b-job-local.md`](../../../docs/specs/phase2-wave2-spec7b-job-local.md) · [`atengk/ateng-solid#164`](https://github.com/atengk/ateng-solid/issues/164) · [`#175`](https://github.com/atengk/ateng-solid/issues/175) · [`atengk/ateng-boot#1206` (`B38`)](https://github.com/atengk/ateng-boot/issues/1206)
+- **关联上游与全端约束**：[根仓 ADR-0005（可插拔扩展模型）](../../../docs/adr/0005-kernel-plus-pluggable-extensions.md) · [`phase2-wave2-spec7b-job-local.md`](../../../docs/specs/phase2-wave2-spec7b-job-local.md) · [`atengk/ateng-solid#164`](https://github.com/atengk/ateng-solid/issues/164) · [`#175`](https://github.com/atengk/ateng-solid/issues/175) · [`atengk/ateng-boot#1206` (`B38`)](https://github.com/atengk/ateng-boot/issues/1206) · [`atengk/ateng-solid#270`](https://github.com/atengk/ateng-solid/issues/270) · [`atengk/ateng-boot#1256`](https://github.com/atengk/ateng-boot/issues/1256)
 
 ---
 
@@ -70,3 +70,30 @@
 
 1. **对共享内核与底座演进**：`RemoteTenantService` 仅增量 1 个只读方法并透传至 Cloud 系统壳门面，对现有认证/租户核心路径零回归；`ateng-boot` 当前在 `dev` 消费 `1.2.2-SNAPSHOT`（含 `B38` 提交 `f8940d6f`），合入 `main` 与正式发版前须按规定锁回正式版本。
 2. **对双端与脚手架裁剪**：双轨前端严格零共享包对称落位 `modules/ext-job-local/` 并依托后端 `GET /cron-preview` 免除前端重型 Cron 库；整模块连同独立网关路由 `solid-ext-job-local`、`JOB_LOCAL_*` 围栏及 `ExtJobLocalProperties`/`LocalJobHandler` 后缀扫描全部纳入 `extensions-manifest.mjs` 统一支持 `--mode full` 零残留裁剪。
+
+---
+
+## 5. 2026-12-16 演进修订（适配 `ateng-boot#1256` 企业级调度契约 · `#270`）
+
+针对上游 [`atengk/ateng-boot#1256`](https://github.com/atengk/ateng-boot/issues/1256) 引入的企业级无中心调度增强契约（[`atengk/ateng-solid#270`](https://github.com/atengk/ateng-solid/issues/270)），经全栈领域梳理后确立以下四项增量架构决策，其余已有边界（白名单防 RCE、双库独立 Flyway、平台全局隔离、微批日志与单源清理）保持不变：
+
+### 5.1 手动异步触发收口至底座 `LocalJobTemplate#triggerAsync`
+
+- **决策**：移除上层独立的 `extJobLocalTriggerExecutor` Bean，改为在请求线程同步绑定 `UserContextHolder`（操作人）与 `TenantContextHolder`（受控目标租户）后直接调用 `localJobTemplate.triggerAsync(jobName, sanitizedParams)`，依托底座 `AsyncContext.wrap` 完整透传四维上下文；保留 `TaskRejectedException` / `RejectedExecutionException` 到 `114009`（`JOB_TRIGGER_QUEUE_FULL`）的业务异常映射，并对返回的 `CompletableFuture` 挂载非阻塞 `whenComplete` 仅记录未预期异常的轻量 `WARN` 观测（避免与底座异常日志形成日志风暴）；[`SolidExtJobLocalProperties`](../../ateng-solid-ext-job-local/src/main/java/io/github/atengk/solid/ext/job/local/properties/SolidExtJobLocalProperties.java) 中的 3 个旧线程池配置属性（`triggerPoolCoreSize`、`triggerPoolMaxSize`、`triggerQueueCapacity`）标记 `@Deprecated` 保持平滑退场。
+- **权衡（放弃保留独立舱壁线程池）**：消除上层与底座双线程池重复维护与上下文手动封装负担，统一接入底座 JDK 21 虚拟线程 Worker 与 `LocalJobRuntimeInfo.activeExecutionCount` 活跃数统计；手动触发高频防刷仍由接口层 `@RateLimiter`（30 次 / 60s）承接。
+
+### 5.2 `ext_job_log.execution_tenant_id VARCHAR(64)` 守护根仓 `ADR-0002` 不变量
+
+- **决策**：`ext_job_log` 增补 `node_id VARCHAR(128) NULL` 与 **`execution_tenant_id VARCHAR(64) NULL`**（对外 API 字段命名为 `executionTenantId`，在 `DbJobLogStorageProvider` 与底座 `JobExecutionRecord#getTenantId()` 双向映射），刻意不命名为 `tenant_id`；日志分页查询支持 `nodeId` 包含模糊匹配与 `executionTenantId` 精确匹配，且仅新增 1 条轻量化复合索引 `idx_ext_job_log_tenant_fire (execution_tenant_id, fire_time DESC)` 以控制高频微批写入放大。
+- **权衡（放弃直接新增 `tenant_id VARCHAR(64)`）**：根仓 `ADR-0002` 与 `contracts.md` 严格约定全库行级多租户隔离列统一为 `tenant_id BIGINT NOT NULL DEFAULT 0`；而 `ext_job_log` 属于 `TenantIgnoreTableProvider` 豁免的平台全局无租户表，该列仅在 `JobTenantMode.PARAM` 模态记录本次执行的绑定租户审计快照（`IGNORE` 与 `ITERATE` 模态均为 `null`）。改用 `execution_tenant_id` 既无损兼容底座 `String` 类型，又彻底杜绝语义与类型歧义。
+
+### 5.3 `MANUAL` 纯手动任务、三态 `zone`/`clusterLockAutoRenew` 与目标时区预演边界
+
+- **决策**：由于底座 `LocalJobTemplate` 仅提供 `CRON`/`FIXED_RATE`/`FIXED_DELAY` 的增量更新方法且 `STATIC` 注解任务严禁调用 `reload`，确立以下非对称治理与双字段契约：
+  1. **纯手动任务（`TriggerType.MANUAL`）**：`DYNAMIC` 动态任务全面支持以 `MANUAL` 创建及在 `MANUAL` 与周期类型间在线互转；`STATIC` 静态任务兼容纳管 `@LocalJob(manual = true)` 为 `MANUAL`，但在线禁止修改触发类型（违规抛 `114007`），防止静态任务转为周期调度后无法转回。全部 `MANUAL` 任务台账固定保持 `RUNNING` 非周期运行态，界面禁用启停开关且 `PUT /{id}/status` 拒绝切换（抛 `100001`）；`GET /page` 的 `triggerType` 筛选同步支持 `MANUAL`。
+  2. **配置态 / 生效态分离与显式重置**：`ext_job` 通过双库对称增量脚本 `V1.0.1__ext_job_local_enterprise_upgrade.sql` 增补 `zone VARCHAR(64) NULL` 与 `cluster_lock_auto_renew TINYINT(1) NULL`（PostgreSQL `SMALLINT NULL`，ORM Entity 映射为 `Integer` 以适配跨库契约）；`JobInfoVO` / `JobDetailVO` 同时返回配置态（可空三态 `zone`、`clusterLockAutoRenew`，`null` 表示跟随全局默认）与生效态（`effectiveZone`、`effectiveClusterLockAutoRenew`），避免编辑回显意外固化全局默认值；`JobUpdateRequest` 约定传 `zone=""` 或 `clearClusterLockAutoRenew=true` 时显式重置回 `NULL`（两者省略时维持局部更新不变）；`STATIC` 任务尝试篡改上述字段直接抛 `114007`，且 `DbJobMetadataRepository` 严格读取 `JobDefinition#getClusterLockAutoRenew()` 保留可空三态。
+  3. **目标时区预演、统一运行态自省与终态对齐**：`GET /cron-preview` 增量支持可选 `zone` 参数（非法抛 `114004`），按预演目标时区格式化返回 `nextExecutionTimes` 并在 `CronPreviewVO` 回传生效 `zone`；`JobClusterStatusVO` 保留 `clusterLockType` 兼容并直接消费 `LocalJobTemplate#getRuntimeInfo()` 淘汰全限定类名硬编码判断，增量透出 `namespace`、`zone`、`clusterLockEnabled`、`clusterLockAutoRenew`、`workerMode`、`activeExecutionCount`、`registeredJobCount` 7 项自省指标（兼容新增 `JDBC` 锁驱动展示）；同步在 `JobLogStatusEnum` 与双前端补齐底座 `ITERATE` 模态产出的 `PARTIAL_SUCCESS` 终态。
+
+### 5.4 无 Redis 双活 `ateng_job_lock` 按需 DDL 与应用级命名空间隔离默认值
+
+- **决策**：底座 `JdbcJobClusterLockProvider` 所需的纯 ANSI 互斥锁表 `ateng_job_lock` **不纳入** `ext_job_local` 默认 Flyway 迁移脚本（避免单机或已部署 Redis 的默认用户库产生长期空置表，并严守 `auto-create-table=false` 生产 DBA 规范），改为在模块 `README.md` 与多态部署配置模板中提供可直接执行的 MySQL / PostgreSQL 建表 DDL 与 `ateng.boot.job.local.cluster-lock.type=JDBC` 开启指引；同时前置环境处理器直接承接底座 `isolate-by-application-name=true` 默认值不予压低，并在模板与文档中补齐滚动升级平滑回退开关与 `alert.anti-storm.store-type` 分布式防风暴配置说明。

@@ -38,6 +38,16 @@ public class JobLogVO implements Serializable {
     private String traceId;
 
     /**
+     * 实际执行该任务的调度实例节点标识
+     */
+    private String nodeId;
+
+    /**
+     * 本次执行关联的目标租户标识（IGNORE/ITERATE 模态为 null）
+     */
+    private String executionTenantId;
+
+    /**
      * 触发来源（CRON / FIXED_RATE / FIXED_DELAY / MANUAL）
      */
     private String triggerType;

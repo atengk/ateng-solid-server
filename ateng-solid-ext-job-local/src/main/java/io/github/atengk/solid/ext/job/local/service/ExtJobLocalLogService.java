@@ -60,6 +60,10 @@ public class ExtJobLocalLogService {
         String statusFilter = normalizeOptionalLogStatus(query != null ? query.getStatus() : null);
         String triggerTypeFilter = normalizeOptionalTriggerType(query != null ? query.getTriggerType() : null);
         String traceIdFilter = ExtJobLocalContextSupport.trimToNull(query != null ? query.getTraceId() : null);
+        String nodeIdFilter = ExtJobLocalContextSupport.trimToNull(query != null ? query.getNodeId() : null);
+        String executionTenantIdFilter = ExtJobLocalContextSupport.trimToNull(
+                query != null ? query.getExecutionTenantId() : null
+        );
 
         LambdaQueryWrapper<ExtJobLog> wrapper = Wrappers.<ExtJobLog>lambdaQuery()
                 .select(
@@ -70,6 +74,7 @@ public class ExtJobLocalLogService {
                 .eq(statusFilter != null, ExtJobLog::getStatus, statusFilter)
                 .eq(triggerTypeFilter != null, ExtJobLog::getTriggerType, triggerTypeFilter)
                 .eq(traceIdFilter != null, ExtJobLog::getTraceId, traceIdFilter)
+                .eq(executionTenantIdFilter != null, ExtJobLog::getExecutionTenantId, executionTenantIdFilter)
                 .ge(query != null && query.getFireTimeStart() != null, ExtJobLog::getFireTime,
                         query != null ? query.getFireTimeStart() : null)
                 .le(query != null && query.getFireTimeEnd() != null, ExtJobLog::getFireTime,
@@ -78,6 +83,7 @@ public class ExtJobLocalLogService {
                 .orderByDesc(ExtJobLog::getId);
         if (query != null) {
             ExtJobLocalContextSupport.applyContainsLike(wrapper, ExtJobLog::getJobName, query.getJobName());
+            ExtJobLocalContextSupport.applyContainsLike(wrapper, ExtJobLog::getNodeId, nodeIdFilter);
         }
 
         Page<ExtJobLog> page = TenantContextHolder.runWithoutTenant(() ->
@@ -126,6 +132,8 @@ public class ExtJobLocalLogService {
         vo.setId(entity.getId());
         vo.setJobName(entity.getJobName());
         vo.setTraceId(entity.getTraceId());
+        vo.setNodeId(entity.getNodeId());
+        vo.setExecutionTenantId(entity.getExecutionTenantId());
         vo.setTriggerType(entity.getTriggerType());
         vo.setFireTime(entity.getFireTime());
         vo.setFinishTime(entity.getFinishTime());

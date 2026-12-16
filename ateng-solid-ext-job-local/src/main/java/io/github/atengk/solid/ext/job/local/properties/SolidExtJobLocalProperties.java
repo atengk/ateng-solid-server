@@ -84,18 +84,24 @@ public class SolidExtJobLocalProperties implements InitializingBean {
     private int batchDeleteMaxSize = 50;
 
     /**
-     * 手动异步触发线程池核心线程数（默认 2，需大于或等于 1）
+     * 已废弃：自 {@code 1.1.0}（#270）起手动异步触发已收口至底座 {@code ateng.boot.job.local.worker.*} 线程池，
+     * 仅保留配置绑定以向后兼容历史 YAML，不再用于创建独立触发线程池。
      */
+    @Deprecated(since = "1.1.0")
     private int triggerPoolCoreSize = 2;
 
     /**
-     * 手动异步触发线程池最大线程数（默认 8，需大于或等于核心线程数）
+     * 已废弃：自 {@code 1.1.0}（#270）起手动异步触发已收口至底座 {@code ateng.boot.job.local.worker.*} 线程池，
+     * 仅保留配置绑定以向后兼容历史 YAML，不再用于创建独立触发线程池。
      */
+    @Deprecated(since = "1.1.0")
     private int triggerPoolMaxSize = 8;
 
     /**
-     * 手动异步触发有界队列容量（默认 64，需大于或等于 1）
+     * 已废弃：自 {@code 1.1.0}（#270）起手动异步触发已收口至底座 {@code ateng.boot.job.local.worker.*} 线程池，
+     * 仅保留配置绑定以向后兼容历史 YAML，不再用于创建独立触发线程池。
      */
+    @Deprecated(since = "1.1.0")
     private int triggerQueueCapacity = 64;
 
     /**

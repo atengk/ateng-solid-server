@@ -95,6 +95,8 @@ class DbJobLogStorageProviderTest {
         storageProvider.saveLog(JobExecutionRecord.builder()
                 .jobName("demoJob")
                 .traceId("trace-newer")
+                .nodeId("node-" + "N".repeat(200))
+                .tenantId("9710")
                 .triggerType(TriggerType.MANUAL)
                 .fireTime(later)
                 .finishTime(later.plusMillis(20))
@@ -109,6 +111,8 @@ class DbJobLogStorageProviderTest {
         storageProvider.saveLog(JobExecutionRecord.builder()
                 .jobName("demoJob")
                 .traceId("trace-older")
+                .nodeId("   ")
+                .tenantId("   ")
                 .triggerType(TriggerType.CRON)
                 .fireTime(earlier)
                 .finishTime(earlier.plusMillis(10))
@@ -127,10 +131,14 @@ class DbJobLogStorageProviderTest {
         List<ExtJobLog> inserted = List.copyOf(batchCaptor.getValue());
         assertThat(inserted).hasSize(2);
         ExtJobLog truncatedRow = inserted.get(0);
+        assertThat(truncatedRow.getNodeId().length()).isLessThanOrEqualTo(128);
+        assertThat(truncatedRow.getExecutionTenantId()).isEqualTo("9710");
         assertThat(truncatedRow.getResultMsg().length()).isLessThanOrEqualTo(1000);
         assertThat(truncatedRow.getErrorMessage().length()).isLessThanOrEqualTo(1000);
         assertThat(truncatedRow.getErrorStack().length()).isLessThanOrEqualTo(1024);
         assertThat(truncatedRow.getLogsText().length()).isLessThanOrEqualTo(1024);
+        assertThat(inserted.get(1).getNodeId()).isNull();
+        assertThat(inserted.get(1).getExecutionTenantId()).isNull();
 
         verify(extJobMapper).updateLastExecutionSnapshot(
                 eq("demoJob"),

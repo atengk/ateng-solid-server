@@ -158,7 +158,10 @@ class CloudSystemExtJobLocalEnabledIntegrationTest {
                             .header(ADMIN_TOKEN_HEADER, adminToken))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
-                    .andExpect(jsonPath("$.data.clusterLockType").isString());
+                    .andExpect(jsonPath("$.data.clusterLockType").isString())
+                    .andExpect(jsonPath("$.data.workerMode").isString())
+                    .andExpect(jsonPath("$.data.zone").isNotEmpty())
+                    .andExpect(jsonPath("$.data.registeredJobCount").isNumber());
         } finally {
             LoginHelper.logoutByTokenValue(SolidConstants.ADMIN_LOGIN_TYPE, adminToken);
         }

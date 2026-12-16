@@ -31,7 +31,7 @@ public class JobCreateRequest {
     private String handlerCode;
 
     /**
-     * 触发类型（CRON / FIXED_RATE / FIXED_DELAY）
+     * 触发类型（CRON / FIXED_RATE / FIXED_DELAY / MANUAL）
      */
     @NotBlank(message = "触发类型不能为空")
     @Size(max = 32, message = "触发类型长度不能超过 32 个字符")
@@ -102,6 +102,17 @@ public class JobCreateRequest {
      */
     @Min(value = 0, message = "集群锁最小持有时长不能为负数")
     private Long clusterLockMinHoldMs;
+
+    /**
+     * 任务显式调度时区标识（如 Asia/Shanghai，为空表示沿用引擎全局默认时区）
+     */
+    @Size(max = 64, message = "调度时区标识长度不能超过 64 个字符")
+    private String zone;
+
+    /**
+     * 集群互斥锁自动续期覆盖开关（null 沿用全局 / false 关闭 / true 开启）
+     */
+    private Boolean clusterLockAutoRenew;
 
     /**
      * 多租户调度模态（IGNORE / PARAM / ITERATE）

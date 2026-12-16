@@ -8,9 +8,9 @@
 
 | 能力域 | 产物 / 入口 | 核心端点 / SPI / 配置键 | 核心输入 / 输出与边界约定 | 锚定验证测试 (`*Test.java`) |
 | :--- | :--- | :--- | :--- | :--- |
-| 任务台账全生命周期与状态治理 | [`ExtJobLocalController`](./src/main/java/io/github/atengk/solid/ext/job/local/controller/ExtJobLocalController.java)<br/>[`ExtJobLocalManageService`](./src/main/java/io/github/atengk/solid/ext/job/local/service/ExtJobLocalManageService.java) | `GET /admin/ext/job-local/page` (`ext:job-local:list`)<br/>`GET /admin/ext/job-local/{id}` (`ext:job-local:list`)<br/>`POST /admin/ext/job-local` (`ext:job-local:create`, `@Idempotent`, `@OperateLog`)<br/>`PUT /admin/ext/job-local/{id}` (`ext:job-local:update`, `@OperateLog`)<br/>`PUT /admin/ext/job-local/{id}/status` (`ext:job-local:update`, `@OperateLog`)<br/>`DELETE /admin/ext/job-local/{ids}` (`ext:job-local:delete`, `@OperateLog`) | 平台专属全局域（强制登录人真实归属租户 `ownerTenantId == 0L` 且免疫 `X-Tenant-Id` 观察态头）；`STATIC` 任务仅允许调整触发规则、启停状态与描述，`DYNAMIC` 任务全量可调且支持 `jobName` 不可变校验；批量删单次上限默认 `50`（范围 `1~100`），仍在调度中的静态任务禁止删除（抛 `114006`） | [`ExtJobLocalLifecycleAndApiIntegrationTest`](../ateng-solid-bootstrap/src/test/java/io/github/atengk/solid/ExtJobLocalLifecycleAndApiIntegrationTest.java)<br/>[`CloudSystemExtJobLocalEnabledIntegrationTest`](../ateng-solid-cloud/ateng-solid-cloud-system/src/test/java/io/github/atengk/solid/cloud/system/CloudSystemExtJobLocalEnabledIntegrationTest.java) |
-| 异步手动触发、白名单检索与调度观测 | [`ExtJobLocalController`](./src/main/java/io/github/atengk/solid/ext/job/local/controller/ExtJobLocalController.java)<br/>[`SolidLocalJobHandlerRegistry`](./src/main/java/io/github/atengk/solid/ext/job/local/spi/SolidLocalJobHandlerRegistry.java)<br/>[`ExtJobLocalParamSupport`](./src/main/java/io/github/atengk/solid/ext/job/local/support/ExtJobLocalParamSupport.java) | `POST /admin/ext/job-local/{id}/trigger` (`ext:job-local:trigger`, `@RateLimiter` 30次/60s, `@OperateLog`)<br/>`GET /admin/ext/job-local/handlers` (`ext:job-local:list`)<br/>`GET /admin/ext/job-local/cron-preview` (`ext:job-local:list`)<br/>`GET /admin/ext/job-local/cluster-status` (`ext:job-local:list`) | `PAUSE` 态允许手工试跑，`UNREGISTERED`/`MISSING_HANDLER` 阻断（抛 `114008`）；提交至有界线程池 `extJobLocalTriggerExecutor`（满队拒收抛 `114009`）；入参剥离 `traceId`/`userId`/`tenantId` 保留键并与 `defaultParams` 执行顶层浅合并；`cron-preview` 返回未来 `count`（默认 `5`，`1~20`）次触发时刻 | [`ExtJobLocalParamAndTenantSupportTest`](./src/test/java/io/github/atengk/solid/ext/job/local/ExtJobLocalParamAndTenantSupportTest.java)<br/>[`ExtJobLocalLifecycleAndApiIntegrationTest`](../ateng-solid-bootstrap/src/test/java/io/github/atengk/solid/ExtJobLocalLifecycleAndApiIntegrationTest.java) |
-| 执行历史日志查询与有界清理 | [`ExtJobLocalLogService`](./src/main/java/io/github/atengk/solid/ext/job/local/service/ExtJobLocalLogService.java)<br/>[`ExtJobLogCleanupService`](./src/main/java/io/github/atengk/solid/ext/job/local/storage/ExtJobLogCleanupService.java)<br/>[`ExtJobLocalLogCleanupJob`](./src/main/java/io/github/atengk/solid/ext/job/local/handler/ExtJobLocalLogCleanupJob.java) | `GET /admin/ext/job-local/logs/page` (`ext:job-local:log`)<br/>`GET /admin/ext/job-local/logs/{logId}` (`ext:job-local:log`)<br/>`POST /admin/ext/job-local/logs/clean` (`ext:job-local:delete`, `@OperateLog`) | 分页列表显式剔除 `error_stack` 与 `logs_text` 大字段；详情端点按 `\n` 拆分逐行日志并限制存储上限（默认 `64KB`）；手工清理强限制 `retentionDays` 为 `1~365` 天且与内置夜间定时任务 `extJobLocalLogCleanupJob` 统一复用 ANSI 两步分批物理清理 | [`DbJobLogStorageProviderTest`](./src/test/java/io/github/atengk/solid/ext/job/local/DbJobLogStorageProviderTest.java)<br/>[`ExtJobLocalLifecycleAndApiIntegrationTest`](../ateng-solid-bootstrap/src/test/java/io/github/atengk/solid/ExtJobLocalLifecycleAndApiIntegrationTest.java) |
+| 任务台账全生命周期与状态治理 | [`ExtJobLocalController`](./src/main/java/io/github/atengk/solid/ext/job/local/controller/ExtJobLocalController.java)<br/>[`ExtJobLocalManageService`](./src/main/java/io/github/atengk/solid/ext/job/local/service/ExtJobLocalManageService.java) | `GET /admin/ext/job-local/page` (`ext:job-local:list`)<br/>`GET /admin/ext/job-local/{id}` (`ext:job-local:list`)<br/>`POST /admin/ext/job-local` (`ext:job-local:create`, `@Idempotent`, `@OperateLog`)<br/>`PUT /admin/ext/job-local/{id}` (`ext:job-local:update`, `@OperateLog`)<br/>`PUT /admin/ext/job-local/{id}/status` (`ext:job-local:update`, `@OperateLog`)<br/>`DELETE /admin/ext/job-local/{ids}` (`ext:job-local:delete`, `@OperateLog`) | 平台专属全局域（强制登录人真实归属租户 `ownerTenantId == 0L` 且免疫 `X-Tenant-Id` 观察态头）；支持 `STATIC` 与 `DYNAMIC` 分层治理、`zone` 时区覆写与三态 `clusterLockAutoRenew`（同步输出配置态与生效态）；`DYNAMIC` 支持 `MANUAL` 及周期互转，`STATIC` `@LocalJob(manual=true)` 只读展示且禁互转；`MANUAL` 恒定 `RUNNING` 且禁启停切换（`100001`）；活跃静态任务禁删（`114006`） | [`ExtJobLocalLifecycleAndApiIntegrationTest`](../ateng-solid-bootstrap/src/test/java/io/github/atengk/solid/ExtJobLocalLifecycleAndApiIntegrationTest.java)<br/>[`CloudSystemExtJobLocalEnabledIntegrationTest`](../ateng-solid-cloud/ateng-solid-cloud-system/src/test/java/io/github/atengk/solid/cloud/system/CloudSystemExtJobLocalEnabledIntegrationTest.java) |
+| 异步手动触发、白名单检索与调度观测 | [`ExtJobLocalController`](./src/main/java/io/github/atengk/solid/ext/job/local/controller/ExtJobLocalController.java)<br/>[`SolidLocalJobHandlerRegistry`](./src/main/java/io/github/atengk/solid/ext/job/local/spi/SolidLocalJobHandlerRegistry.java)<br/>[`ExtJobLocalParamSupport`](./src/main/java/io/github/atengk/solid/ext/job/local/support/ExtJobLocalParamSupport.java) | `POST /admin/ext/job-local/{id}/trigger` (`ext:job-local:trigger`, `@RateLimiter` 30次/60s, `@OperateLog`)<br/>`GET /admin/ext/job-local/handlers` (`ext:job-local:list`)<br/>`GET /admin/ext/job-local/cron-preview` (`ext:job-local:list`, 支持可选 `zone`)<br/>`GET /admin/ext/job-local/cluster-status` (`ext:job-local:list`) | `PAUSED` 态允许手工试跑，`UNREGISTERED`/`MISSING_HANDLER` 阻断（`114008`）；收口委托底座 `LocalJobTemplate#triggerAsync`（透传四维上下文，满队拒收抛 `114009`）；入参剥离 `traceId`/`userId`/`tenantId` 并浅合并 `defaultParams`；`cron-preview` 支持指定 `zone`（缺省取引擎默认时区）；`cluster-status` 基于 `getRuntimeInfo()` 输出 `namespace`/`zone`/`workerMode`/`activeExecutionCount`/`registeredJobCount` 等运行态快照 | [`ExtJobLocalParamAndTenantSupportTest`](./src/test/java/io/github/atengk/solid/ext/job/local/ExtJobLocalParamAndTenantSupportTest.java)<br/>[`ExtJobLocalLifecycleAndApiIntegrationTest`](../ateng-solid-bootstrap/src/test/java/io/github/ateng/solid/ExtJobLocalLifecycleAndApiIntegrationTest.java) |
+| 执行历史日志查询与有界清理 | [`ExtJobLocalLogService`](./src/main/java/io/github/atengk/solid/ext/job/local/service/ExtJobLocalLogService.java)<br/>[`ExtJobLogCleanupService`](./src/main/java/io/github/atengk/solid/ext/job/local/storage/ExtJobLogCleanupService.java)<br/>[`ExtJobLocalLogCleanupJob`](./src/main/java/io/github/atengk/solid/ext/job/local/handler/ExtJobLocalLogCleanupJob.java) | `GET /admin/ext/job-local/logs/page` (`ext:job-local:log`)<br/>`GET /admin/ext/job-local/logs/{logId}` (`ext:job-local:log`)<br/>`POST /admin/ext/job-local/logs/clean` (`ext:job-local:delete`, `@OperateLog`) | 分页支持 `jobName`/`status`（含 `PARTIAL_SUCCESS`）/`triggerType`/`traceId`/`nodeId`（包含模糊）/`executionTenantId`（精确）与触发时间窗检索并剥离大字段；详情返回逐行日志与堆栈；`node_id` 与 `execution_tenant_id` 记录真实执行节点与目标租户 | [`DbJobLogStorageProviderTest`](./src/test/java/io/github/atengk/solid/ext/job/local/DbJobLogStorageProviderTest.java)<br/>[`ExtJobLocalLifecycleAndApiIntegrationTest`](../ateng-solid-bootstrap/src/test/java/io/github/atengk/solid/ExtJobLocalLifecycleAndApiIntegrationTest.java) |
 | 底座持久化与多租户 SPI 覆盖 | [`DbJobMetadataRepository`](./src/main/java/io/github/atengk/solid/ext/job/local/storage/DbJobMetadataRepository.java)<br/>[`DbJobLogStorageProvider`](./src/main/java/io/github/atengk/solid/ext/job/local/storage/DbJobLogStorageProvider.java)<br/>[`SolidTenantProvider`](./src/main/java/io/github/atengk/solid/ext/job/local/support/SolidTenantProvider.java)<br/>[`DynamicJobBootstrapLifecycle`](./src/main/java/io/github/atengk/solid/ext/job/local/support/DynamicJobBootstrapLifecycle.java) | `JobMetadataRepository`<br/>`JobLogStorageProvider` (`SmartLifecycle`)<br/>`TenantProvider`<br/>`LocalJobDynamicReloadHandler` (`RELOAD`) | `DbJobMetadataRepository` 保列 UPSERT 并兜底多副本冷启动唯一键冲突；`DbJobLogStorageProvider` 非阻塞入队（满队丢弃降频告警）并条件单调回写 `ext_job.last_*`；`DynamicJobBootstrapLifecycle` 启动装载 `DYNAMIC` 任务，缺失处理器容错跳过；`SolidTenantProvider` 对接 `RemoteTenantService#listAvailableTenantIds()` | [`DbJobMetadataRepositoryTest`](./src/test/java/io/github/atengk/solid/ext/job/local/DbJobMetadataRepositoryTest.java)<br/>[`DbJobLogStorageProviderTest`](./src/test/java/io/github/atengk/solid/ext/job/local/DbJobLogStorageProviderTest.java)<br/>[`ExtJobLocalParamAndTenantSupportTest`](./src/test/java/io/github/atengk/solid/ext/job/local/ExtJobLocalParamAndTenantSupportTest.java) |
 | 单开关环境收敛与动态自动装配 | [`ExtJobLocalEnvironmentPostProcessor`](./src/main/java/io/github/atengk/solid/ext/job/local/env/ExtJobLocalEnvironmentPostProcessor.java)<br/>[`ExtJobLocalAutoConfiguration`](./src/main/java/io/github/atengk/solid/ext/job/local/autoconfigure/ExtJobLocalAutoConfiguration.java)<br/>[`SolidExtJobLocalProperties`](./src/main/java/io/github/atengk/solid/ext/job/local/properties/SolidExtJobLocalProperties.java) | `ateng.solid.ext.job-local.enabled`（默认 `false`）<br/>`FlywayModuleRegistration` (`ext_job_local`)<br/>`SolidExtensionDescriptor` (`job-local`)<br/>`TenantIgnoreTableProvider` | 开关关闭时前置压低 `ateng.boot.job.local.enabled=false` 实现零线程池、零建表与 `404` 零装配；开启时低优先级注入安全默认值并注册双库 Flyway 脚本与全局忽略表 `ext_job`/`ext_job_log` | [`ExtJobLocalEnvironmentPostProcessorTest`](./src/test/java/io/github/atengk/solid/ext/job/local/ExtJobLocalEnvironmentPostProcessorTest.java)<br/>[`CloudSystemExtJobLocalAssemblyIntegrationTest`](../ateng-solid-cloud/ateng-solid-cloud-system/src/test/java/io/github/atengk/solid/cloud/system/CloudSystemExtJobLocalAssemblyIntegrationTest.java)<br/>[`CloudGatewayExtJobLocalContractTest`](../ateng-solid-cloud/ateng-solid-cloud-gateway/src/test/java/io/github/atengk/solid/cloud/gateway/CloudGatewayExtJobLocalContractTest.java)<br/>[`CloudGatewayExtJobLocalRouteIntegrationTest`](../ateng-solid-cloud/ateng-solid-cloud-gateway/src/test/java/io/github/atengk/solid/cloud/gateway/CloudGatewayExtJobLocalRouteIntegrationTest.java) |
 
@@ -57,7 +57,7 @@ sequenceDiagram
     else 手动异步触发 (POST /{id}/trigger)
         Svc->>Svc: 校验 PARAM 目标租户 & 浅合并 defaultParams + runtimeParams
         Svc-->>Admin: 立即返回 JobTriggerAcceptedVO (traceId + accepted=true)
-        Svc->>Engine: 投递至有界线程池 extJobLocalTriggerExecutor (满队抛 114009)
+        Svc->>Engine: 委托 localJobTemplate.triggerAsync (满队抛 114009)
     end
     Engine->>LogBuf: 执行结束非阻塞入队 ExecutionRecord
     LogBuf->>LogBuf: 按批量阈值/间隔微批插入 ext_job_log 并单调回写 ext_job.last_*
@@ -70,11 +70,33 @@ sequenceDiagram
 ### 3.1 独立 Flyway 双库迁移、全局无租户忽略表与平台专属菜单种子
 
 1. **独立双库脚本**：
-   - MySQL 8.x 与 H2 MySQL 脚本：[`mysql/V1.0.0__ext_job_local_init.sql`](./src/main/resources/db/migration/ext_job_local/mysql/V1.0.0__ext_job_local_init.sql)
-   - PostgreSQL 15+ 脚本：[`postgresql/V1.0.0__ext_job_local_init.sql`](./src/main/resources/db/migration/ext_job_local/postgresql/V1.0.0__ext_job_local_init.sql)
+   - MySQL 8.x 与 H2 MySQL 脚本：[`mysql/V1.0.0__ext_job_local_init.sql`](./src/main/resources/db/migration/ext_job_local/mysql/V1.0.0__ext_job_local_init.sql)、[`mysql/V1.0.1__ext_job_local_enterprise_upgrade.sql`](./src/main/resources/db/migration/ext_job_local/mysql/V1.0.1__ext_job_local_enterprise_upgrade.sql)
+   - PostgreSQL 15+ 脚本：[`postgresql/V1.0.0__ext_job_local_init.sql`](./src/main/resources/db/migration/ext_job_local/postgresql/V1.0.0__ext_job_local_init.sql)、[`postgresql/V1.0.1__ext_job_local_enterprise_upgrade.sql`](./src/main/resources/db/migration/ext_job_local/postgresql/V1.0.1__ext_job_local_enterprise_upgrade.sql)
 2. **数据模型与租户忽略表**：
-   - 核心表为 `ext_job`（含唯一键 `uk_ext_job_name_deleted(job_name, deleted)` 保障多副本冷启动幂等、`job_source`、`handler_code`、`default_params` 及 `last_*` 集群最近执行快照列）与 `ext_job_log`（关联 `job_name`、`trace_id`、`trigger_type`、`fire_time` 与有界截断文本列 `result_msg`/`error_message`/`error_stack`/`logs_text`）。
-   - 模块启用时通过 `TenantIgnoreTableProvider` 动态注册 `ext_job` 与 `ext_job_log` 为全局无租户忽略表，独立隔离迁移记录表 `flyway_schema_history_ext_job_local`（Order `120`）。
+   - 核心表为 `ext_job`（含唯一键 `uk_ext_job_name_deleted(job_name, deleted)`、`job_source`、`handler_code`、`zone`、`cluster_lock_auto_renew` 三态覆写、`default_params` 及 `last_*` 集群快照列）与 `ext_job_log`（含 `job_name`、`trace_id`、`node_id`、`execution_tenant_id`、`trigger_type`、`fire_time`、索引 `idx_ext_job_log_tenant_fire` 及有界截断列 `result_msg`/`error_message`/`error_stack`/`logs_text`）。
+   - 模块启用时通过 `TenantIgnoreTableProvider` 动态注册 `ext_job` 与 `ext_job_log` 为全局无租户忽略表，独立隔离迁移记录表 `flyway_schema_history_ext_job_local`（Order `120`）。`ext_job_log.execution_tenant_id` 专用于记录 `PARAM` 模态目标租户（`IGNORE`/`ITERATE` 记为 `NULL`），保留 `ADR-0002` 行隔离列 `tenant_id` 原语义不变。
+3. **可选无 Redis JDBC 集群互斥锁建表 DDL（默认 Flyway 不强制建表）**：
+   - 在无 Redis 的单库双活/多副本环境中，若启用 `ateng.boot.job.local.cluster-lock.type=JDBC`（推荐保持 `auto-create-table=false` 由 DBA/项目迁移统一管控），需预先创建锁表 `ateng_job_lock`：
+
+```sql
+-- MySQL 8.x
+CREATE TABLE IF NOT EXISTS ateng_job_lock (
+    lock_key        VARCHAR(200) NOT NULL COMMENT '集群锁键（自动包含 namespace 前缀）',
+    lock_owner      VARCHAR(128) NOT NULL COMMENT '持锁节点与线程实例标识',
+    acquired_at     TIMESTAMP(3) NOT NULL COMMENT '最近获锁/续期时间',
+    lease_expire_at TIMESTAMP(3) NOT NULL COMMENT '锁租约到期时间',
+    PRIMARY KEY (lock_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='ateng-boot-job-local JDBC集群互斥锁表';
+
+-- PostgreSQL 15+
+CREATE TABLE IF NOT EXISTS ateng_job_lock (
+    lock_key        VARCHAR(200) NOT NULL,
+    lock_owner      VARCHAR(128) NOT NULL,
+    acquired_at     TIMESTAMP(3) NOT NULL,
+    lease_expire_at TIMESTAMP(3) NOT NULL,
+    PRIMARY KEY (lock_key)
+);
+```
 3. **确定性平台专属菜单种子（`53000 ~ 53006`）**：
    - 全量挂载于 `parent_id = 2000`（系统运维/基础目录），且全部声明 `platform_only = 1`（仅平台默认租户可见，超管观察态自动按内核规则收起）：
      - `53000`：定时任务（`/ext/job-local`，视图 `ext/job-local/index`）
@@ -113,9 +135,10 @@ public class ReportExportCleanupHandler implements SolidLocalJobHandler {
 }
 ```
 
-2. **分层治理硬边界**：
-   - **静态注解任务（`STATIC`）**：禁止修改 `jobName`、`handlerCode`、并发策略、`timeoutMs`、重试配置、集群锁、`tenantMode` 与 `defaultParams`（违规抛 `114007`）；仅当注解已从代码移出处于 `UNREGISTERED` 孤儿态时允许软删，活跃静态任务禁止删除（抛 `114006`）。
-   - **动态任务（`DYNAMIC`）**：必须绑定已注册的 `handlerCode`（缺失抛 `114003`），支持热注册/更新规则/启停/软删；创建后尝试变更 `jobName` 立即阻断并抛 `114012`。
+2. **分层治理硬边界与 `MANUAL` 纯手动契约**：
+   - **静态注解任务（`STATIC`）**：禁止修改 `jobName`、`handlerCode`、并发策略、`timeoutMs`、重试配置、集群锁、`zone`、`clusterLockAutoRenew`、`tenantMode` 与 `defaultParams`，且禁止在 `MANUAL` 与周期调度类型之间互转（违规均抛 `114007`）；`@LocalJob(manual = true)` 注册的静态任务恒定为 `RUNNING` 且只读展示；仅当注解已从代码移出处于 `UNREGISTERED` 孤儿态时允许软删，活跃静态任务禁止删除（抛 `114006`）。
+   - **动态任务（`DYNAMIC`）**：必须绑定已注册的 `handlerCode`（缺失抛 `114003`），支持热注册、`zone`/`clusterLockAutoRenew` 调整（更新传 `zone=""` 清空时区覆写，传 `clearClusterLockAutoRenew=true` 重置续期覆写）、`MANUAL` 与周期类型自由切换、启停与软删；创建后尝试变更 `jobName` 立即阻断并抛 `114012`。
+   - **纯手动任务（`MANUAL`）生命周期**：仅通过 `POST /{id}/trigger` 手工触发执行，`nextExecutionTime` 恒为 `null`、台账状态恒定 `RUNNING`，调用 `PUT /{id}/status` 切换启停返回 `100001`。
 
 ### 3.3 平台隔离守卫、保留键剥离与受控多租户执行
 
@@ -169,11 +192,17 @@ public class ReportExportCleanupHandler implements SolidLocalJobHandler {
 | `ateng.solid.ext.job-local.log-max-text-bytes` | `65536` | `error_stack` 与 `logs_text` 字符截断上限（范围 `1024~1048576`） |
 | `ateng.solid.ext.job-local.max-params-length` | `16384` | `defaultParams` 与触发 `params` JSON 字符串最大长度（范围 `256~131072`） |
 | `ateng.solid.ext.job-local.batch-delete-max-size` | `50` | 单次批量软删任务数上限（范围 `1~100`） |
-| `ateng.solid.ext.job-local.trigger-pool-core-size` | `2` | 手动异步触发线程池核心线程数（`>= 1`） |
-| `ateng.solid.ext.job-local.trigger-pool-max-size` | `8` | 手动异步触发线程池最大线程数（`>= trigger-pool-core-size`） |
-| `ateng.solid.ext.job-local.trigger-queue-capacity` | `64` | 手动异步触发有界队列容量（`>= 1`，满队按 `AbortPolicy` 拒收并转抛 `114009`） |
+| `ateng.solid.ext.job-local.trigger-pool-core-size` | `2` | **已废弃（`@Deprecated`）**：自 `1.1.0` 起手动异步触发已统一收口至 `ateng.boot.job.local.worker.core-pool-size` |
+| `ateng.solid.ext.job-local.trigger-pool-max-size` | `8` | **已废弃（`@Deprecated`）**：自 `1.1.0` 起手动异步触发已统一收口至 `ateng.boot.job.local.worker.max-pool-size` |
+| `ateng.solid.ext.job-local.trigger-queue-capacity` | `64` | **已废弃（`@Deprecated`）**：自 `1.1.0` 起手动异步触发已统一收口至 `ateng.boot.job.local.worker.queue-capacity` |
 | `ateng.solid.ext.job-local.demo-handler-enabled` | `false` | 是否注册内置演示处理器 `solidDemoEchoHandler`（对应 `SOLID_EXT_JOB_LOCAL_DEMO_HANDLER_ENABLED`；`dev`/`test` 环境基线默认 `true`，`prod` 与基础配置默认 `false`） |
+| `ateng.boot.job.local.namespace` | `""` | 应用级双层隔离显式命名空间（留空且开启 `isolate-by-application-name=true` 时默认取 `spring.application.name`） |
+| `ateng.boot.job.local.isolate-by-application-name` | `true` | 是否按 `spring.application.name` 自动隔离共享 Redis / JDBC 锁与同步频道；老集群兼容不隔离键时可显式置为 `false` |
+| `ateng.boot.job.local.zone` | 系统默认 | 引擎全局默认调度时区标识（如 `Asia/Shanghai`、`UTC`；可被任务级 `zone` 覆写） |
+| `ateng.boot.job.local.worker.mode` | `AUTO` | Worker 执行器线程模式（`AUTO`、`PLATFORM`、`VIRTUAL`；JDK 21 + 开启虚拟线程时 `AUTO` 解析为虚拟线程，需有界队列拒绝观测可显式置 `PLATFORM`） |
+| `ateng.boot.job.local.cluster-lock.type` | `AUTO` | 集群互斥锁驱动（`AUTO` / `REDIS` / `JDBC` / `LOCAL`；选 `JDBC` 时推荐配置 `auto-create-table=false` 并先执行 `ateng_job_lock` DDL） |
 | `ateng.boot.job.local.cluster-sync.enabled` | `true` | 底座轻量集群动态同步开关（对应 `SOLID_EXT_JOB_LOCAL_CLUSTER_SYNC_ENABLED`；配合底座 `AUTO` 模式无 Redis 自动安全降级） |
+| `ateng.boot.job.local.alert.anti-storm.store-type` | `AUTO` | 告警防风暴聚合状态存储类型（`AUTO` 随 Redis 自动切换 / `REDIS` 集群聚合 / `LOCAL` 本机内存聚合） |
 
 ### 5.2 业务错误码附录（`114001~114012`）
 

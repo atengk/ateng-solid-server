@@ -43,6 +43,18 @@ public class JobLogPageQueryRequest extends PageQuery {
     private String traceId;
 
     /**
+     * 执行节点标识（包含模糊匹配）
+     */
+    @Size(max = 128, message = "执行节点标识长度不能超过 128 个字符")
+    private String nodeId;
+
+    /**
+     * 执行租户标识精确匹配
+     */
+    @Size(max = 64, message = "执行租户标识长度不能超过 64 个字符")
+    private String executionTenantId;
+
+    /**
      * 调度触发起始时间（含）
      */
     @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss")

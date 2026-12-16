@@ -22,6 +22,11 @@ public enum JobLogStatusEnum implements IBaseEnum<String> {
     SUCCESS("SUCCESS", "成功"),
 
     /**
+     * 部分成功（多租户遍历模式中部分租户成功、部分租户失败）
+     */
+    PARTIAL_SUCCESS("PARTIAL_SUCCESS", "部分成功"),
+
+    /**
      * 执行失败
      */
     FAILED("FAILED", "失败"),

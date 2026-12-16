@@ -172,19 +172,21 @@ public class ExtJobLocalController {
     }
 
     /**
-     * 校验并预演 Cron 表达式未来触发时间列表。
+     * 校验并预演 Cron 表达式未来触发时间列表（支持按任务级或引擎默认时区推演）。
      *
      * @param cron  标准 Spring 6 位 Cron 表达式
      * @param count 预演条数（默认 5，范围 1~20）
+     * @param zone  可选目标调度时区标识（为空沿用引擎默认时区）
      * @return Cron 预演视图
      */
     @SaCheckPermission("ext:job-local:list")
     @GetMapping("/cron-preview")
     public Result<CronPreviewVO> cronPreview(
             @RequestParam("cron") String cron,
-            @RequestParam(value = "count", required = false) Integer count
+            @RequestParam(value = "count", required = false) Integer count,
+            @RequestParam(value = "zone", required = false) String zone
     ) {
-        return Result.success(extJobLocalManageService.previewCron(cron, count));
+        return Result.success(extJobLocalManageService.previewCron(cron, count, zone));
     }
 
     /**

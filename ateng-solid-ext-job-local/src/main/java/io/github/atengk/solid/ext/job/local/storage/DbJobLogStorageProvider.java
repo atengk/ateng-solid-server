@@ -334,6 +334,12 @@ public class DbJobLogStorageProvider implements JobLogStorageProvider, SmartLife
         entity.setTraceId(StringUtils.hasText(record.getTraceId())
                 ? truncateChars(record.getTraceId().trim(), 64)
                 : "");
+        entity.setNodeId(StringUtils.hasText(record.getNodeId())
+                ? truncateChars(record.getNodeId().trim(), 128)
+                : null);
+        entity.setExecutionTenantId(StringUtils.hasText(record.getTenantId())
+                ? truncateChars(record.getTenantId().trim(), 64)
+                : null);
         entity.setTriggerType(record.getTriggerType() != null
                 ? record.getTriggerType().name()
                 : TriggerType.CRON.name());
@@ -367,6 +373,8 @@ public class DbJobLogStorageProvider implements JobLogStorageProvider, SmartLife
                 .id(entity.getId() != null ? String.valueOf(entity.getId()) : null)
                 .jobName(entity.getJobName())
                 .traceId(entity.getTraceId())
+                .nodeId(entity.getNodeId())
+                .tenantId(entity.getExecutionTenantId())
                 .triggerType(triggerType)
                 .fireTime(ExtJobLocalContextSupport.toInstant(entity.getFireTime()))
                 .finishTime(ExtJobLocalContextSupport.toInstant(entity.getFinishTime()))

@@ -165,5 +165,48 @@ class DbJobMetadataRepositoryTest {
         assertThat(def.hasExplicitStatus()).isTrue();
         assertThat(def.getStatus()).isEqualTo(JobStatus.PAUSED);
         assertThat(def.isEnabled()).isFalse();
+        assertThat(def.hasExplicitZone()).isFalse();
+        assertThat(def.hasExplicitClusterLockAutoRenew()).isFalse();
+        assertThat(def.getClusterLockAutoRenew()).isNull();
+    }
+
+    @Test
+    @DisplayName("应严格往返保留三态 clusterLockAutoRenew、zone 与 MANUAL 触发类型")
+    void shouldPreserveTriStateAutoRenewZoneAndManualTriggerType() {
+        ExtJob entity = new ExtJob();
+        entity.setId(9003L);
+        entity.setJobName("manualUtcJob");
+        entity.setJobSource(JobSourceEnum.DYNAMIC.getCode());
+        entity.setTriggerType("MANUAL");
+        entity.setZone("UTC");
+        entity.setClusterLock(1);
+        entity.setClusterLockAutoRenew(0);
+        entity.setStatus("RUNNING");
+        when(extJobMapper.selectOne(any())).thenReturn(entity);
+
+        JobDefinition loaded = repository.findByJobName("manualUtcJob").orElseThrow();
+        assertThat(loaded.getTriggerType()).isEqualTo(TriggerType.MANUAL);
+        assertThat(loaded.hasExplicitZone()).isTrue();
+        assertThat(loaded.getZone()).isEqualTo("UTC");
+        assertThat(loaded.hasExplicitClusterLockAutoRenew()).isTrue();
+        assertThat(loaded.getClusterLockAutoRenew()).isFalse();
+        assertThat(loaded.isClusterLockAutoRenew()).isFalse();
+
+        // 验证 save(clusterLockAutoRenew=null) 不会将 DB 字段退化写成 1
+        when(extJobMapper.selectOne(any())).thenReturn(null);
+        JobDefinition inheritDef = JobDefinition.builder()
+                .jobName("staticManualJob")
+                .triggerType(TriggerType.MANUAL)
+                .zone("Asia/Tokyo")
+                .clusterLockAutoRenew(null)
+                .status(JobStatus.RUNNING)
+                .build();
+        repository.save(inheritDef);
+
+        ArgumentCaptor<ExtJob> insertCaptor = ArgumentCaptor.forClass(ExtJob.class);
+        verify(extJobMapper).insert(insertCaptor.capture());
+        assertThat(insertCaptor.getValue().getTriggerType()).isEqualTo("MANUAL");
+        assertThat(insertCaptor.getValue().getZone()).isEqualTo("Asia/Tokyo");
+        assertThat(insertCaptor.getValue().getClusterLockAutoRenew()).isNull();
     }
 }

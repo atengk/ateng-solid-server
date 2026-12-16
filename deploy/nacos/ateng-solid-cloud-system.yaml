@@ -299,8 +299,22 @@ ateng:
     # === EXT:JOB_LOCAL_CFG:START ===
     job:
       local:
+        # 生产环境按 spring.application.name 自动隔离锁键与同步频道（可按需指定 namespace 或调整 isolate-by-application-name）
+        # namespace: ${SOLID_EXT_JOB_LOCAL_NAMESPACE:}
+        # isolate-by-application-name: ${SOLID_EXT_JOB_LOCAL_ISOLATE_BY_APP:true}
+        # zone: ${SOLID_EXT_JOB_LOCAL_ZONE:Asia/Shanghai}
+        # 轻量集群互斥锁（无 Redis 时改 type: JDBC + auto-create-table: false，并先行执行 ateng_job_lock DDL）
+        # cluster-lock:
+        #   type: AUTO
+        #   auto-create-table: false
         cluster-sync:
           enabled: ${SOLID_EXT_JOB_LOCAL_CLUSTER_SYNC_ENABLED:true}
+        # Worker 线程池与分布式防风暴聚合（原 ext.job-local.trigger-pool-* 已废弃）
+        # worker:
+        #   mode: AUTO
+        # alert:
+        #   anti-storm:
+        #     store-type: AUTO
     # === EXT:JOB_LOCAL_CFG:END ===
     # === EXT:AUTH_MFA_CFG:START ===
     mfa:

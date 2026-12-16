@@ -205,6 +205,27 @@ class ExtJobLocalLifecycleAndApiIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(114007));
 
+            mockMvc.perform(put("/admin/ext/job-local/" + cleanupJobId)
+                            .header("satoken-admin", superToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"triggerType\":\"MANUAL\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(114007));
+
+            mockMvc.perform(put("/admin/ext/job-local/" + cleanupJobId)
+                            .header("satoken-admin", superToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"zone\":\"UTC\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(114007));
+
+            mockMvc.perform(put("/admin/ext/job-local/" + cleanupJobId)
+                            .header("satoken-admin", superToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"clusterLockAutoRenew\":false}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(114007));
+
             mockMvc.perform(delete("/admin/ext/job-local/" + cleanupJobId)
                             .header("satoken-admin", superToken))
                     .andExpect(status().isOk())
@@ -321,22 +342,149 @@ class ExtJobLocalLifecycleAndApiIntegrationTest {
                     .contains("manualRun")
                     .contains("baseKey")
                     .doesNotContain("evil-trace");
+            JsonNode logDetailData = mapper.readTree(logDetailJson).path("data");
+            assertThat(logDetailData.path("executionTenantId").asText()).isEqualTo("9710");
+            assertThat(logDetailData.path("nodeId").asText()).isNotBlank();
+            String capturedNodeId = logDetailData.path("nodeId").asText();
 
-            // Cron 预演与集群健康状态验证
+            mockMvc.perform(get("/admin/ext/job-local/logs/page")
+                            .header("satoken-admin", superToken)
+                            .param("jobName", "demoEchoDynamicJob")
+                            .param("nodeId", capturedNodeId)
+                            .param("executionTenantId", "9710"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.total").value(1));
+
+            mockMvc.perform(get("/admin/ext/job-local/logs/page")
+                            .header("satoken-admin", superToken)
+                            .param("jobName", "demoEchoDynamicJob")
+                            .param("executionTenantId", "99999"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.total").value(0));
+
+            // 验证动态任务 zone 与三态 clusterLockAutoRenew 配置与清空及配置态/生效态分离
+            mockMvc.perform(put("/admin/ext/job-local/" + dynamicJobId)
+                            .header("satoken-admin", superToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of(
+                                    "zone", "Asia/Tokyo",
+                                    "clusterLockAutoRenew", false
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200));
+
+            mockMvc.perform(get("/admin/ext/job-local/" + dynamicJobId)
+                            .header("satoken-admin", superToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.zone").value("Asia/Tokyo"))
+                    .andExpect(jsonPath("$.data.effectiveZone").value("Asia/Tokyo"))
+                    .andExpect(jsonPath("$.data.clusterLockAutoRenew").value(false))
+                    .andExpect(jsonPath("$.data.effectiveClusterLockAutoRenew").value(false));
+
+            mockMvc.perform(put("/admin/ext/job-local/" + dynamicJobId)
+                            .header("satoken-admin", superToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"zone\":\"\",\"clearClusterLockAutoRenew\":true}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200));
+
+            mockMvc.perform(get("/admin/ext/job-local/" + dynamicJobId)
+                            .header("satoken-admin", superToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.zone").doesNotExist())
+                    .andExpect(jsonPath("$.data.effectiveZone").isNotEmpty())
+                    .andExpect(jsonPath("$.data.clusterLockAutoRenew").doesNotExist())
+                    .andExpect(jsonPath("$.data.effectiveClusterLockAutoRenew").value(true));
+
+            // 验证纯手动任务 MANUAL 新建、筛选、禁止启停切换(100001) 与 MANUAL <-> CRON 互转
+            MvcResult manualCreateRes = mockMvc.perform(post("/admin/ext/job-local")
+                            .header("satoken-admin", superToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of(
+                                    "jobName", "manualDynamicJob",
+                                    "handlerCode", "solidDemoEchoHandler",
+                                    "triggerType", "MANUAL",
+                                    "status", "PAUSED",
+                                    "description", "纯手动演示任务"
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andReturn();
+            long manualJobId = Long.parseLong(
+                    mapper.readTree(manualCreateRes.getResponse().getContentAsString()).path("data").asText()
+            );
+
+            mockMvc.perform(get("/admin/ext/job-local/" + manualJobId)
+                            .header("satoken-admin", superToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.triggerType").value("MANUAL"))
+                    .andExpect(jsonPath("$.data.status").value("RUNNING"))
+                    .andExpect(jsonPath("$.data.nextExecutionTime").doesNotExist());
+
+            mockMvc.perform(get("/admin/ext/job-local/page")
+                            .header("satoken-admin", superToken)
+                            .param("triggerType", "MANUAL"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.total").value(1));
+
+            mockMvc.perform(put("/admin/ext/job-local/" + manualJobId + "/status")
+                            .header("satoken-admin", superToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"status\":\"PAUSED\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(100001));
+
+            mockMvc.perform(put("/admin/ext/job-local/" + manualJobId)
+                            .header("satoken-admin", superToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"triggerType\":\"CRON\",\"cronExpression\":\"0 0 6 * * ?\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200));
+
+            mockMvc.perform(put("/admin/ext/job-local/" + manualJobId)
+                            .header("satoken-admin", superToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"triggerType\":\"MANUAL\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200));
+
+            mockMvc.perform(get("/admin/ext/job-local/" + manualJobId)
+                            .header("satoken-admin", superToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.triggerType").value("MANUAL"))
+                    .andExpect(jsonPath("$.data.cronExpression").doesNotExist());
+
+            // Cron 预演（含时区）与集群运行态自省验证
             mockMvc.perform(get("/admin/ext/job-local/cron-preview")
                             .header("satoken-admin", superToken)
                             .param("cron", "0 0 * * * ?")
-                            .param("count", "3"))
+                            .param("count", "3")
+                            .param("zone", "UTC"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
                     .andExpect(jsonPath("$.data.valid").value(true))
+                    .andExpect(jsonPath("$.data.zone").value("UTC"))
                     .andExpect(jsonPath("$.data.nextExecutionTimes.length()").value(3));
+
+            mockMvc.perform(get("/admin/ext/job-local/cron-preview")
+                            .header("satoken-admin", superToken)
+                            .param("cron", "0 0 * * * ?")
+                            .param("zone", "Invalid/Zone"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(114004));
 
             mockMvc.perform(get("/admin/ext/job-local/cluster-status")
                             .header("satoken-admin", superToken))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
-                    .andExpect(jsonPath("$.data.clusterLockType").value("LOCAL"));
+                    .andExpect(jsonPath("$.data.clusterLockType").value("LOCAL"))
+                    .andExpect(jsonPath("$.data.zone").isNotEmpty())
+                    .andExpect(jsonPath("$.data.workerMode").value("PLATFORM"))
+                    .andExpect(jsonPath("$.data.clusterLockAutoRenew").isBoolean())
+                    .andExpect(jsonPath("$.data.registeredJobCount").isNumber());
 
             // 验证缺失处理器态：MISSING_HANDLER 不删库且禁止启停
             ExtJob missingHandlerJob = buildOrphanJob("missingHandlerDynamicJob", JobSourceEnum.DYNAMIC.getCode(), "missingCode");
@@ -412,9 +560,10 @@ class ExtJobLocalLifecycleAndApiIntegrationTest {
                         "--ateng.boot.mybatis-plus.tenant.enabled=" + multiTenant,
                         "--ateng.solid.ext.job-local.enabled=" + enabled,
                         "--ateng.solid.ext.job-local.demo-handler-enabled=" + enabled,
-                        "--ateng.solid.ext.job-local.trigger-pool-core-size=1",
-                        "--ateng.solid.ext.job-local.trigger-pool-max-size=1",
-                        "--ateng.solid.ext.job-local.trigger-queue-capacity=1"
+                        "--ateng.boot.job.local.worker.mode=PLATFORM",
+                        "--ateng.boot.job.local.worker.core-pool-size=1",
+                        "--ateng.boot.job.local.worker.max-pool-size=1",
+                        "--ateng.boot.job.local.worker.queue-capacity=1"
                 );
     }
 

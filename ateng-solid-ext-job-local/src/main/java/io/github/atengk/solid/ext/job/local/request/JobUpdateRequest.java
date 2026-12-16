@@ -27,7 +27,7 @@ public class JobUpdateRequest {
     private String handlerCode;
 
     /**
-     * 触发类型（CRON / FIXED_RATE / FIXED_DELAY）
+     * 触发类型（CRON / FIXED_RATE / FIXED_DELAY / MANUAL）
      */
     @Size(max = 32, message = "触发类型长度不能超过 32 个字符")
     private String triggerType;
@@ -97,6 +97,22 @@ public class JobUpdateRequest {
      */
     @Min(value = 0, message = "集群锁最小持有时长不能为负数")
     private Long clusterLockMinHoldMs;
+
+    /**
+     * 任务显式调度时区标识（仅 DYNAMIC 允许修改；传 null 保持不变，传空串清空回落全局默认时区）
+     */
+    @Size(max = 64, message = "调度时区标识长度不能超过 64 个字符")
+    private String zone;
+
+    /**
+     * 集群互斥锁自动续期覆盖开关（仅 DYNAMIC 允许修改；null 保持不变，结合 clearClusterLockAutoRenew 可清除覆盖）
+     */
+    private Boolean clusterLockAutoRenew;
+
+    /**
+     * 是否清空集群锁自动续期覆盖开关回落全局默认（仅 DYNAMIC 允许操作）
+     */
+    private Boolean clearClusterLockAutoRenew;
 
     /**
      * 多租户调度模态（仅 DYNAMIC 允许修改）

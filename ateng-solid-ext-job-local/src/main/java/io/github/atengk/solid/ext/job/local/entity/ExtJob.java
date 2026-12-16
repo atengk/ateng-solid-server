@@ -42,7 +42,7 @@ public class ExtJob extends BaseLogicEntity {
     private String handlerCode;
 
     /**
-     * 触发类型（CRON / FIXED_RATE / FIXED_DELAY）
+     * 触发类型（CRON / FIXED_RATE / FIXED_DELAY / MANUAL）
      */
     private String triggerType;
 
@@ -100,6 +100,16 @@ public class ExtJob extends BaseLogicEntity {
      * 集群互斥锁最小持有时长（毫秒）
      */
     private Long clusterLockMinHoldMs;
+
+    /**
+     * 任务显式调度时区标识（如 Asia/Shanghai，NULL 表示沿用全局默认时区）
+     */
+    private String zone;
+
+    /**
+     * 集群互斥锁看门狗自动续期覆盖开关（NULL 沿用全局 / 0 关闭 / 1 开启）
+     */
+    private Integer clusterLockAutoRenew;
 
     /**
      * 静态注解声明的超时降级方法名（只读）

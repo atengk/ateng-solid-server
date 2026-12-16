@@ -34,7 +34,7 @@ public class JobPageQueryRequest extends PageQuery {
     private String status;
 
     /**
-     * 触发类型筛选（CRON / FIXED_RATE / FIXED_DELAY）
+     * 触发类型筛选（CRON / FIXED_RATE / FIXED_DELAY / MANUAL）
      */
     @Size(max = 32, message = "触发类型编码长度不能超过 32 个字符")
     private String triggerType;

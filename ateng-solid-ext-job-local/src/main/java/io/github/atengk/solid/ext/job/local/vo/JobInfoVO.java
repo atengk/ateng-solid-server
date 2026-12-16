@@ -48,7 +48,7 @@ public class JobInfoVO implements Serializable {
     private String handlerDisplayName;
 
     /**
-     * 触发类型（CRON / FIXED_RATE / FIXED_DELAY）
+     * 触发类型（CRON / FIXED_RATE / FIXED_DELAY / MANUAL）
      */
     private String triggerType;
 
@@ -83,6 +83,26 @@ public class JobInfoVO implements Serializable {
      * 是否开启集群互斥锁
      */
     private Boolean clusterLock;
+
+    /**
+     * 数据库配置态显式调度时区（为空表示未单独配置，继承全局默认）
+     */
+    private String zone;
+
+    /**
+     * 调度引擎当前实际生效时区标识
+     */
+    private String effectiveZone;
+
+    /**
+     * 数据库三态配置集群锁自动续期覆盖（null 继承全局 / false 关闭 / true 开启）
+     */
+    private Boolean clusterLockAutoRenew;
+
+    /**
+     * 调度引擎当前实际生效的集群锁自动续期开关
+     */
+    private Boolean effectiveClusterLockAutoRenew;
 
     /**
      * 多租户调度模态（IGNORE / PARAM / ITERATE）
