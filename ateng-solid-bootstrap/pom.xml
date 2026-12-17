@@ -151,6 +151,18 @@
             <artifactId>ateng-solid-ext-pay</artifactId>
         </dependency>
         <!-- === EXT:PAY_DEP:END === -->
+        <!-- === EXT:DOCUMENT_SHARED_DEP:START === -->
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-boot-document</artifactId>
+        </dependency>
+        <!-- === EXT:DOCUMENT_SHARED_DEP:END === -->
+        <!-- === EXT:DOCUMENT_DEP:START === -->
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-solid-ext-document</artifactId>
+        </dependency>
+        <!-- === EXT:DOCUMENT_DEP:END === -->
 
         <!-- 迁移底座（已随 ateng-boot:1.2.0 正式发布并锁版启用） -->
         <dependency>

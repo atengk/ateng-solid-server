@@ -638,6 +638,32 @@ ateng:
         notify-log-cleanup-batch-size: 1000
         sandbox-real-channel-max-amount: 1.00
       # === EXT:PAY_CFG:END ===
+      # === EXT:DOCUMENT_CFG:START ===
+      document:
+        enabled: ${SOLID_EXT_DOCUMENT_ENABLED:false}
+        upload-mode: ${SOLID_EXT_DOCUMENT_UPLOAD_MODE:AUTO}
+        max-template-bytes: 5242880
+        max-seal-bytes: 2097152
+        max-pdf-input-bytes: 20971520
+        max-pdf-pages: 50
+        max-watermark-text-length: 200
+        watermark-font-path: ${SOLID_EXT_DOCUMENT_WATERMARK_FONT_PATH:}
+        preview-image-max-dpi: 150
+        sync-batch-max-count: 20
+        async-batch-max-count: 200
+        trial-retention-hours: 24
+        standard-retention-days: 7
+        record-retention-days: 180
+        tmp-input-orphan-ttl: 24h
+        cleanup-cron: "0 55 3 * * ?"
+        cleanup-batch-size: 1000
+        download-url-expire-seconds: 300
+        gotenberg:
+          enabled: ${SOLID_DOCUMENT_GOTENBERG_ENABLED:false}
+          base-url: ${SOLID_DOCUMENT_GOTENBERG_URL:}
+          connect-timeout: 5s
+          read-timeout: 60s
+      # === EXT:DOCUMENT_CFG:END ===
 
 logging:
   charset:
