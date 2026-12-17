@@ -29,6 +29,7 @@
 - **[Ext Audit Diff 数据变更审计](./ateng-solid-ext-audit-diff/CONTEXT.md)**（`ateng-solid-ext-audit-diff`）：Wave 3 P1 字段级前后数据变更 Diff 审计扩展（只读 `/admin/ext/audit-diff/**`，错误码段 `121001~121006`、独立双库 Flyway `ext_audit_diff` 顺位 `200` 与 `ext_audit_diff` 只读单表 + 种子 `60000~60001`），基于 `ateng-boot-audit-diff` 与 `common/spi/audit`（`AuditDiffService`/`NoopAuditDiffService`）实现单开关自动装配联动（`ExtAuditDiffEnvironmentPostProcessor`）、8 大治理域（10 项 `bizType`）事务提交后异步直落与三道永久不可逆安全防线（`@AuditDiffField` / `SysConfigDiffFieldRedactor` / `AuditDiffItemAssembler` 对 PII `MASKED`、改密 `***[ENCRYPTED_CHANGED]`、敏感配置 `***[PROTECTED]` 遮罩）、重名菜单上下文译文、个人中心 `ownerTenantId=0` 观察隔离、每日 `03:50` 分布式锁分批清理与 `prod` 按需 Fail-Fast 守卫；单体挂 `bootstrap`、Cloud 挂 `cloud-system`（网关 `solid-ext-audit-diff`）。
 - **[Ext Workflow 纯契约](./ateng-solid-ext-workflow-api/CONTEXT.md)**（`ateng-solid-ext-workflow-api`）：Wave 3 P1 轻量审批工作流纯 Java 契约切片（错误码段 `120001~120025`，零 Web/ORM/Flyway/Dubbo 侵入），定义 `RemoteWorkflowService`、`WorkflowRemoteStartCommand`、普通 `Long` 视图 DTO、`WorkflowStatusChangedEvent`、`SolidWorkflowServiceTaskHandler`、`WorkflowCategoryEnum`（`workflowCategory`）、`SolidExtWorkflowProperties` 与单开关联动环境处理器 `ExtWorkflowEnvironmentPostProcessor`。
 - **[Ext Workflow 轻量审批工作流](./ateng-solid-ext-workflow/CONTEXT.md)**（`ateng-solid-ext-workflow`）：Wave 3 P1 轻量审批工作流业务与安全内核扩展（单轨双库 Flyway `ext_workflow` 顺位 `190` 建 7 张 `ext_wf_*` 引擎物理表与第 8 表 `ext_wf_attachment` + `59000~59401` 菜单权限种子；零 `ext-file` 耦合三模安全附件与 `DRAFT->BOUND` CAS 防嫁接、全 7 类选人守卫、节点动作与发起范围策略、14+3 规范表单发布强校验、4 视角 `HIDDEN` 读侧仲裁、内置 `workflow_amount_risk_tag` 与 2 套只读预设模板及 `prod` 启动 Fail-Fast 守卫），仅消费 `common`、`system-api` 与 `ext-workflow-api`。
+- **[Ext Pay 统一商业支付中心](./ateng-solid-ext-pay/CONTEXT.md)**（`ateng-solid-ext-pay`）：Wave 3 P2 多租户统一商业支付与三源对账中心扩展（`/admin/ext/pay/**` 27 端点 + `@Anonymous` `/public/ext/pay/notify/{channel}/{notifyToken}` 防伪单入口原生应答、错误码段 `126001~126022`、单轨双库 Flyway `ext_pay` 顺位 `250` 建 6 表 + 种子 `65000~65011`），严格遵守 `extpay:t{tenantId}:{merchantCode}` 租户逻辑键隔离与零 `platform_shared` 跨租户混收、双列加密与停用保在途闭环、无长事务防重付/单订单锁防超退、`MOCK` HMAC-SHA256 离线全闭环、三源统一 `PayBillParser` 不可变对账、`prod` 四项 Fail-Fast 守卫，实现 `common/spi/pay`（`PayGatewayService`）与 `OpenWebhookEventDescriptor` 三项标准事件；单体挂 `bootstrap`、Cloud 挂 `cloud-system`（网关 `solid-ext-pay-{notify,admin}` 与 `C22/C23` 匿名清洗及 `crypto/sign` 父键围栏解耦）。
 - **[Ext SSO Server 纯契约](./ateng-solid-ext-sso-server-api/CONTEXT.md)**（`ateng-solid-ext-sso-server-api`）：Wave 3 P1 企业统一身份源纯契约切片（错误码段 `122001~122020`，零 Web/ORM/Dubbo/私钥依赖），定义 `RemoteSsoServerRuntimeService` 9 方法零私钥契约、`SolidExtSsoServerProperties`、`SsoRuntimeSyncEvent` 与 `ExtSsoServerEnvironmentPostProcessor`。
 - **[Ext SSO Server 协议引擎](./ateng-solid-ext-sso-server-auth/CONTEXT.md)**（`ateng-solid-ext-sso-server-auth`）：绝对无库、零 ORM、零私钥的 OAuth 2.0 / OIDC 1.0 Core 协议切片，挂载 7 个标准 RFC/OIDC 端点与 `/admin/ext/sso-server/authorize/{inspect,confirm}` 两阶段同意桥接、方案 A 声明裁剪、运行期 Fail-Closed 复核、登出联动、Pub/Sub 热同步与单体路径级动态 CORS；单体挂 `bootstrap`、Cloud 挂 `cloud-auth`（网关 4 路由 + `anonymous-only-paths` + `C21` 动态 CORS）。
 - **[Ext SSO Server 存储与治理台](./ateng-solid-ext-sso-server-storage/CONTEXT.md)**（`ateng-solid-ext-sso-server-storage`）：持独立双库 Flyway `ext_sso_server`（顺位 `210`）与三表（`ext_sso_client`、`ext_sso_jwk_key`、`ext_sso_user_consent` + 种子 `61000~61007`），托管 RSA-2048 JWK（`StrictEncrypt` 私钥零外泄）、主副双密钥宽限轮换、Redis CORS Set 投影、治理台与个人自助撤权接口；单体挂 `bootstrap`、Cloud 挂 `cloud-system`（暴露 `RemoteSsoServerRuntimeDubboFacade`）。
@@ -68,6 +69,7 @@ flowchart TD
     EXT_SSO_API["ateng-solid-ext-sso-server-api<br/>(RemoteSsoServerRuntimeService · 122xxx · 零私钥纯契约)"]
     EXT_SSO_AUTH["ateng-solid-ext-sso-server-auth<br/>(/.well-known/* & /oauth2/* & /authorize/* · 无库)"]
     EXT_SSO_STORAGE["ateng-solid-ext-sso-server-storage<br/>(/clients, /grants, /personal/grants, /keys · ext_sso_*)"]
+    EXT_PAY["ateng-solid-ext-pay<br/>(/admin/ext/pay/** & /public/ext/pay/notify/** · 126xxx)"]
     SYS["ateng-solid-system<br/>(/admin/system/** · sys_*)"]
     SEC["ateng-solid-security<br/>(跨壳安全护栏 · 零持久层)"]
     SYS_API["ateng-solid-system-api<br/>(Remote*Service · DTO/Command · 102xxx)"]
@@ -91,6 +93,7 @@ flowchart TD
     BOOT --> EXT_AUDIT_DIFF
     BOOT --> EXT_SSO_AUTH
     BOOT --> EXT_SSO_STORAGE
+    BOOT --> EXT_PAY
     BOOT --> SYS
     BOOT --> SEC
 
@@ -114,6 +117,7 @@ flowchart TD
     CSYS --> EXT_WORKFLOW
     CSYS --> EXT_AUDIT_DIFF
     CSYS --> EXT_SSO_STORAGE
+    CSYS --> EXT_PAY
     CSYS --> SYS
     CSYS --> SEC
 
@@ -136,6 +140,8 @@ flowchart TD
     EXT_AUDIT_DIFF -->|仅依赖纯契约| SYS_API
     EXT_SSO_AUTH -->|仅依赖纯契约| SYS_API
     EXT_SSO_STORAGE -->|仅依赖纯契约| SYS_API
+    EXT_PAY -->|仅依赖纯契约| SYS_API
+    EXT_PAY -->|实现 PayGatewayService SPI & OpenWebhookEventDescriptor & 发布 PaySucceeded/Refunded/ClosedEvent| COMMON
     SYS -->|实现契约| SYS_API
     SEC -->|仅依赖纯契约| SYS_API
     EXT_SOCIAL_AUTH -->|消费契约| EXT_SOCIAL_API
@@ -169,7 +175,7 @@ flowchart TD
     SYS_API --> COMMON
 
     GW -.->|"HTTP /.well-known/* & /oauth2/* & /admin/{auth,ext/auth-otp,ext/auth-social/{authorize,callback},ext/auth-mfa/setup,ext/sso-server/authorize}/** + SA-SAME-TOKEN"| CAUTH
-    GW -.->|"HTTP /admin/{system,ext}/** & ext/auth-social/bindings/** (-10) & ext/auth-mfa/{personal,admin}/** (-10) & ext/task-center/** (60s) & ext/workflow/** (60s) & ext/audit-diff/** & /open/** & /admin/ext/screen/ws & /public/ext/screen/** (C14匿名清洗) & /storage/local/download (60s)"| CSYS
+    GW -.->|"HTTP /admin/{system,ext}/** & ext/auth-social/bindings/** (-10) & ext/auth-mfa/{personal,admin}/** (-10) & ext/task-center/** (60s) & ext/workflow/** (60s) & ext/pay/** & /public/ext/pay/notify/** (C22/C23匿名清洗与围栏解耦) & ext/audit-diff/** & /open/** & /admin/ext/screen/ws & /public/ext/screen/** (C14匿名清洗) & /storage/local/download (60s)"| CSYS
     CAUTH -.->|"Dubbo 3 Triple + 异步审计 + RemoteSocialBindingService / RemoteMfaCredentialService / RemoteSsoServerRuntimeService"| CSYS
 ```
 
