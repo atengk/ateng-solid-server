@@ -257,6 +257,23 @@ class ArchitectureGuardTest {
             .should(requireAnonymousOnPublicScreenPaths())
             .allowEmptyShould(true);
 
+    private static final ArchRule PUBLIC_PAY_NOTIFY_PATH_ANONYMOUS_RULE = methods()
+            .that().areDeclaredInClassesThat(CONTROLLER_TYPE)
+            .and(HTTP_MAPPING_METHOD)
+            .should(requireAnonymousOnPublicPayNotifyPaths())
+            .allowEmptyShould(true);
+
+    private static final ArchRule COMMON_PAY_SPI_PURE_JAVA_RULE = noClasses()
+            .that().resideInAPackage("io.github.atengk.solid.common.spi.pay..")
+            .should().dependOnClassesThat().resideInAnyPackage(
+                    "io.github.atengk.boot.pay..",
+                    "org.springframework.web..",
+                    "com.baomidou..",
+                    "org.apache.dubbo..",
+                    SERVLET_PACKAGE_PREFIX
+            )
+            .allowEmptyShould(true);
+
     private static JavaClasses importedClasses;
 
     @BeforeAll
@@ -449,6 +466,18 @@ class ArchitectureGuardTest {
     }
 
     @Test
+    @DisplayName("23. 所有映射到 /public/ext/pay/notify/** 路径的控制器方法必须在类或方法上显式标注 @Anonymous")
+    void publicPayNotifyControllersMustDeclareAnonymous() {
+        PUBLIC_PAY_NOTIFY_PATH_ANONYMOUS_RULE.check(importedClasses);
+    }
+
+    @Test
+    @DisplayName("24. common 支付网关口 SPI 必须保持纯 Java（严禁依赖 ateng-boot-pay、Web、ORM、Dubbo 或 Servlet）")
+    void commonPaySpiMustRemainPureJava() {
+        COMMON_PAY_SPI_PURE_JAVA_RULE.check(importedClasses);
+    }
+
+    @Test
     @DisplayName("守卫自检：规则 5、9、12~18 对正负单点样本必须精确触发或放行（防逻辑空洞与假阳性）")
     void shouldCatchSingleViolationSamplesOnSelfCheck() {
         JavaClasses bootstrapControllerSample = new ClassFileImporter().importClasses(ForbiddenBootstrapController.class);
@@ -616,6 +645,16 @@ class ArchitectureGuardTest {
                 .importClasses(ValidPublicScreenWithAnonymousController.class);
         CONTROLLER_HTTP_MAPPINGS_AUTH_RULE.check(validPublicScreenSample);
         PUBLIC_SCREEN_PATH_ANONYMOUS_RULE.check(validPublicScreenSample);
+
+        JavaClasses forbiddenPublicPayNotifySample = new ClassFileImporter()
+                .importClasses(ForbiddenPublicPayNotifyWithoutAnonymousController.class);
+        assertThatThrownBy(() -> PUBLIC_PAY_NOTIFY_PATH_ANONYMOUS_RULE.check(forbiddenPublicPayNotifySample))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses validPublicPayNotifySample = new ClassFileImporter()
+                .importClasses(ValidPublicPayNotifyWithAnonymousController.class);
+        CONTROLLER_HTTP_MAPPINGS_AUTH_RULE.check(validPublicPayNotifySample);
+        PUBLIC_PAY_NOTIFY_PATH_ANONYMOUS_RULE.check(validPublicPayNotifySample);
     }
 
     private static boolean hasHttpMappingAnnotation(Collection<? extends JavaAnnotation<?>> annotations) {
@@ -705,6 +744,30 @@ class ArchitectureGuardTest {
                     events.add(SimpleConditionEvent.violated(
                             method,
                             String.format("公开大屏映射方法 %s（路径 %s）必须在类或方法上显式标注 @Anonymous",
+                                    method.getFullName(), fullPaths)
+                    ));
+                }
+            }
+        };
+    }
+
+    private static ArchCondition<JavaMethod> requireAnonymousOnPublicPayNotifyPaths() {
+        return new ArchCondition<>("在映射到 /public/ext/pay/notify/** 的公开支付回调类或方法上显式标注 @Anonymous") {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                List<String> fullPaths = resolveMethodMappingPaths(method);
+                boolean targetsPublicPayNotify = fullPaths.stream()
+                        .anyMatch(path -> "/public/ext/pay/notify".equals(path)
+                                || path.startsWith("/public/ext/pay/notify/"));
+                if (!targetsPublicPayNotify) {
+                    return;
+                }
+                boolean hasAnonymous = hasAnonymousAnnotation(method.getAnnotations())
+                        || hasAnonymousAnnotation(method.getOwner().getAnnotations());
+                if (!hasAnonymous) {
+                    events.add(SimpleConditionEvent.violated(
+                            method,
+                            String.format("公开支付回调映射方法 %s（路径 %s）必须在类或方法上显式标注 @Anonymous",
                                     method.getFullName(), fullPaths)
                     ));
                 }
@@ -1072,6 +1135,26 @@ class ArchitectureGuardTest {
         @Anonymous
         @GetMapping("/shares/{shareToken}/meta")
         public String meta() {
+            return "ok";
+        }
+    }
+
+    @RestController
+    @RequestMapping("/public/ext/pay/notify")
+    private static final class ForbiddenPublicPayNotifyWithoutAnonymousController {
+        @SaCheckLogin
+        @PostMapping("/{channel}/{notifyToken}")
+        public String leak() {
+            return "bad";
+        }
+    }
+
+    @RestController
+    @RequestMapping("/public/ext/pay/notify")
+    private static final class ValidPublicPayNotifyWithAnonymousController {
+        @Anonymous
+        @PostMapping("/{channel}/{notifyToken}")
+        public String ok() {
             return "ok";
         }
     }

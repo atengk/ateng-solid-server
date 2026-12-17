@@ -316,16 +316,18 @@ ateng:
         ws-ticket:
           enabled: false
         # === EXT:SCREEN_CFG:END ===
-      # === EXT:SSO_SERVER_CFG:START ===
       crypto:
         exclude-paths:
+          # === EXT:SSO_SERVER_CFG:START ===
           - /.well-known/*
           - /oauth2/*
+          # === EXT:SSO_SERVER_CFG:END ===
       sign:
         exclude-paths:
+          # === EXT:SSO_SERVER_CFG:START ===
           - /.well-known/*
           - /oauth2/*
-      # === EXT:SSO_SERVER_CFG:END ===
+          # === EXT:SSO_SERVER_CFG:END ===
       tenant:
         enabled: true
         header-name: X-Tenant-Id

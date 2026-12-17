@@ -70,6 +70,39 @@ class ResultCodeSegmentTest {
         assertThatCode(() -> ResultCodeUtil.assertUnique(allCodes)).doesNotThrowAnyException();
     }
 
+    @Test
+    @DisplayName("ext-pay 独占错误码段 126000~126999 严禁被其他任何模块占用且包内枚举不得越界")
+    void shouldReserveExtPayResultCodeSegmentWithoutConflict() throws ClassNotFoundException {
+        int payMin = 126_000;
+        int payMax = 126_999;
+        ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false);
+        scanner.addIncludeFilter(new AssignableTypeFilter(IResultCode.class));
+        for (BeanDefinition candidate : scanner.findCandidateComponents("io.github.atengk")) {
+            Class<?> clazz = Class.forName(candidate.getBeanClassName());
+            if (!clazz.isEnum()) {
+                continue;
+            }
+            String pkg = clazz.getPackageName();
+            boolean belongsToExtPay = "io.github.atengk.solid.ext.pay".equals(pkg)
+                    || pkg.startsWith("io.github.atengk.solid.ext.pay.");
+            IResultCode[] constants = Arrays.stream(clazz.getEnumConstants())
+                    .map(IResultCode.class::cast)
+                    .toArray(IResultCode[]::new);
+            if (belongsToExtPay) {
+                assertSegment(constants, payMin, payMax);
+            } else {
+                for (IResultCode item : constants) {
+                    Integer code = item.getCode();
+                    boolean conflictsWithPay = code != null && code >= payMin && code <= payMax;
+                    assertThat(conflictsWithPay)
+                            .as("非 ext-pay 枚举 %s.%s 不得占用支付独占错误码段 %d~%d（实际码：%s）",
+                                    clazz.getName(), item, payMin, payMax, code)
+                            .isFalse();
+                }
+            }
+        }
+    }
+
     private static void assertSegment(IResultCode[] codes, int minInclusive, int maxInclusive) {
         for (IResultCode item : codes) {
             assertThat(item.getCode())

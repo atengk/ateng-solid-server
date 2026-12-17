@@ -562,7 +562,12 @@ class CloudConfigTemplatesContractTest {
                         "clientSecret", "client_secret", "privateKeyPem",
                         "code", "codeVerifier", "code_verifier", "idToken", "id_token",
                         "idTokenHint", "id_token_hint", "rawSecret", "refreshToken",
-                        "refresh_token", "accessToken", "access_token");
+                        "refresh_token", "accessToken", "access_token",
+                        "apiV3Key", "privateKey", "alipayPublicKey", "wechatPayPublicKey",
+                        "appCertContent", "alipayCertContent", "alipayRootCertContent", "mockSecret");
+        // === EXT:PAY_CFG:START ===
+        assertListEquals(system, "ateng.boot.web.xss.exclude-urls", "/public/ext/pay/notify/**");
+        // === EXT:PAY_CFG:END ===
         assertForbiddenPrefixes(system, "ateng.solid.auth.");
     }
 

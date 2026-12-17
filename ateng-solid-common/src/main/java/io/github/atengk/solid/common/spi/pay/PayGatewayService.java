@@ -1,0 +1,63 @@
+package io.github.atengk.solid.common.spi.pay;
+
+/**
+ * 面向核心域与远期多端（小程序/App/门户/业务域）开放的统一支付网关口 SPI。
+ * <p>
+ * 保持纯 Java 零支付底座与零持久层依赖；在 {@code ext-pay} 停用或被物理裁剪时，
+ * 默认由 {@link NoopPayGatewayService} 安全兜底并返回不可用标识。
+ * </p>
+ *
+ * @author Ateng
+ * @since 2026-12-17
+ */
+public interface PayGatewayService {
+
+    /**
+     * 指示当前运行时是否已启用真实支付网关实现。
+     *
+     * @return {@code true} 表示可用，默认 {@code false}
+     */
+    default boolean isAvailable() {
+        return false;
+    }
+
+    /**
+     * 发起统一下单并生成前端调起凭据。
+     *
+     * @param command 统一下单指令
+     * @return 下单结果与调起凭据；扩展不可用时返回 {@link PayUnifiedOrderResult#unavailable()}
+     */
+    PayUnifiedOrderResult unifiedPay(PayUnifiedOrderCommand command);
+
+    /**
+     * 查询支付订单详情，并按需主动向渠道同步最新状态。
+     *
+     * @param command 订单查询指令
+     * @return 订单详情结果；扩展不可用时返回 {@link PayOrderDetailResult#unavailable()}
+     */
+    PayOrderDetailResult queryOrder(PayOrderQueryCommand command);
+
+    /**
+     * 关闭未支付订单。
+     *
+     * @param command 关单指令
+     * @return 关单结果；扩展不可用时返回 {@link PayOrderCloseResult#unavailable()}
+     */
+    PayOrderCloseResult closeOrder(PayOrderCloseCommand command);
+
+    /**
+     * 发起全额或部分原路退款。
+     *
+     * @param command 退款指令
+     * @return 退款结果；扩展不可用时返回 {@link PayRefundResult#unavailable()}
+     */
+    PayRefundResult refund(PayRefundCommand command);
+
+    /**
+     * 查询退款单状态，并按需主动向渠道同步终态。
+     *
+     * @param command 退款查询指令
+     * @return 退款详情结果；扩展不可用时返回 {@link PayRefundResult#unavailable()}
+     */
+    PayRefundResult queryRefund(PayRefundQueryCommand command);
+}

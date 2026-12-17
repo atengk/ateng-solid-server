@@ -145,16 +145,28 @@ class CloudGatewayExtSsoServerContractAndRouteTest {
         Path serverRoot = locateServerRoot();
         YamlPropertySourceLoader loader = new YamlPropertySourceLoader();
 
-        PropertySource<?> gwBase = loadYaml(loader, "gw-base",
-                serverRoot.resolve("ateng-solid-cloud/ateng-solid-cloud-gateway/src/main/resources/application.yml"));
-        PropertySource<?> gwNacos = loadYaml(loader, "gw-nacos",
-                serverRoot.resolve("deploy/nacos/ateng-solid-cloud-gateway.yaml"));
+        Path gwBasePath = serverRoot.resolve("ateng-solid-cloud/ateng-solid-cloud-gateway/src/main/resources/application.yml");
+        Path gwNacosPath = serverRoot.resolve("deploy/nacos/ateng-solid-cloud-gateway.yaml");
+        PropertySource<?> gwBase = loadYaml(loader, "gw-base", gwBasePath);
+        PropertySource<?> gwNacos = loadYaml(loader, "gw-nacos", gwNacosPath);
 
         for (PropertySource<?> ps : List.of(gwBase, gwNacos)) {
             assertThat(ps.getProperty("ateng.cloud.gateway.crypto.exclude-paths[0]")).isEqualTo("/.well-known/*");
             assertThat(ps.getProperty("ateng.cloud.gateway.crypto.exclude-paths[1]")).isEqualTo("/oauth2/*");
             assertThat(ps.getProperty("ateng.cloud.gateway.sign.exclude-paths[0]")).isEqualTo("/.well-known/*");
             assertThat(ps.getProperty("ateng.cloud.gateway.sign.exclude-paths[1]")).isEqualTo("/oauth2/*");
+        }
+
+        // 校验 crypto/sign 及 exclude-paths 父键已抽离 EXT:SSO_SERVER_CFG 围栏，避免单裁 sso-server 时误删其他扩展排除路径
+        for (Path yamlPath : List.of(gwBasePath, gwNacosPath)) {
+            String rawYaml = Files.readString(yamlPath, StandardCharsets.UTF_8);
+            String withoutSsoFence = rawYaml.replaceAll(
+                    "(?s)# === EXT:SSO_SERVER_CFG:START ===.*?# === EXT:SSO_SERVER_CFG:END ===", "");
+            assertThat(withoutSsoFence)
+                    .as("剔除 EXT:SSO_SERVER_CFG 围栏后 %s 必须保留 crypto/sign 父键与 exclude-paths", yamlPath.getFileName())
+                    .containsPattern("(?m)^      crypto:\\s*$")
+                    .containsPattern("(?m)^      sign:\\s*$")
+                    .containsPattern("(?m)^        exclude-paths:\\s*$");
         }
 
         NacosRouteDefinitionRepository repository = new NacosRouteDefinitionRepository(

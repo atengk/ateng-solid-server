@@ -234,6 +234,14 @@ ateng:
           - rawSecret
           - refresh_token
           - access_token
+          - apiV3Key
+          - privateKey
+          - alipayPublicKey
+          - wechatPayPublicKey
+          - appCertContent
+          - alipayCertContent
+          - alipayRootCertContent
+          - mockSecret
       security-headers:
         enabled: true
         content-type-options: true
@@ -259,6 +267,11 @@ ateng:
         enabled: true
         key-prefix: "${SOLID_REDIS_KEY_PREFIX:solid:}idempotent:"
         fail-open: true
+      # === EXT:PAY_CFG:START ===
+      xss:
+        exclude-urls:
+          - /public/ext/pay/notify/**
+      # === EXT:PAY_CFG:END ===
     async:
       wait-for-tasks-to-complete-on-shutdown: true
       await-termination: 15s
