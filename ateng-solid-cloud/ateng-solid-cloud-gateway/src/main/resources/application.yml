@@ -196,6 +196,28 @@ spring:
           metadata:
             response-timeout: 60000
         # === EXT:WORKFLOW_CFG:END ===
+        # === EXT:PAY_CFG:START ===
+        - id: solid-ext-pay-notify
+          uri: lb://ateng-solid-cloud-system
+          order: -10
+          predicates:
+            - Path=/public/ext/pay/notify/**
+          filters:
+            - name: RequestRateLimiter
+              args:
+                key-resolver: "#{@apiKeyResolver}"
+                redis-rate-limiter.replenishRate: ${SOLID_EXT_PAY_NOTIFY_GW_REPLENISH:50}
+                redis-rate-limiter.burstCapacity: ${SOLID_EXT_PAY_NOTIFY_GW_BURST:150}
+          metadata:
+            response-timeout: 15000
+        - id: solid-ext-pay-admin
+          uri: lb://ateng-solid-cloud-system
+          order: 0
+          predicates:
+            - Path=/admin/ext/pay/**
+          metadata:
+            response-timeout: 30000
+        # === EXT:PAY_CFG:END ===
         - id: solid-auth-online
           uri: lb://ateng-solid-cloud-auth
           order: -10
@@ -320,6 +342,9 @@ ateng:
           - /.well-known/*
           - /oauth2/*
           # === EXT:SSO_SERVER_CFG:END ===
+          # === EXT:PAY_CFG:START ===
+          - /public/ext/pay/notify/**
+          # === EXT:PAY_CFG:END ===
         # === EXT:SCREEN_CFG:START ===
         ws-ticket:
           enabled: false
@@ -330,12 +355,18 @@ ateng:
           - /.well-known/*
           - /oauth2/*
           # === EXT:SSO_SERVER_CFG:END ===
+          # === EXT:PAY_CFG:START ===
+          - /public/ext/pay/notify/**
+          # === EXT:PAY_CFG:END ===
       sign:
         exclude-paths:
           # === EXT:SSO_SERVER_CFG:START ===
           - /.well-known/*
           - /oauth2/*
           # === EXT:SSO_SERVER_CFG:END ===
+          # === EXT:PAY_CFG:START ===
+          - /public/ext/pay/notify/**
+          # === EXT:PAY_CFG:END ===
       tenant:
         enabled: true
         header-name: X-Tenant-Id

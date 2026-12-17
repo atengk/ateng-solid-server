@@ -3,6 +3,7 @@ package io.github.atengk.solid.ext.pay.autoconfigure;
 import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
 import io.github.atengk.boot.mybatisplus.properties.MybatisPlusProperties;
 import io.github.atengk.boot.pay.core.PayTemplate;
+import io.github.atengk.boot.pay.core.bill.PayBillParser;
 import io.github.atengk.boot.pay.core.callback.PayCallbackHandler;
 import io.github.atengk.boot.pay.core.lock.PayLockManager;
 import io.github.atengk.boot.pay.core.merchant.NamedMerchantRegistry;
@@ -19,6 +20,7 @@ import io.github.atengk.solid.ext.pay.controller.PayMerchantController;
 import io.github.atengk.solid.ext.pay.controller.PayNotifyLogController;
 import io.github.atengk.solid.ext.pay.controller.PayOrderController;
 import io.github.atengk.solid.ext.pay.controller.PayPublicNotifyController;
+import io.github.atengk.solid.ext.pay.controller.PayReconcileController;
 import io.github.atengk.solid.ext.pay.controller.PayRefundController;
 import io.github.atengk.solid.ext.pay.controller.PaySandboxController;
 import io.github.atengk.solid.ext.pay.guard.ExtPayProdFailFastGuard;
@@ -26,21 +28,26 @@ import io.github.atengk.solid.ext.pay.listener.ExtPayCallbackListener;
 import io.github.atengk.solid.ext.pay.mapper.ExtPayMerchantMapper;
 import io.github.atengk.solid.ext.pay.mapper.ExtPayNotifyLogMapper;
 import io.github.atengk.solid.ext.pay.mapper.ExtPayOrderMapper;
+import io.github.atengk.solid.ext.pay.mapper.ExtPayReconcileBatchMapper;
+import io.github.atengk.solid.ext.pay.mapper.ExtPayReconcileDiffMapper;
 import io.github.atengk.solid.ext.pay.mapper.ExtPayRefundMapper;
 import io.github.atengk.solid.ext.pay.properties.SolidExtPayProperties;
 import io.github.atengk.solid.ext.pay.provider.ExtPayMerchantConfigProvider;
 import io.github.atengk.solid.ext.pay.scheduler.PayNotifyLogCleanupScheduler;
 import io.github.atengk.solid.ext.pay.scheduler.PayOrderExpireScanScheduler;
+import io.github.atengk.solid.ext.pay.scheduler.PayReconcileScheduler;
 import io.github.atengk.solid.ext.pay.scheduler.PaySchedulerLock;
 import io.github.atengk.solid.ext.pay.service.PayGatewayServiceImpl;
 import io.github.atengk.solid.ext.pay.service.PayMerchantService;
 import io.github.atengk.solid.ext.pay.service.PayNotifyService;
+import io.github.atengk.solid.ext.pay.service.PayReconcileService;
 import io.github.atengk.solid.ext.pay.service.PaySandboxService;
 import io.github.atengk.solid.ext.pay.service.PayTradeAdminService;
 import io.github.atengk.solid.ext.pay.service.PayTradeSettlementService;
 import io.github.atengk.solid.ext.pay.support.ExtPayMerchantCacheCoordinator;
 import io.github.atengk.solid.ext.pay.support.ExtPayMerchantEvictRegistrar;
 import io.github.atengk.solid.ext.pay.support.ExtPayWebhookEventDescriptor;
+import io.github.atengk.solid.ext.pay.support.MockPayBillGenerator;
 import io.github.atengk.solid.ext.pay.support.MockPayChannelExecutor;
 import io.github.atengk.solid.ext.pay.support.PayLockSupport;
 import io.github.atengk.solid.ext.pay.support.PayMerchantCodec;
@@ -91,6 +98,7 @@ import java.time.Clock;
         PayOrderController.class,
         PayRefundController.class,
         PayNotifyLogController.class,
+        PayReconcileController.class,
         PaySandboxController.class,
         PayPublicNotifyController.class
 })
@@ -340,6 +348,56 @@ public class ExtPayAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    public PayBillParser payBillParser() {
+        return new PayBillParser();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MockPayBillGenerator mockPayBillGenerator() {
+        return new MockPayBillGenerator();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public PayReconcileService payReconcileService(
+            ExtPayMerchantMapper merchantMapper,
+            ExtPayOrderMapper orderMapper,
+            ExtPayRefundMapper refundMapper,
+            ExtPayReconcileBatchMapper batchMapper,
+            ExtPayReconcileDiffMapper diffMapper,
+            MockPayBillGenerator mockBillGenerator,
+            PayGatewayServiceImpl payGatewayService,
+            PayTradeSettlementService settlementService,
+            SolidExtPayProperties properties,
+            Environment environment,
+            PlatformTransactionManager transactionManager,
+            ObjectProvider<PayTemplate> payTemplateProvider,
+            ObjectProvider<PayBillParser> billParserProvider,
+            ObjectProvider<SolidTenantProperties> tenantPropertiesProvider,
+            ObjectProvider<Clock> clockProvider
+    ) {
+        return new PayReconcileService(
+                merchantMapper,
+                orderMapper,
+                refundMapper,
+                batchMapper,
+                diffMapper,
+                mockBillGenerator,
+                payGatewayService,
+                settlementService,
+                properties,
+                environment,
+                transactionManager,
+                payTemplateProvider,
+                billParserProvider,
+                tenantPropertiesProvider,
+                clockProvider.getIfAvailable(Clock::systemDefaultZone)
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
     public PaySandboxService paySandboxService(
             ExtPayMerchantMapper merchantMapper,
             ExtPayOrderMapper orderMapper,
@@ -447,6 +505,24 @@ public class ExtPayAutoConfiguration {
         ) {
             return new PayNotifyLogCleanupScheduler(
                     notifyLogMapper,
+                    properties,
+                    schedulerLockProvider,
+                    clockProvider.getIfAvailable(Clock::systemDefaultZone)
+            );
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        public PayReconcileScheduler payReconcileScheduler(
+                ExtPayMerchantMapper merchantMapper,
+                PayReconcileService reconcileService,
+                SolidExtPayProperties properties,
+                ObjectProvider<PaySchedulerLock> schedulerLockProvider,
+                ObjectProvider<Clock> clockProvider
+        ) {
+            return new PayReconcileScheduler(
+                    merchantMapper,
+                    reconcileService,
                     properties,
                     schedulerLockProvider,
                     clockProvider.getIfAvailable(Clock::systemDefaultZone)

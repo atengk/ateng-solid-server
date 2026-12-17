@@ -104,9 +104,13 @@ class GatewayYamlBaselineTest {
                 .isEqualTo("/.well-known/*");
         assertThat(base.getProperty("ateng.cloud.gateway.security.anonymous-only-paths[4]"))
                 .isEqualTo("/oauth2/*");
-        assertThat(base.getProperty("ateng.cloud.gateway.security.anonymous-only-paths[5]"))
-                .isNull();
         // === EXT:SSO_SERVER_CFG:END ===
+        // === EXT:PAY_CFG:START ===
+        assertThat(base.getProperty("ateng.cloud.gateway.security.anonymous-only-paths[5]"))
+                .isEqualTo("/public/ext/pay/notify/**");
+        assertThat(base.getProperty("ateng.cloud.gateway.security.anonymous-only-paths[6]"))
+                .isNull();
+        // === EXT:PAY_CFG:END ===
         assertThat(base.getProperty("ateng.cloud.gateway.security.ws-ticket.enabled")).isEqualTo(false);
         assertThat(base.getProperty("ateng.cloud.gateway.websocket.max-frame-payload-length")).isEqualTo("512KB");
         assertThat(base.getProperty("ateng.cloud.gateway.websocket.proxy-ping")).isEqualTo(true);

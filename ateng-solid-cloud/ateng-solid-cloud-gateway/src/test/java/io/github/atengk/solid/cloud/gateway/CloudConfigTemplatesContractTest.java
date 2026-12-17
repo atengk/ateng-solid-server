@@ -412,12 +412,15 @@ class CloudConfigTemplatesContractTest {
         // === EXT:OPEN_PLATFORM_CFG:START ===
         // === EXT:SCREEN_CFG:START ===
         // === EXT:SSO_SERVER_CFG:START ===
+        // === EXT:PAY_CFG:START ===
         assertListEquals(gw, "ateng.cloud.gateway.security.anonymous-only-paths",
                 "/open/**",
                 "/admin/ext/screen/ws",
                 "/public/ext/screen/**",
                 "/.well-known/*",
-                "/oauth2/*");
+                "/oauth2/*",
+                "/public/ext/pay/notify/**");
+        // === EXT:PAY_CFG:END ===
         // === EXT:SSO_SERVER_CFG:END ===
         // === EXT:SCREEN_CFG:END ===
         // === EXT:OPEN_PLATFORM_CFG:END ===
