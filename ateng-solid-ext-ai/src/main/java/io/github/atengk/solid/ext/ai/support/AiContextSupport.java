@@ -6,6 +6,8 @@ import com.baomidou.mybatisplus.core.toolkit.support.ColumnCache;
 import com.baomidou.mybatisplus.core.toolkit.support.LambdaMeta;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.atengk.boot.core.code.CommonResultCode;
 import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.boot.core.exception.BusinessException;
@@ -17,8 +19,12 @@ import org.springframework.core.env.Environment;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -56,6 +62,8 @@ public final class AiContextSupport {
     public static final char LIKE_ESCAPE_CHAR = '!';
 
     private static final Pattern CODE_PATTERN = Pattern.compile("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$");
+    private static final TypeReference<List<Long>> LONG_LIST_TYPE = new TypeReference<>() {
+    };
 
     private AiContextSupport() {
     }
@@ -232,6 +240,129 @@ public final class AiContextSupport {
                 ? Collections.emptyList()
                 : source.stream().map(mapper).toList();
         return PageResult.of(mapped, page.getTotal(), page.getCurrent(), page.getSize(), page.getPages());
+    }
+
+    /**
+     * 规范化并校验原始上传文件名（剥离目录路径，拦截空字节、换行符及路径穿越序列）。
+     *
+     * @param rawFilename 客户端原始文件名
+     * @return 净化后的单级安全文件名
+     */
+    public static String sanitizeFilename(String rawFilename) {
+        String trimmed = trimToNull(rawFilename);
+        if (trimmed == null) {
+            throw new BusinessException(CommonResultCode.BAD_REQUEST, "上传文件名不能为空");
+        }
+        if (trimmed.contains("..") || trimmed.indexOf('\0') >= 0
+                || trimmed.indexOf('\r') >= 0 || trimmed.indexOf('\n') >= 0) {
+            throw new BusinessException(CommonResultCode.BAD_REQUEST, "上传文件名包含非法路径或控制字符");
+        }
+        int slashIdx = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
+        String baseName = slashIdx >= 0 ? trimmed.substring(slashIdx + 1).trim() : trimmed;
+        if (baseName.isEmpty() || baseName.length() > 255) {
+            throw new BusinessException(CommonResultCode.BAD_REQUEST, "上传文件名长度不合法");
+        }
+        return baseName;
+    }
+
+    /**
+     * 提取规范化小写文件扩展名（不含点号；无扩展名返回空字符串）。
+     *
+     * @param safeFilename 文件名
+     * @return 小写扩展名
+     */
+    public static String extractExtension(String safeFilename) {
+        if (!StringUtils.hasText(safeFilename)) {
+            return "";
+        }
+        int dotIdx = safeFilename.lastIndexOf('.');
+        if (dotIdx <= 0 || dotIdx == safeFilename.length() - 1) {
+            return "";
+        }
+        return safeFilename.substring(dotIdx + 1).trim().toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * 计算字节数组小写十六进制 SHA-256 摘要。
+     *
+     * @param bytes 原始字节数组
+     * @return 64 位小写 SHA-256 字符串
+     */
+    public static String sha256Hex(byte[] bytes) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hashed = digest.digest(bytes != null ? bytes : new byte[0]);
+            return HexFormat.of().formatHex(hashed);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("当前 JVM 缺少 SHA-256 摘要算法实现", ex);
+        }
+    }
+
+    /**
+     * 计算 UTF-8 文本的小写十六进制 SHA-256 摘要。
+     *
+     * @param text 原始字符串
+     * @return 64 位小写 SHA-256 字符串
+     */
+    public static String sha256Hex(String text) {
+        return sha256Hex((text != null ? text : "").getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * 解析数据库存储的正整数主键 JSON 数组（自动去重保序并过滤非法非正 ID）。
+     *
+     * @param objectMapper JSON 序列化器
+     * @param rawJson      原始 JSON 字符串
+     * @return 规范主键集合（空值返回不可变空集合）
+     */
+    public static List<Long> parseIdListJson(ObjectMapper objectMapper, String rawJson) {
+        if (objectMapper == null || !StringUtils.hasText(rawJson)) {
+            return Collections.emptyList();
+        }
+        try {
+            List<Long> parsed = objectMapper.readValue(rawJson, LONG_LIST_TYPE);
+            return normalizePositiveIds(parsed);
+        } catch (Exception ex) {
+            return Collections.emptyList();
+        }
+    }
+
+    /**
+     * 将正整数主键集合归一化去重并序列化为 JSON 数组字符串（空集合返回 {@code null}）。
+     *
+     * @param objectMapper JSON 序列化器
+     * @param ids          主键集合
+     * @return JSON 数组字符串或 {@code null}
+     */
+    public static String toIdListJson(ObjectMapper objectMapper, List<Long> ids) {
+        List<Long> clean = normalizePositiveIds(ids);
+        if (clean.isEmpty() || objectMapper == null) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(clean);
+        } catch (Exception ex) {
+            throw new IllegalStateException("序列化主键数组 JSON 失败", ex);
+        }
+    }
+
+    /**
+     * 清洗并去重保序正整数主键集合。
+     *
+     * @param ids 原始主键集合
+     * @return 去重后的正整数列表（无有效元素返回空集合）
+     */
+    public static List<Long> normalizePositiveIds(List<Long> ids) {
+        if (CollectionUtils.isEmpty(ids)) {
+            return Collections.emptyList();
+        }
+        Set<Long> unique = new LinkedHashSet<>(ids.size());
+        for (Long id : ids) {
+            if (id != null && id > 0L) {
+                unique.add(id);
+            }
+        }
+        return unique.isEmpty() ? Collections.emptyList() : List.copyOf(unique);
     }
 
     private static String escapeLikePattern(String rawValue) {

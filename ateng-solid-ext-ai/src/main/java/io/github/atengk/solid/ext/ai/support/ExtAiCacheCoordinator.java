@@ -5,6 +5,7 @@ import io.github.atengk.boot.ai.registry.AiModelRegistry;
 import io.github.atengk.boot.ai.registry.EmbeddingModelRegistry;
 import io.github.atengk.boot.core.util.JsonUtil;
 import io.github.atengk.solid.ext.ai.provider.ExtAiModelProvider;
+import io.github.atengk.solid.ext.ai.rag.DbBoundedVectorIndexCache;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -30,23 +31,45 @@ public class ExtAiCacheCoordinator {
 
     private static final String KIND_MODEL = "MODEL";
     private static final String KIND_PROMPT = "PROMPT";
+    private static final String KIND_KB = "KB";
 
     private final ObjectProvider<AiModelRegistry> aiModelRegistryProvider;
     private final ObjectProvider<EmbeddingModelRegistry> embeddingModelRegistryProvider;
     private final ObjectProvider<PromptRegistry> promptRegistryProvider;
     private final ObjectProvider<StringRedisTemplate> redisTemplateProvider;
+    private final ObjectProvider<DbBoundedVectorIndexCache> kbIndexCacheProvider;
     private final String instanceId = UUID.randomUUID().toString();
 
+    /**
+     * 向后兼容 4 参数构造方法（未装配知识库缓存提供者时仅驱逐模型与提示词注册表）。
+     */
     public ExtAiCacheCoordinator(
             ObjectProvider<AiModelRegistry> aiModelRegistryProvider,
             ObjectProvider<EmbeddingModelRegistry> embeddingModelRegistryProvider,
             ObjectProvider<PromptRegistry> promptRegistryProvider,
             ObjectProvider<StringRedisTemplate> redisTemplateProvider
     ) {
+        this(
+                aiModelRegistryProvider,
+                embeddingModelRegistryProvider,
+                promptRegistryProvider,
+                redisTemplateProvider,
+                null
+        );
+    }
+
+    public ExtAiCacheCoordinator(
+            ObjectProvider<AiModelRegistry> aiModelRegistryProvider,
+            ObjectProvider<EmbeddingModelRegistry> embeddingModelRegistryProvider,
+            ObjectProvider<PromptRegistry> promptRegistryProvider,
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+            ObjectProvider<DbBoundedVectorIndexCache> kbIndexCacheProvider
+    ) {
         this.aiModelRegistryProvider = aiModelRegistryProvider;
         this.embeddingModelRegistryProvider = embeddingModelRegistryProvider;
         this.promptRegistryProvider = promptRegistryProvider;
         this.redisTemplateProvider = redisTemplateProvider;
+        this.kbIndexCacheProvider = kbIndexCacheProvider;
     }
 
     /**
@@ -82,6 +105,22 @@ public class ExtAiCacheCoordinator {
     }
 
     /**
+     * 在当前事务提交后（无活跃事务时立即）驱逐本机及全集群指定知识库的内存向量与 BM25 分片缓存。
+     *
+     * @param tenantId 所属租户主键
+     * @param kbId     知识库主键
+     */
+    public void evictKbAfterCommit(Long tenantId, Long kbId) {
+        if (tenantId == null || kbId == null) {
+            return;
+        }
+        runAfterCommit(() -> {
+            evictKbLocalOnly(tenantId, kbId);
+            publish(new AiEvictMessage(instanceId, KIND_KB, null, null, null, false, tenantId, kbId));
+        });
+    }
+
+    /**
      * 处理来自 Redis Pub/Sub 的跨节点驱逐消息（自动跳过自身实例发出的回环消息）。
      *
      * @param rawJson Pub/Sub JSON 消息体
@@ -99,6 +138,8 @@ public class ExtAiCacheCoordinator {
                 evictModelLocalOnly(msg.modelId());
             } else if (KIND_PROMPT.equals(msg.kind()) && StringUtils.hasText(msg.promptCode())) {
                 evictPromptLocalOnly(msg.scope(), msg.promptCode(), msg.platformShared());
+            } else if (KIND_KB.equals(msg.kind()) && msg.tenantId() != null && msg.kbId() != null) {
+                evictKbLocalOnly(msg.tenantId(), msg.kbId());
             }
         } catch (Exception ex) {
             log.warn("解析 AI 集群热驱逐消息失败: payload={}, error={}", rawJson, ex.getMessage());
@@ -151,6 +192,15 @@ public class ExtAiCacheCoordinator {
         }
     }
 
+    private void evictKbLocalOnly(Long tenantId, Long kbId) {
+        DbBoundedVectorIndexCache kbCache = kbIndexCacheProvider != null
+                ? kbIndexCacheProvider.getIfAvailable()
+                : null;
+        if (kbCache != null) {
+            kbCache.evictKb(tenantId, kbId);
+        }
+    }
+
     private void publish(AiEvictMessage message) {
         StringRedisTemplate redisTemplate = redisTemplateProvider != null
                 ? redisTemplateProvider.getIfAvailable()
@@ -166,14 +216,16 @@ public class ExtAiCacheCoordinator {
     }
 
     /**
-     * 跨节点 AI 注册表热驱逐消息载荷。
+     * 跨节点 AI 注册表与知识库分片缓存热驱逐消息载荷。
      *
      * @param instanceId     发送节点实例标识
-     * @param kind           驱逐类型（MODEL / PROMPT）
+     * @param kind           驱逐类型（MODEL / PROMPT / KB）
      * @param modelId        模型主键
      * @param scope          提示词作用域
      * @param promptCode     提示词编码
      * @param platformShared 是否同步失效平台共享全局域
+     * @param tenantId       知识库所属租户主键
+     * @param kbId           知识库主键
      */
     public record AiEvictMessage(
             String instanceId,
@@ -181,7 +233,23 @@ public class ExtAiCacheCoordinator {
             Long modelId,
             String scope,
             String promptCode,
-            boolean platformShared
+            boolean platformShared,
+            Long tenantId,
+            Long kbId
     ) {
+
+        /**
+         * 向后兼容 6 参数构造器（用于模型与提示词驱逐事件）。
+         */
+        public AiEvictMessage(
+                String instanceId,
+                String kind,
+                Long modelId,
+                String scope,
+                String promptCode,
+                boolean platformShared
+        ) {
+            this(instanceId, kind, modelId, scope, promptCode, platformShared, null, null);
+        }
     }
 }
