@@ -9,8 +9,12 @@ import io.github.atengk.boot.i18n.core.DynamicMessageSource;
 import io.github.atengk.boot.i18n.spi.I18nMessageLoader;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
 import io.github.atengk.solid.common.spi.extension.ExtensionFlywayConventions;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.atengk.solid.ext.i18n.codec.I18nJsonCodec;
 import io.github.atengk.solid.ext.i18n.controller.I18nCacheController;
 import io.github.atengk.solid.ext.i18n.controller.I18nLanguageController;
+import io.github.atengk.solid.ext.i18n.controller.I18nMessageController;
+import io.github.atengk.solid.ext.i18n.controller.I18nMessageTransferController;
 import io.github.atengk.solid.ext.i18n.controller.I18nPublicController;
 import io.github.atengk.solid.ext.i18n.controller.I18nWebOperatorResolver;
 import io.github.atengk.solid.ext.i18n.loader.DbI18nMessageLoader;
@@ -22,9 +26,15 @@ import io.github.atengk.solid.ext.i18n.runtime.descriptor.SolidI18nExtensionDesc
 import io.github.atengk.solid.ext.i18n.runtime.properties.SolidExtI18nProperties;
 import io.github.atengk.solid.ext.i18n.service.I18nCacheRefreshService;
 import io.github.atengk.solid.ext.i18n.service.I18nLanguageService;
+import io.github.atengk.solid.ext.i18n.service.I18nMessageBatchPersistHelper;
+import io.github.atengk.solid.ext.i18n.service.I18nMessageService;
+import io.github.atengk.solid.ext.i18n.service.I18nMessageTransferService;
 import io.github.atengk.solid.ext.i18n.service.I18nPublicService;
 import io.github.atengk.solid.ext.i18n.support.I18nCacheSyncSupport;
+import io.github.atengk.solid.ext.i18n.support.I18nImportFeedbackStore;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
+import org.springframework.core.env.Environment;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -41,7 +51,7 @@ import java.util.Set;
  * {@code ext-i18n} 企业动态多语言国际化治理主扩展自动装配入口。
  *
  * <p>仅在 {@code ateng.solid.ext.i18n.enabled=true} 时激活，注册双库 Flyway {@code ext_i18n}（顺位 {@code 240}）、
- * 平台全局语种表多租户忽略规则、权威数据库 {@link I18nMessageLoader}、启动预热器以及语种/公开/刷新缓存端点。</p>
+ * 平台全局语种表多租户忽略规则、权威数据库 {@link I18nMessageLoader}、启动预热器以及语种/词条治理/导入导出/公开/刷新缓存端点。</p>
  *
  * @author Ateng
  * @since 2026-12-17
@@ -59,7 +69,9 @@ import java.util.Set;
 @Import({
         I18nPublicController.class,
         I18nLanguageController.class,
-        I18nCacheController.class
+        I18nCacheController.class,
+        I18nMessageController.class,
+        I18nMessageTransferController.class
 })
 public class ExtI18nAutoConfiguration {
 
@@ -175,5 +187,67 @@ public class ExtI18nAutoConfiguration {
             I18nCacheSyncSupport cacheSyncSupport
     ) {
         return new I18nCacheRefreshService(languageMapper, messageMapper, cacheSyncSupport);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public I18nJsonCodec i18nJsonCodec(ObjectProvider<ObjectMapper> objectMapperProvider) {
+        return new I18nJsonCodec(objectMapperProvider.getIfAvailable(ObjectMapper::new));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public I18nImportFeedbackStore i18nImportFeedbackStore(
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+            ObjectProvider<ObjectMapper> objectMapperProvider,
+            Environment environment
+    ) {
+        return new I18nImportFeedbackStore(
+                redisTemplateProvider,
+                objectMapperProvider.getIfAvailable(ObjectMapper::new),
+                environment
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public I18nMessageBatchPersistHelper i18nMessageBatchPersistHelper(
+            ExtI18nMessageMapper messageMapper,
+            I18nCacheSyncSupport cacheSyncSupport
+    ) {
+        return new I18nMessageBatchPersistHelper(messageMapper, cacheSyncSupport);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public I18nMessageService i18nMessageService(
+            ExtI18nLanguageMapper languageMapper,
+            ExtI18nMessageMapper messageMapper,
+            SolidExtI18nProperties properties,
+            I18nCacheSyncSupport cacheSyncSupport
+    ) {
+        return new I18nMessageService(languageMapper, messageMapper, properties, cacheSyncSupport);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public I18nMessageTransferService i18nMessageTransferService(
+            I18nMessageService messageService,
+            I18nMessageBatchPersistHelper batchPersistHelper,
+            I18nJsonCodec jsonCodec,
+            I18nImportFeedbackStore feedbackStore,
+            ExtI18nLanguageMapper languageMapper,
+            ExtI18nMessageMapper messageMapper,
+            SolidExtI18nProperties properties
+    ) {
+        return new I18nMessageTransferService(
+                messageService,
+                batchPersistHelper,
+                jsonCodec,
+                feedbackStore,
+                languageMapper,
+                messageMapper,
+                properties
+        );
     }
 }

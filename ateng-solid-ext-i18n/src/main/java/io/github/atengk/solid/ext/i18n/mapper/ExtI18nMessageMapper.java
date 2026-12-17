@@ -1,18 +1,18 @@
 package io.github.atengk.solid.ext.i18n.mapper;
 
-import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import io.github.atengk.boot.mybatisplus.mapper.AtengBaseMapper;
 import io.github.atengk.solid.ext.i18n.entity.ExtI18nMessage;
 import org.apache.ibatis.annotations.Select;
 
 import java.util.List;
 
 /**
- * 多语言词条表 {@code ext_i18n_message} 数据访问接口。
+ * 多语言词条表 {@code ext_i18n_message} 数据访问接口（继承 {@link AtengBaseMapper} 以支持真批量与物理删除操作）。
  *
  * @author Ateng
  * @since 2026-12-17
  */
-public interface ExtI18nMessageMapper extends BaseMapper<ExtI18nMessage> {
+public interface ExtI18nMessageMapper extends AtengBaseMapper<ExtI18nMessage> {
 
     /**
      * 查询所有持有有效启用覆写或自建词条的非平台租户主键列表（用于启动预热与手动刷新缓存）。
