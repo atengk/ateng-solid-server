@@ -407,7 +407,8 @@ class CloudConfigTemplatesContractTest {
                 "/admin/ext/auth-otp/send",
                 "/admin/ext/auth-social/authorize",
                 "/admin/ext/auth-social/callback",
-                "/admin/ext/auth-mfa/setup/**"
+                "/admin/ext/auth-mfa/setup/**",
+                "/public/ext/i18n/**"
         );
         // === EXT:OPEN_PLATFORM_CFG:START ===
         // === EXT:SCREEN_CFG:START ===

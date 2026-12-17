@@ -82,7 +82,8 @@ class GatewayYamlBaselineTest {
                 "/admin/ext/auth-otp/send",
                 "/admin/ext/auth-social/authorize",
                 "/admin/ext/auth-social/callback",
-                "/admin/ext/auth-mfa/setup/**"
+                "/admin/ext/auth-mfa/setup/**",
+                "/public/ext/i18n/**"
         );
         for (int i = 0; i < expectedExcludePaths.size(); i++) {
             assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[" + i + "]"))
@@ -110,6 +111,14 @@ class GatewayYamlBaselineTest {
         assertThat(readPropertyList(base, "ateng.cloud.gateway.security.anonymous-only-paths"))
                 .contains("/public/ext/pay/notify/**");
         // === EXT:PAY_CFG:END ===
+        // === EXT:I18N_CFG:START ===
+        assertThat(readPropertyList(base, "ateng.cloud.gateway.security.anonymous-only-paths"))
+                .doesNotContain("/public/ext/i18n/**");
+        assertThat(readPropertyList(base, "ateng.cloud.gateway.crypto.exclude-paths"))
+                .contains("/public/ext/i18n/**");
+        assertThat(readPropertyList(base, "ateng.cloud.gateway.sign.exclude-paths"))
+                .contains("/public/ext/i18n/**");
+        // === EXT:I18N_CFG:END ===
         assertThat(base.getProperty("ateng.cloud.gateway.rate-limiter.enabled"))
                 .isEqualTo("${SOLID_GATEWAY_RATE_LIMITER_ENABLED:true}");
         // === EXT:OPEN_PLATFORM_CFG:START ===
