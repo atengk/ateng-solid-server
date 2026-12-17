@@ -544,6 +544,11 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.solid.ext.pay.allow-mock-in-prod", "${SOLID_EXT_PAY_ALLOW_MOCK_IN_PROD:false}"),
                 Map.entry("ateng.solid.ext.pay.public-notify-base-url", "${SOLID_EXT_PAY_PUBLIC_NOTIFY_BASE_URL:https://pay-notify.example.com}"),
                 // === EXT:PAY_CFG:END ===
+                // === EXT:DOCUMENT_CFG:START ===
+                Map.entry("ateng.solid.ext.document.enabled", "${SOLID_EXT_DOCUMENT_ENABLED:false}"),
+                Map.entry("ateng.solid.ext.document.upload-mode", "${SOLID_EXT_DOCUMENT_UPLOAD_MODE:AUTO}"),
+                Map.entry("ateng.solid.ext.document.gotenberg.enabled", "${SOLID_DOCUMENT_GOTENBERG_ENABLED:false}"),
+                // === EXT:DOCUMENT_CFG:END ===
                 Map.entry("management.server.port", "${SOLID_SYSTEM_MANAGEMENT_PORT:29102}"),
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,dynamicDatasource,redis")
         ));
@@ -572,7 +577,9 @@ class CloudConfigTemplatesContractTest {
                         "idTokenHint", "id_token_hint", "rawSecret", "refreshToken",
                         "refresh_token", "accessToken", "access_token",
                         "apiV3Key", "privateKey", "alipayPublicKey", "wechatPayPublicKey",
-                        "appCertContent", "alipayCertContent", "alipayRootCertContent", "mockSecret");
+                        "appCertContent", "alipayCertContent", "alipayRootCertContent", "mockSecret",
+                        "sourcePassword", "ownerPassword", "userPassword",
+                        "newOwnerPassword", "newUserPassword", "pdfPassword", "decryptPassword");
         // === EXT:PAY_CFG:START ===
         assertListEquals(system, "ateng.boot.web.xss.exclude-urls", "/public/ext/pay/notify/**");
         // === EXT:PAY_CFG:END ===

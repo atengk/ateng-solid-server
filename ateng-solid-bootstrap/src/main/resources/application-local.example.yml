@@ -133,6 +133,10 @@ ateng:
       # username: ${SOLID_MAIL_USERNAME:user@example.com}
       # password: ${SOLID_MAIL_PASSWORD:YOUR_MAIL_PASSWORD}
     # === EXT:SMS_MAIL_SHARED_CFG:END ===
+    # === EXT:DOCUMENT_SHARED_CFG:START ===
+    # ateng.boot.document.enabled 由 ExtDocument / ExtAi EnvironmentPostProcessor 联合自动推导（默认全关，显式配置优先）；
+    # ateng.boot.document.word.spring-el-enabled 由最高优先级安全基线物理锁死为 false 阻断模板表达式注入
+    # === EXT:DOCUMENT_SHARED_CFG:END ===
     # === EXT:JOB_LOCAL_CFG:START ===
     job:
       local:
@@ -486,6 +490,32 @@ ateng:
         max-trace-query-limit: 50
         redacted-config-keys: []
       # === EXT:AUDIT_DIFF_CFG:END ===
+      # === EXT:DOCUMENT_CFG:START ===
+      document:
+        enabled: ${SOLID_EXT_DOCUMENT_ENABLED:false}
+        upload-mode: ${SOLID_EXT_DOCUMENT_UPLOAD_MODE:AUTO}
+        max-template-bytes: 5242880
+        max-seal-bytes: 2097152
+        max-pdf-input-bytes: 20971520
+        max-pdf-pages: 50
+        max-watermark-text-length: 200
+        watermark-font-path: ${SOLID_EXT_DOCUMENT_WATERMARK_FONT_PATH:}
+        preview-image-max-dpi: 150
+        sync-batch-max-count: 20
+        async-batch-max-count: 200
+        trial-retention-hours: 24
+        standard-retention-days: 7
+        record-retention-days: 180
+        tmp-input-orphan-ttl: 24h
+        cleanup-cron: "0 55 3 * * ?"
+        cleanup-batch-size: 1000
+        download-url-expire-seconds: 300
+        gotenberg:
+          enabled: ${SOLID_DOCUMENT_GOTENBERG_ENABLED:false}
+          base-url: ${SOLID_DOCUMENT_GOTENBERG_URL:}
+          connect-timeout: 5s
+          read-timeout: 60s
+      # === EXT:DOCUMENT_CFG:END ===
     auth:
       # 是否开启登录图形验证码（本地调试可设为 false 免输验证码）
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}
