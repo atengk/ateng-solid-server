@@ -580,7 +580,8 @@ class CloudConfigTemplatesContractTest {
                         "apiV3Key", "privateKey", "alipayPublicKey", "wechatPayPublicKey",
                         "appCertContent", "alipayCertContent", "alipayRootCertContent", "mockSecret",
                         "sourcePassword", "ownerPassword", "userPassword",
-                        "newOwnerPassword", "newUserPassword", "pdfPassword", "decryptPassword");
+                        "newOwnerPassword", "newUserPassword", "pdfPassword", "decryptPassword",
+                        "apiKey", "customHeaders", "customHeadersJson");
         // === EXT:PAY_CFG:START ===
         assertListEquals(system, "ateng.boot.web.xss.exclude-urls", "/public/ext/pay/notify/**");
         // === EXT:PAY_CFG:END ===

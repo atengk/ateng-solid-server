@@ -249,6 +249,9 @@ ateng:
           - newUserPassword
           - pdfPassword
           - decryptPassword
+          - apiKey
+          - customHeaders
+          - customHeadersJson
       security-headers:
         enabled: true
         content-type-options: true

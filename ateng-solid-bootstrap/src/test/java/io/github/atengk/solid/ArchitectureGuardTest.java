@@ -1,6 +1,7 @@
 package io.github.atengk.solid;
 
 import cn.dev33.satoken.annotation.SaCheckLogin;
+import cn.dev33.satoken.annotation.SaCheckPermission;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaAnnotation;
 import com.tngtech.archunit.core.domain.JavaCall;
@@ -368,6 +369,71 @@ class ArchitectureGuardTest {
                     .should().dependOnClassesThat().resideInAPackage(SERVLET_PACKAGE_PREFIX)
                     .allowEmptyShould(true));
 
+    private static final ArchRule COMMON_AI_SPI_PURE_JAVA_RULE = noClasses()
+            .that().resideInAPackage("io.github.atengk.solid.common.spi.ai..")
+            .should().dependOnClassesThat().resideInAnyPackage(
+                    "io.github.atengk.boot.ai..",
+                    "io.github.atengk.boot.milvus..",
+                    "org.springframework.web..",
+                    "com.baomidou..",
+                    "org.apache.dubbo..",
+                    SERVLET_PACKAGE_PREFIX
+            )
+            .allowEmptyShould(true);
+
+    private static final ArchRule EXT_AI_NO_ANONYMOUS_RULE = methods()
+            .that().areDeclaredInClassesThat(CONTROLLER_TYPE)
+            .and(HTTP_MAPPING_METHOD)
+            .should(forbidAnonymousOnExtAiPaths())
+            .allowEmptyShould(true);
+
+    private static final ArchRule EXT_AI_ISOLATION_AND_SECURITY_RULE = CompositeArchRule
+            .of(noClasses()
+                    .that().resideInAPackage("io.github.atengk.solid.ext.ai..")
+                    .should().dependOnClassesThat(otherExtensionPackageExcluding("io.github.atengk.solid.ext.ai"))
+                    .allowEmptyShould(true))
+            .and(noClasses()
+                    .that().resideInAnyPackage(
+                            "io.github.atengk.solid.ext.ai.service..",
+                            "io.github.atengk.solid.ext.ai.support..",
+                            "io.github.atengk.solid.ext.ai.engine..",
+                            "io.github.atengk.solid.ext.ai.rag..",
+                            "io.github.atengk.solid.ext.ai.quota..",
+                            "io.github.atengk.solid.ext.ai.audit..",
+                            "io.github.atengk.solid.ext.ai.scheduler..",
+                            "io.github.atengk.solid.ext.ai.listener..",
+                            "io.github.atengk.solid.ext.ai.autoconfigure..",
+                            "io.github.atengk.solid.ext.ai.env..",
+                            "io.github.atengk.solid.ext.ai.guard.."
+                    )
+                    .should().dependOnClassesThat().resideInAPackage(SERVLET_PACKAGE_PREFIX)
+                    .allowEmptyShould(true))
+            .and(noClasses()
+                    .that().resideInAnyPackage(
+                            "io.github.atengk.solid.ext.ai.service..",
+                            "io.github.atengk.solid.ext.ai.support..",
+                            "io.github.atengk.solid.ext.ai.engine..",
+                            "io.github.atengk.solid.ext.ai.rag..",
+                            "io.github.atengk.solid.ext.ai.quota..",
+                            "io.github.atengk.solid.ext.ai.audit..",
+                            "io.github.atengk.solid.ext.ai.scheduler..",
+                            "io.github.atengk.solid.ext.ai.listener..",
+                            "io.github.atengk.solid.ext.ai.autoconfigure..",
+                            "io.github.atengk.solid.ext.ai.env..",
+                            "io.github.atengk.solid.ext.ai.guard.."
+                    )
+                    .should().dependOnClassesThat()
+                    .haveNameMatching("cn\\.dev33\\.satoken\\.stp\\.StpUtil|io\\.github\\.atengk\\.boot\\.satoken\\.util\\.LoginHelper")
+                    .allowEmptyShould(true))
+            .and(noClasses()
+                    .that().resideInAPackage("io.github.atengk.solid.ext.ai..")
+                    .should().beAnnotatedWith(Anonymous.class)
+                    .allowEmptyShould(true))
+            .and(methods()
+                    .that().areDeclaredInClassesThat().resideInAPackage("io.github.atengk.solid.ext.ai..")
+                    .should().notBeAnnotatedWith(Anonymous.class)
+                    .allowEmptyShould(true));
+
     private static JavaClasses importedClasses;
 
     @BeforeAll
@@ -602,6 +668,24 @@ class ArchitectureGuardTest {
     }
 
     @Test
+    @DisplayName("30. common AI 服务口 SPI 必须保持纯 Java（严禁依赖 ateng-boot-ai/milvus、Web、ORM、Dubbo 或 Servlet）")
+    void commonAiSpiMustRemainPureJava() {
+        COMMON_AI_SPI_PURE_JAVA_RULE.check(importedClasses);
+    }
+
+    @Test
+    @DisplayName("31. 全部映射到 /admin/ext/ai/** 路径的控制器严禁标注 @Anonymous")
+    void extAiControllersMustForbidAnonymous() {
+        EXT_AI_NO_ANONYMOUS_RULE.check(importedClasses);
+    }
+
+    @Test
+    @DisplayName("32. ext-ai 扩展必须保持跨扩展独立、核心包零 Servlet 与零 StpUtil/LoginHelper 且严禁使用 @Anonymous")
+    void extAiMustRemainIsolatedAndCoreNoServletOrSession() {
+        EXT_AI_ISOLATION_AND_SECURITY_RULE.check(importedClasses);
+    }
+
+    @Test
     @DisplayName("守卫自检：规则 5、9、12~18 对正负单点样本必须精确触发或放行（防逻辑空洞与假阳性）")
     void shouldCatchSingleViolationSamplesOnSelfCheck() {
         JavaClasses bootstrapControllerSample = new ClassFileImporter().importClasses(ForbiddenBootstrapController.class);
@@ -789,6 +873,16 @@ class ArchitectureGuardTest {
                 .importClasses(ValidPublicI18nWithAnonymousController.class);
         CONTROLLER_HTTP_MAPPINGS_AUTH_RULE.check(validPublicI18nSample);
         PUBLIC_I18N_PATH_ANONYMOUS_RULE.check(validPublicI18nSample);
+
+        JavaClasses forbiddenExtAiSample = new ClassFileImporter()
+                .importClasses(ForbiddenExtAiAnonymousController.class);
+        assertThatThrownBy(() -> EXT_AI_NO_ANONYMOUS_RULE.check(forbiddenExtAiSample))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses validExtAiSample = new ClassFileImporter()
+                .importClasses(ValidExtAiAuthController.class);
+        CONTROLLER_HTTP_MAPPINGS_AUTH_RULE.check(validExtAiSample);
+        EXT_AI_NO_ANONYMOUS_RULE.check(validExtAiSample);
     }
 
     private static boolean hasHttpMappingAnnotation(Collection<? extends JavaAnnotation<?>> annotations) {
@@ -926,6 +1020,30 @@ class ArchitectureGuardTest {
                     events.add(SimpleConditionEvent.violated(
                             method,
                             String.format("公开多语言映射方法 %s（路径 %s）必须在类或方法上显式标注 @Anonymous",
+                                    method.getFullName(), fullPaths)
+                    ));
+                }
+            }
+        };
+    }
+
+    private static ArchCondition<JavaMethod> forbidAnonymousOnExtAiPaths() {
+        return new ArchCondition<>("禁止映射到 /admin/ext/ai/** 的控制器类或方法标注 @Anonymous") {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                List<String> fullPaths = resolveMethodMappingPaths(method);
+                boolean targetsExtAi = fullPaths.stream()
+                        .anyMatch(path -> "/admin/ext/ai".equals(path)
+                                || path.startsWith("/admin/ext/ai/"));
+                if (!targetsExtAi) {
+                    return;
+                }
+                boolean hasAnonymous = hasAnonymousAnnotation(method.getAnnotations())
+                        || hasAnonymousAnnotation(method.getOwner().getAnnotations());
+                if (hasAnonymous) {
+                    events.add(SimpleConditionEvent.violated(
+                            method,
+                            String.format("AI 中心映射方法 %s（路径 %s）严禁标注 @Anonymous，必须显式鉴权",
                                     method.getFullName(), fullPaths)
                     ));
                 }
@@ -1337,6 +1455,26 @@ class ArchitectureGuardTest {
     private static final class ValidPublicI18nWithAnonymousController {
         @Anonymous
         @GetMapping("/messages/{locale}")
+        public String ok() {
+            return "ok";
+        }
+    }
+
+    @RestController
+    @RequestMapping("/admin/ext/ai/models")
+    private static final class ForbiddenExtAiAnonymousController {
+        @Anonymous
+        @GetMapping("/list")
+        public String leak() {
+            return "bad";
+        }
+    }
+
+    @RestController
+    @RequestMapping("/admin/ext/ai/models")
+    private static final class ValidExtAiAuthController {
+        @SaCheckPermission("ext:ai:model:list")
+        @GetMapping("/list")
         public String ok() {
             return "ok";
         }

@@ -150,6 +150,9 @@ ateng:
           - newUserPassword
           - pdfPassword
           - decryptPassword
+          - apiKey
+          - customHeaders
+          - customHeadersJson
       enum:
         enabled: true
         endpoint-enabled: false

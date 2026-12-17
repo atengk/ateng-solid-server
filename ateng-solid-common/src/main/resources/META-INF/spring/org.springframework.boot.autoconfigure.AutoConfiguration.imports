@@ -1,3 +1,4 @@
+io.github.atengk.solid.common.autoconfigure.AiCommonAutoConfiguration
 io.github.atengk.solid.common.autoconfigure.AuditDiffCommonAutoConfiguration
 io.github.atengk.solid.common.autoconfigure.DocumentCommonAutoConfiguration
 io.github.atengk.solid.common.autoconfigure.I18nCommonAutoConfiguration

@@ -185,6 +185,39 @@ class ResultCodeSegmentTest {
         }
     }
 
+    @Test
+    @DisplayName("ext-ai 独占错误码段 123000~123999 严禁被其他任何模块占用且包内枚举不得越界")
+    void shouldReserveExtAiResultCodeSegmentWithoutConflict() throws ClassNotFoundException {
+        int aiMin = 123_000;
+        int aiMax = 123_999;
+        ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false);
+        scanner.addIncludeFilter(new AssignableTypeFilter(IResultCode.class));
+        for (BeanDefinition candidate : scanner.findCandidateComponents("io.github.atengk")) {
+            Class<?> clazz = Class.forName(candidate.getBeanClassName());
+            if (!clazz.isEnum()) {
+                continue;
+            }
+            String pkg = clazz.getPackageName();
+            boolean belongsToExtAi = "io.github.atengk.solid.ext.ai".equals(pkg)
+                    || pkg.startsWith("io.github.atengk.solid.ext.ai.");
+            IResultCode[] constants = Arrays.stream(clazz.getEnumConstants())
+                    .map(IResultCode.class::cast)
+                    .toArray(IResultCode[]::new);
+            if (belongsToExtAi) {
+                assertSegment(constants, aiMin, aiMax);
+            } else {
+                for (IResultCode item : constants) {
+                    Integer code = item.getCode();
+                    boolean conflictsWithAi = code != null && code >= aiMin && code <= aiMax;
+                    assertThat(conflictsWithAi)
+                            .as("非 ext-ai 枚举 %s.%s 不得占用 AI 独占错误码段 %d~%d（实际码：%s）",
+                                    clazz.getName(), item, aiMin, aiMax, code)
+                            .isFalse();
+                }
+            }
+        }
+    }
+
     private static void assertSegment(IResultCode[] codes, int minInclusive, int maxInclusive) {
         for (IResultCode item : codes) {
             assertThat(item.getCode())
