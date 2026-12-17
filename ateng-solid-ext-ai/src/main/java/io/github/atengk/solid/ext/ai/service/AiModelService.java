@@ -9,7 +9,11 @@ import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.core.model.PageResult;
 import io.github.atengk.solid.common.constant.SolidConstants;
+import io.github.atengk.solid.ext.ai.audit.AiAuditService;
+import io.github.atengk.solid.ext.ai.audit.AiAuditWriteCommand;
 import io.github.atengk.solid.ext.ai.entity.ExtAiModel;
+import io.github.atengk.solid.ext.ai.enums.AiAuditInvokeSource;
+import io.github.atengk.solid.ext.ai.enums.AiAuditStatus;
 import io.github.atengk.solid.ext.ai.enums.AiModelType;
 import io.github.atengk.solid.ext.ai.enums.AiProviderCode;
 import io.github.atengk.solid.ext.ai.enums.ExtAiResultCode;
@@ -28,7 +32,7 @@ import io.github.atengk.solid.ext.ai.vo.AiModelDetailVO;
 import io.github.atengk.solid.ext.ai.vo.AiModelOptionVO;
 import io.github.atengk.solid.ext.ai.vo.AiModelPageItemVO;
 import io.github.atengk.solid.ext.ai.vo.AiModelTestResultVO;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
@@ -47,7 +51,6 @@ import java.util.Map;
  * @author Ateng
  * @since 2026-12-17
  */
-@RequiredArgsConstructor
 public class AiModelService {
 
     private static final Duration MAX_MODEL_TEST_TIMEOUT = Duration.ofSeconds(10);
@@ -58,6 +61,39 @@ public class AiModelService {
     private final AiModelProbeExecutor probeExecutor;
     private final ExtAiCacheCoordinator cacheCoordinator;
     private final SolidExtAiProperties properties;
+    private final ObjectProvider<AiAuditService> auditServiceProvider;
+
+    /**
+     * 向后兼容 6 参数构造方法。
+     */
+    public AiModelService(
+            ExtAiModelMapper modelMapper,
+            AiEndpointSsrfGuard ssrfGuard,
+            AiModelSecretCodec secretCodec,
+            AiModelProbeExecutor probeExecutor,
+            ExtAiCacheCoordinator cacheCoordinator,
+            SolidExtAiProperties properties
+    ) {
+        this(modelMapper, ssrfGuard, secretCodec, probeExecutor, cacheCoordinator, properties, null);
+    }
+
+    public AiModelService(
+            ExtAiModelMapper modelMapper,
+            AiEndpointSsrfGuard ssrfGuard,
+            AiModelSecretCodec secretCodec,
+            AiModelProbeExecutor probeExecutor,
+            ExtAiCacheCoordinator cacheCoordinator,
+            SolidExtAiProperties properties,
+            ObjectProvider<AiAuditService> auditServiceProvider
+    ) {
+        this.modelMapper = modelMapper;
+        this.ssrfGuard = ssrfGuard;
+        this.secretCodec = secretCodec;
+        this.probeExecutor = probeExecutor;
+        this.cacheCoordinator = cacheCoordinator;
+        this.properties = properties;
+        this.auditServiceProvider = auditServiceProvider;
+    }
 
     /**
      * 分页查询当前工作租户可见 AI 模型列表（含本租户自建与平台只读共享模型，绝不出明文密钥）。
@@ -361,7 +397,54 @@ public class AiModelService {
         ExtAiModel existing = requireManageableModel(id, operator);
         String normalizedBaseUrl = ssrfGuard.validateAndNormalizeBaseUrl(existing.getBaseUrl());
         Duration timeout = resolveEffectiveProbeTimeout();
-        return probeExecutor.probe(existing, normalizedBaseUrl, timeout);
+        long startNs = System.nanoTime();
+        try {
+            AiModelTestResultVO result = probeExecutor.probe(existing, normalizedBaseUrl, timeout);
+            long latencyMs = result != null && result.getLatencyMs() != null
+                    ? result.getLatencyMs()
+                    : Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
+            boolean ok = result != null && Boolean.TRUE.equals(result.getReachable());
+            recordModelTestAudit(operator, existing, ok, latencyMs, result != null ? result.getMessage() : null, null);
+            return result;
+        } catch (BusinessException ex) {
+            long latencyMs = Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
+            String code = ex.getResultCode() != null ? String.valueOf(ex.getResultCode().getCode()) : null;
+            recordModelTestAudit(operator, existing, false, latencyMs, null, code + ":" + ex.getMessage());
+            throw ex;
+        } catch (RuntimeException ex) {
+            long latencyMs = Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
+            recordModelTestAudit(operator, existing, false, latencyMs, null, ex.getMessage());
+            throw ex;
+        }
+    }
+
+    private void recordModelTestAudit(
+            AiOperatorContext operator,
+            ExtAiModel model,
+            boolean reachable,
+            long latencyMs,
+            String responseSummary,
+            String errorMessage
+    ) {
+        AiAuditService auditService = auditServiceProvider != null ? auditServiceProvider.getIfAvailable() : null;
+        if (auditService == null || operator == null || model == null) {
+            return;
+        }
+        auditService.recordAudit(AiAuditWriteCommand.builder()
+                .tenantId(operator.workTenantId())
+                .userId(operator.userId())
+                .username(operator.username())
+                .invokeSource(AiAuditInvokeSource.MODEL_TEST)
+                .modelId(model.getId())
+                .modelCode(model.getModelCode())
+                .modelType(model.getModelType())
+                .rawPrompt("PROBE:" + model.getModelIdentifier())
+                .rawResponse(responseSummary)
+                .durationMs(latencyMs)
+                .status(reachable ? AiAuditStatus.SUCCESS : AiAuditStatus.ERROR)
+                .errorCode(reachable ? null : String.valueOf(ExtAiResultCode.AI_MODEL_TEST_FAILED.getCode()))
+                .errorMessage(errorMessage)
+                .build());
     }
 
     private Duration resolveEffectiveProbeTimeout() {

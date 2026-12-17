@@ -13,10 +13,14 @@ import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.storage.template.StorageOperations;
 import io.github.atengk.solid.common.constant.SolidConstants;
+import io.github.atengk.solid.ext.ai.audit.AiAuditService;
+import io.github.atengk.solid.ext.ai.audit.AiAuditWriteCommand;
 import io.github.atengk.solid.ext.ai.entity.ExtAiKb;
 import io.github.atengk.solid.ext.ai.entity.ExtAiKbChunk;
 import io.github.atengk.solid.ext.ai.entity.ExtAiKbDoc;
 import io.github.atengk.solid.ext.ai.entity.ExtAiModel;
+import io.github.atengk.solid.ext.ai.enums.AiAuditInvokeSource;
+import io.github.atengk.solid.ext.ai.enums.AiAuditStatus;
 import io.github.atengk.solid.ext.ai.enums.AiKbDocParseStatus;
 import io.github.atengk.solid.ext.ai.enums.AiKbDocSourceType;
 import io.github.atengk.solid.ext.ai.enums.AiKbFileFormat;
@@ -33,7 +37,6 @@ import io.github.atengk.solid.ext.ai.properties.SolidExtAiProperties;
 import io.github.atengk.solid.ext.ai.provider.ExtAiModelProvider;
 import io.github.atengk.solid.ext.ai.support.AiKbDocSecurityGuard;
 import io.github.atengk.solid.ext.ai.support.ExtAiCacheCoordinator;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
@@ -59,7 +62,6 @@ import java.util.UUID;
  * @since 2026-12-17
  */
 @Slf4j
-@RequiredArgsConstructor
 public class AiKbIngestionExecutor {
 
     private static final int EMBED_BATCH_SIZE = 32;
@@ -78,7 +80,80 @@ public class AiKbIngestionExecutor {
     private final ObjectMapper objectMapper;
     private final ObjectProvider<StorageOperations> storageOperationsProvider;
     private final ObjectProvider<EmbeddingModelRegistry> embeddingRegistryProvider;
+    private final ObjectProvider<AiAuditService> auditServiceProvider;
     private final String nodeId = "kb-node-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+
+    /**
+     * 向后兼容 14 参数构造方法。
+     */
+    public AiKbIngestionExecutor(
+            ThreadPoolTaskExecutor ingestExecutor,
+            ExtAiKbMapper kbMapper,
+            ExtAiKbDocMapper docMapper,
+            ExtAiKbChunkMapper chunkMapper,
+            ExtAiModelMapper modelMapper,
+            AiKbDocumentParserAndSplitter parserAndSplitter,
+            AiKbDocSecurityGuard securityGuard,
+            DbBoundedVectorIndexCache dbIndexCache,
+            MilvusKbVectorStoreAdapter milvusAdapter,
+            ExtAiCacheCoordinator cacheCoordinator,
+            SolidExtAiProperties properties,
+            ObjectMapper objectMapper,
+            ObjectProvider<StorageOperations> storageOperationsProvider,
+            ObjectProvider<EmbeddingModelRegistry> embeddingRegistryProvider
+    ) {
+        this(
+                ingestExecutor,
+                kbMapper,
+                docMapper,
+                chunkMapper,
+                modelMapper,
+                parserAndSplitter,
+                securityGuard,
+                dbIndexCache,
+                milvusAdapter,
+                cacheCoordinator,
+                properties,
+                objectMapper,
+                storageOperationsProvider,
+                embeddingRegistryProvider,
+                null
+        );
+    }
+
+    public AiKbIngestionExecutor(
+            ThreadPoolTaskExecutor ingestExecutor,
+            ExtAiKbMapper kbMapper,
+            ExtAiKbDocMapper docMapper,
+            ExtAiKbChunkMapper chunkMapper,
+            ExtAiModelMapper modelMapper,
+            AiKbDocumentParserAndSplitter parserAndSplitter,
+            AiKbDocSecurityGuard securityGuard,
+            DbBoundedVectorIndexCache dbIndexCache,
+            MilvusKbVectorStoreAdapter milvusAdapter,
+            ExtAiCacheCoordinator cacheCoordinator,
+            SolidExtAiProperties properties,
+            ObjectMapper objectMapper,
+            ObjectProvider<StorageOperations> storageOperationsProvider,
+            ObjectProvider<EmbeddingModelRegistry> embeddingRegistryProvider,
+            ObjectProvider<AiAuditService> auditServiceProvider
+    ) {
+        this.ingestExecutor = ingestExecutor;
+        this.kbMapper = kbMapper;
+        this.docMapper = docMapper;
+        this.chunkMapper = chunkMapper;
+        this.modelMapper = modelMapper;
+        this.parserAndSplitter = parserAndSplitter;
+        this.securityGuard = securityGuard;
+        this.dbIndexCache = dbIndexCache;
+        this.milvusAdapter = milvusAdapter;
+        this.cacheCoordinator = cacheCoordinator;
+        this.properties = properties;
+        this.objectMapper = objectMapper;
+        this.storageOperationsProvider = storageOperationsProvider;
+        this.embeddingRegistryProvider = embeddingRegistryProvider;
+        this.auditServiceProvider = auditServiceProvider;
+    }
 
     /**
      * 在写请求入库前校验有界摄取队列余量，防止上游突发流量堆积 OOM。
@@ -212,6 +287,7 @@ public class AiKbIngestionExecutor {
     }
 
     private void doRunDocIngest(Long tenantId, Long kbId, Long docId) {
+        long startNs = System.nanoTime();
         LocalDateTime now = LocalDateTime.now();
         int leaseSeconds = getLeaseSeconds();
         int acquired = docMapper.tryAcquireIndexingLease(docId, tenantId, nodeId, now.plusSeconds(leaseSeconds), now);
@@ -219,9 +295,12 @@ public class AiKbIngestionExecutor {
             return;
         }
 
+        ExtAiKb kb = null;
+        ExtAiKbDoc doc = null;
+        int totalIngestTokens = 0;
         try {
-            ExtAiKb kb = kbMapper.selectById(kbId);
-            ExtAiKbDoc doc = docMapper.selectById(docId);
+            kb = kbMapper.selectById(kbId);
+            doc = docMapper.selectById(docId);
             if (kb == null || doc == null) {
                 return;
             }
@@ -257,6 +336,8 @@ public class AiKbIngestionExecutor {
             for (int i = 0; i < chunks.size(); i++) {
                 AiKbDocumentParserAndSplitter.SplitChunk item = chunks.get(i);
                 float[] vec = mode == AiKbRetrievalMode.HYBRID ? vectors.get(i) : new float[0];
+                int chunkTokens = AiVectorCodec.estimateTokens(item.content());
+                totalIngestTokens += chunkTokens;
                 ExtAiKbChunk entity = new ExtAiKbChunk();
                 entity.setTenantId(tenantId);
                 entity.setKbId(kbId);
@@ -264,7 +345,7 @@ public class AiKbIngestionExecutor {
                 entity.setIndexVersion(activeVersion);
                 entity.setChunkNo(item.chunkNo());
                 entity.setContent(item.content());
-                entity.setTokenCount(AiVectorCodec.estimateTokens(item.content()));
+                entity.setTokenCount(chunkTokens);
                 entity.setEmbeddingDimension(vec.length);
                 entity.setEmbeddingVectorB64(vec.length > 0 ? AiVectorCodec.encodeFloat32Base64(vec) : null);
                 entity.setMetadataJson(serializeMetadata(item.metadata()));
@@ -296,10 +377,54 @@ public class AiKbIngestionExecutor {
             markDocReady(tenantId, docId, activeVersion, chunks.size());
             refreshKbCounts(tenantId, kbId, activeVersion);
             cacheCoordinator.evictKbAfterCommit(tenantId, kbId);
+            recordKbIngestAudit(tenantId, kb, doc, chunks.size(), totalIngestTokens, startNs, null);
         } catch (Exception ex) {
             log.warn("知识库文档异步摄取失败: tenantId={}, kbId={}, docId={}, error={}", tenantId, kbId, docId, ex.getMessage());
-            markDocFailed(tenantId, docId, truncateErrorMessage(ex));
+            String errorMsg = truncateErrorMessage(ex);
+            markDocFailed(tenantId, docId, errorMsg);
+            recordKbIngestAudit(tenantId, kb, doc, 0, totalIngestTokens, startNs, errorMsg);
         }
+    }
+
+    private void recordKbIngestAudit(
+            Long tenantId,
+            ExtAiKb kb,
+            ExtAiKbDoc doc,
+            int chunkCount,
+            int estimatedTokens,
+            long startNs,
+            String errorMessage
+    ) {
+        AiAuditService auditService = auditServiceProvider != null ? auditServiceProvider.getIfAvailable() : null;
+        if (auditService == null || tenantId == null) {
+            return;
+        }
+        Long embModelId = kb != null ? kb.getEmbeddingModelId() : null;
+        ExtAiModel embModel = embModelId != null && embModelId > 0L
+                ? modelMapper.selectActiveByIdWithoutTenant(embModelId)
+                : null;
+        long durationMs = Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
+        String docLabel = doc != null ? doc.getDocName() : "";
+        boolean ok = !StringUtils.hasText(errorMessage);
+        auditService.recordAudit(AiAuditWriteCommand.builder()
+                .tenantId(tenantId)
+                .userId(kb != null && kb.getOwnerUserId() != null ? kb.getOwnerUserId() : 0L)
+                .username(doc != null && StringUtils.hasText(doc.getCreateBy()) ? doc.getCreateBy() : "SYSTEM")
+                .invokeSource(AiAuditInvokeSource.KB_INGEST)
+                .modelId(embModel != null ? embModel.getId() : embModelId)
+                .modelCode(embModel != null ? embModel.getModelCode() : null)
+                .modelType(embModel != null ? embModel.getModelType() : AiModelType.EMBEDDING.name())
+                .inputPricePerMillion(embModel != null ? embModel.getInputPricePerMillion() : null)
+                .rawPrompt("KB_INGEST:" + (kb != null ? kb.getKbCode() : "") + "/" + docLabel)
+                .rawResponse(ok ? ("chunks=" + chunkCount) : null)
+                .promptTokens(estimatedTokens)
+                .completionTokens(0)
+                .totalTokens(estimatedTokens)
+                .estimated(true)
+                .durationMs(durationMs)
+                .status(ok ? AiAuditStatus.SUCCESS : AiAuditStatus.ERROR)
+                .errorMessage(errorMessage)
+                .build());
     }
 
     void runKbRebuild(

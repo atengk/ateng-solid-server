@@ -1,12 +1,22 @@
 package io.github.atengk.solid.ext.ai.autoconfigure;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.atengk.boot.ai.guardrail.AiGuardrail;
+import io.github.atengk.boot.ai.observability.AiAuditLogHandler;
+import io.github.atengk.boot.ai.properties.AtengAiProperties;
+import io.github.atengk.boot.ai.properties.AtengAiQuotaProperties;
+import io.github.atengk.boot.ai.properties.AtengAiStreamingProperties;
 import io.github.atengk.boot.ai.prompt.PromptProvider;
 import io.github.atengk.boot.ai.prompt.PromptRegistry;
+import io.github.atengk.boot.ai.quota.AiQuotaChecker;
+import io.github.atengk.boot.ai.quota.AiQuotaPolicyResolver;
+import io.github.atengk.boot.ai.quota.AiUsageSettlementListener;
+import io.github.atengk.boot.ai.ratelimit.AiRateLimiter;
 import io.github.atengk.boot.ai.registry.AiModelProvider;
 import io.github.atengk.boot.ai.registry.AiModelRegistry;
 import io.github.atengk.boot.ai.registry.EmbeddingModelProvider;
 import io.github.atengk.boot.ai.registry.EmbeddingModelRegistry;
+import io.github.atengk.boot.ai.streaming.ActiveStreamRegistry;
 import io.github.atengk.boot.core.context.AsyncContext;
 import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
 import io.github.atengk.boot.milvus.langchain4j.MilvusEmbeddingStoreFactory;
@@ -15,35 +25,65 @@ import io.github.atengk.boot.mybatisplus.properties.MybatisPlusProperties;
 import io.github.atengk.boot.storage.properties.StorageProperties;
 import io.github.atengk.boot.storage.template.StorageOperations;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
+import io.github.atengk.solid.common.spi.ai.SolidAiService;
 import io.github.atengk.solid.common.spi.extension.ExtensionFlywayConventions;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.ext.ai.audit.AiAuditService;
+import io.github.atengk.solid.ext.ai.audit.ExtAiAuditLogHandler;
+import io.github.atengk.solid.ext.ai.controller.AiAssistantController;
+import io.github.atengk.solid.ext.ai.controller.AiAuditController;
+import io.github.atengk.solid.ext.ai.controller.AiChatController;
 import io.github.atengk.solid.ext.ai.controller.AiKbController;
 import io.github.atengk.solid.ext.ai.controller.AiKbDocController;
 import io.github.atengk.solid.ext.ai.controller.AiModelController;
 import io.github.atengk.solid.ext.ai.controller.AiPromptController;
+import io.github.atengk.solid.ext.ai.controller.AiQuotaController;
+import io.github.atengk.solid.ext.ai.controller.AiSessionController;
 import io.github.atengk.solid.ext.ai.controller.AiWebOperatorResolver;
+import io.github.atengk.solid.ext.ai.engine.AiStreamCancelCoordinator;
+import io.github.atengk.solid.ext.ai.engine.AiStreamOwnershipStore;
+import io.github.atengk.solid.ext.ai.engine.ExtAiStreamCancelRegistrar;
+import io.github.atengk.solid.ext.ai.engine.InMemoryAiStreamOwnershipStore;
+import io.github.atengk.solid.ext.ai.engine.RedisAiStreamOwnershipStore;
 import io.github.atengk.solid.ext.ai.guard.ExtAiProdFailFastGuard;
+import io.github.atengk.solid.ext.ai.listener.ExtAiUserDeletedListener;
+import io.github.atengk.solid.ext.ai.mapper.ExtAiAssistantMapper;
+import io.github.atengk.solid.ext.ai.mapper.ExtAiAuditLogMapper;
 import io.github.atengk.solid.ext.ai.mapper.ExtAiKbChunkMapper;
 import io.github.atengk.solid.ext.ai.mapper.ExtAiKbDocMapper;
 import io.github.atengk.solid.ext.ai.mapper.ExtAiKbMapper;
+import io.github.atengk.solid.ext.ai.mapper.ExtAiMessageMapper;
 import io.github.atengk.solid.ext.ai.mapper.ExtAiModelMapper;
 import io.github.atengk.solid.ext.ai.mapper.ExtAiPromptMapper;
+import io.github.atengk.solid.ext.ai.mapper.ExtAiQuotaPolicyMapper;
+import io.github.atengk.solid.ext.ai.mapper.ExtAiSessionMapper;
 import io.github.atengk.solid.ext.ai.properties.SolidExtAiProperties;
 import io.github.atengk.solid.ext.ai.provider.ExtAiEmbeddingModelProvider;
 import io.github.atengk.solid.ext.ai.provider.ExtAiModelProvider;
 import io.github.atengk.solid.ext.ai.provider.ExtAiPromptProvider;
+import io.github.atengk.solid.ext.ai.quota.AiQuotaEnforcementService;
+import io.github.atengk.solid.ext.ai.quota.ExtAiInMemoryQuotaChecker;
+import io.github.atengk.solid.ext.ai.quota.ExtAiQuotaPolicyResolver;
+import io.github.atengk.solid.ext.ai.quota.ExtAiRedisQuotaChecker;
+import io.github.atengk.solid.ext.ai.quota.ExtAiUsageSettlementListener;
 import io.github.atengk.solid.ext.ai.rag.AiKbDocumentParserAndSplitter;
 import io.github.atengk.solid.ext.ai.rag.AiKbIngestionExecutor;
 import io.github.atengk.solid.ext.ai.rag.AiRagRetrievalService;
 import io.github.atengk.solid.ext.ai.rag.DbBoundedVectorIndexCache;
 import io.github.atengk.solid.ext.ai.rag.MilvusKbVectorStoreAdapter;
+import io.github.atengk.solid.ext.ai.scheduler.AiAuditAndTmpCleanupScheduler;
 import io.github.atengk.solid.ext.ai.scheduler.AiKbLeaseOrphanScheduler;
+import io.github.atengk.solid.ext.ai.service.AiAssistantService;
+import io.github.atengk.solid.ext.ai.service.AiChatStreamService;
+import io.github.atengk.solid.ext.ai.service.AiConversationHelper;
 import io.github.atengk.solid.ext.ai.service.AiKbDocService;
 import io.github.atengk.solid.ext.ai.service.AiKbService;
 import io.github.atengk.solid.ext.ai.service.AiKbUploadService;
 import io.github.atengk.solid.ext.ai.service.AiModelProbeExecutor;
 import io.github.atengk.solid.ext.ai.service.AiModelService;
 import io.github.atengk.solid.ext.ai.service.AiPromptService;
+import io.github.atengk.solid.ext.ai.service.AiSessionService;
+import io.github.atengk.solid.ext.ai.service.SolidAiServiceImpl;
 import io.github.atengk.solid.ext.ai.session.AiUploadSessionStore;
 import io.github.atengk.solid.ext.ai.session.InMemoryAiUploadSessionStore;
 import io.github.atengk.solid.ext.ai.session.RedisAiUploadSessionStore;
@@ -75,6 +115,8 @@ import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
+import java.time.Clock;
+import java.util.List;
 import java.util.concurrent.ThreadPoolExecutor;
 
 /**
@@ -95,7 +137,8 @@ import java.util.concurrent.ThreadPoolExecutor;
                 "io.github.atengk.boot.ai.autoconfigure.AtengAiRagAutoConfiguration"
         },
         afterName = {
-                "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration"
+                "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration",
+                "org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration"
         }
 )
 @ConditionalOnProperty(prefix = "ateng.solid.ext.ai", name = "enabled", havingValue = "true")
@@ -105,7 +148,12 @@ import java.util.concurrent.ThreadPoolExecutor;
         AiModelController.class,
         AiPromptController.class,
         AiKbController.class,
-        AiKbDocController.class
+        AiKbDocController.class,
+        AiAssistantController.class,
+        AiSessionController.class,
+        AiChatController.class,
+        AiQuotaController.class,
+        AiAuditController.class
 })
 public class ExtAiAutoConfiguration {
 
@@ -209,14 +257,16 @@ public class ExtAiAutoConfiguration {
             ObjectProvider<EmbeddingModelRegistry> embeddingModelRegistryProvider,
             ObjectProvider<PromptRegistry> promptRegistryProvider,
             ObjectProvider<StringRedisTemplate> stringRedisTemplateProvider,
-            ObjectProvider<DbBoundedVectorIndexCache> kbIndexCacheProvider
+            ObjectProvider<DbBoundedVectorIndexCache> kbIndexCacheProvider,
+            ObjectProvider<ExtAiQuotaPolicyResolver> quotaPolicyResolverProvider
     ) {
         return new ExtAiCacheCoordinator(
                 aiModelRegistryProvider,
                 embeddingModelRegistryProvider,
                 promptRegistryProvider,
                 stringRedisTemplateProvider,
-                kbIndexCacheProvider
+                kbIndexCacheProvider,
+                quotaPolicyResolverProvider
         );
     }
 
@@ -260,10 +310,11 @@ public class ExtAiAutoConfiguration {
             AiModelSecretCodec secretCodec,
             AiModelProbeExecutor probeExecutor,
             ExtAiCacheCoordinator cacheCoordinator,
-            SolidExtAiProperties properties
+            SolidExtAiProperties properties,
+            ObjectProvider<AiAuditService> auditServiceProvider
     ) {
         return new AiModelService(
-                modelMapper, ssrfGuard, secretCodec, probeExecutor, cacheCoordinator, properties
+                modelMapper, ssrfGuard, secretCodec, probeExecutor, cacheCoordinator, properties, auditServiceProvider
         );
     }
 
@@ -360,7 +411,8 @@ public class ExtAiAutoConfiguration {
             SolidExtAiProperties properties,
             ObjectMapper objectMapper,
             ObjectProvider<StorageOperations> storageOperationsProvider,
-            ObjectProvider<EmbeddingModelRegistry> embeddingRegistryProvider
+            ObjectProvider<EmbeddingModelRegistry> embeddingRegistryProvider,
+            ObjectProvider<AiAuditService> auditServiceProvider
     ) {
         return new AiKbIngestionExecutor(
                 ingestExecutor,
@@ -376,7 +428,8 @@ public class ExtAiAutoConfiguration {
                 properties,
                 objectMapper,
                 storageOperationsProvider,
-                embeddingRegistryProvider
+                embeddingRegistryProvider,
+                auditServiceProvider
         );
     }
 
@@ -468,6 +521,250 @@ public class ExtAiAutoConfiguration {
         );
     }
 
+    @Bean
+    @ConditionalOnMissingBean
+    public AiAuditService aiAuditService(
+            ExtAiAuditLogMapper auditLogMapper,
+            SolidExtAiProperties properties
+    ) {
+        return new AiAuditService(auditLogMapper, properties);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(AiAuditLogHandler.class)
+    public AiAuditLogHandler extAiAuditLogHandler(AiAuditService auditService) {
+        return new ExtAiAuditLogHandler(auditService);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(AiQuotaPolicyResolver.class)
+    public ExtAiQuotaPolicyResolver extAiQuotaPolicyResolver(
+            ExtAiQuotaPolicyMapper quotaPolicyMapper,
+            SolidExtAiProperties properties
+    ) {
+        return new ExtAiQuotaPolicyResolver(quotaPolicyMapper, properties);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(name = "extAiUsageSettlementListener")
+    public AiUsageSettlementListener extAiUsageSettlementListener() {
+        return new ExtAiUsageSettlementListener();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(AiQuotaChecker.class)
+    public AiQuotaChecker extAiQuotaChecker(
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+            ObjectProvider<AtengAiProperties> bootAiPropertiesProvider,
+            ExtAiQuotaPolicyResolver policyResolver,
+            ObjectProvider<AiUsageSettlementListener> settlementListenersProvider
+    ) {
+        AtengAiQuotaProperties effectiveProps = new AtengAiQuotaProperties();
+        AtengAiProperties bootProps = bootAiPropertiesProvider.getIfAvailable();
+        if (bootProps != null && bootProps.getQuota() != null) {
+            effectiveProps.setKeyPrefix(bootProps.getQuota().getKeyPrefix());
+        }
+        effectiveProps.setEnabled(true);
+        effectiveProps.setIsolateByModel(true);
+
+        List<AiUsageSettlementListener> listeners = settlementListenersProvider.orderedStream().toList();
+        StringRedisTemplate redisTemplate = redisTemplateProvider.getIfAvailable();
+        if (redisTemplate != null) {
+            return new ExtAiRedisQuotaChecker(
+                    effectiveProps, redisTemplate, Clock.systemDefaultZone(), policyResolver, listeners, null
+            );
+        }
+        return new ExtAiInMemoryQuotaChecker(
+                effectiveProps, Clock.systemDefaultZone(), policyResolver, listeners, null
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public AiQuotaEnforcementService aiQuotaEnforcementService(
+            ExtAiQuotaPolicyMapper quotaPolicyMapper,
+            ExtAiModelMapper modelMapper,
+            ExtAiQuotaPolicyResolver policyResolver,
+            AiQuotaChecker quotaChecker,
+            ObjectProvider<AiRateLimiter> rateLimiterProvider,
+            ExtAiCacheCoordinator cacheCoordinator
+    ) {
+        return new AiQuotaEnforcementService(
+                quotaPolicyMapper, modelMapper, policyResolver, quotaChecker, rateLimiterProvider, cacheCoordinator
+        );
+    }
+
+    @Bean("extAiStreamExecutor")
+    @ConditionalOnMissingBean(name = "extAiStreamExecutor")
+    public ThreadPoolTaskExecutor extAiStreamExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(4);
+        executor.setMaxPoolSize(16);
+        executor.setQueueCapacity(256);
+        executor.setThreadNamePrefix("ext-ai-stream-");
+        executor.setTaskDecorator(AsyncContext::wrap);
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(10);
+        executor.initialize();
+        return executor;
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(AiStreamOwnershipStore.class)
+    public AiStreamOwnershipStore aiStreamOwnershipStore(
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+            ObjectMapper objectMapper
+    ) {
+        StringRedisTemplate redisTemplate = redisTemplateProvider.getIfAvailable();
+        if (redisTemplate != null) {
+            return new RedisAiStreamOwnershipStore(redisTemplate, objectMapper);
+        }
+        return new InMemoryAiStreamOwnershipStore();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public AiStreamCancelCoordinator aiStreamCancelCoordinator(
+            ObjectProvider<ActiveStreamRegistry> activeStreamRegistryProvider,
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider
+    ) {
+        return new AiStreamCancelCoordinator(activeStreamRegistryProvider, redisTemplateProvider);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public AiAssistantService aiAssistantService(
+            ExtAiAssistantMapper assistantMapper,
+            ExtAiModelMapper modelMapper,
+            ExtAiPromptMapper promptMapper,
+            ExtAiKbMapper kbMapper,
+            AiVisibilityEvaluator visibilityEvaluator,
+            SolidExtAiProperties properties,
+            ObjectMapper objectMapper
+    ) {
+        return new AiAssistantService(
+                assistantMapper, modelMapper, promptMapper, kbMapper, visibilityEvaluator, properties, objectMapper
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public AiSessionService aiSessionService(
+            ExtAiSessionMapper sessionMapper,
+            ExtAiMessageMapper messageMapper,
+            ExtAiAssistantMapper assistantMapper,
+            ExtAiModelMapper modelMapper,
+            AiAssistantService assistantService,
+            AiVisibilityEvaluator visibilityEvaluator,
+            ObjectMapper objectMapper
+    ) {
+        return new AiSessionService(
+                sessionMapper, messageMapper, assistantMapper, modelMapper,
+                assistantService, visibilityEvaluator, objectMapper
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public AiConversationHelper aiConversationHelper(
+            ExtAiModelMapper modelMapper,
+            ExtAiPromptMapper promptMapper,
+            AiEndpointSsrfGuard ssrfGuard,
+            ObjectProvider<PromptRegistry> promptRegistryProvider,
+            ObjectProvider<AiGuardrail> guardrailProvider,
+            SolidExtAiProperties properties,
+            ObjectMapper objectMapper
+    ) {
+        return new AiConversationHelper(
+                modelMapper, promptMapper, ssrfGuard, promptRegistryProvider, guardrailProvider, properties, objectMapper
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public AiChatStreamService aiChatStreamService(
+            ExtAiSessionMapper sessionMapper,
+            ExtAiMessageMapper messageMapper,
+            AiAssistantService assistantService,
+            AiSessionService sessionService,
+            AiConversationHelper conversationHelper,
+            AiRagRetrievalService ragRetrievalService,
+            AiQuotaEnforcementService quotaEnforcementService,
+            AiAuditService auditService,
+            AiStreamOwnershipStore streamOwnershipStore,
+            AiStreamCancelCoordinator streamCancelCoordinator,
+            ObjectProvider<AiModelRegistry> modelRegistryProvider,
+            ObjectProvider<ActiveStreamRegistry> activeStreamRegistryProvider,
+            ObjectProvider<AtengAiStreamingProperties> streamingPropertiesProvider,
+            @Qualifier("extAiStreamExecutor") ThreadPoolTaskExecutor streamExecutor,
+            SolidExtAiProperties properties,
+            ObjectMapper objectMapper
+    ) {
+        return new AiChatStreamService(
+                sessionMapper,
+                messageMapper,
+                assistantService,
+                sessionService,
+                conversationHelper,
+                ragRetrievalService,
+                quotaEnforcementService,
+                auditService,
+                streamOwnershipStore,
+                streamCancelCoordinator,
+                modelRegistryProvider,
+                activeStreamRegistryProvider,
+                streamingPropertiesProvider,
+                streamExecutor,
+                properties,
+                objectMapper
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(SolidAiService.class)
+    public SolidAiService solidAiService(
+            ExtAiAssistantMapper assistantMapper,
+            ExtAiKbMapper kbMapper,
+            ExtAiModelMapper modelMapper,
+            AiAssistantService assistantService,
+            AiConversationHelper conversationHelper,
+            AiRagRetrievalService ragRetrievalService,
+            AiQuotaEnforcementService quotaEnforcementService,
+            AiAuditService auditService,
+            AiVisibilityEvaluator visibilityEvaluator,
+            ObjectProvider<AiModelRegistry> modelRegistryProvider,
+            SolidExtAiProperties properties,
+            ObjectMapper objectMapper
+    ) {
+        return new SolidAiServiceImpl(
+                assistantMapper,
+                kbMapper,
+                modelMapper,
+                assistantService,
+                conversationHelper,
+                ragRetrievalService,
+                quotaEnforcementService,
+                auditService,
+                visibilityEvaluator,
+                modelRegistryProvider,
+                properties,
+                objectMapper
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public ExtAiUserDeletedListener extAiUserDeletedListener(
+            ExtAiSessionMapper sessionMapper,
+            ExtAiAssistantMapper assistantMapper,
+            ExtAiKbMapper kbMapper,
+            ExtAiKbDocMapper kbDocMapper,
+            AiKbIngestionExecutor ingestionExecutor
+    ) {
+        return new ExtAiUserDeletedListener(sessionMapper, assistantMapper, kbMapper, kbDocMapper, ingestionExecutor);
+    }
+
     /**
      * 可选 Redis 分布式知识库上传会话存储配置。
      */
@@ -488,7 +785,7 @@ public class ExtAiAutoConfiguration {
     }
 
     /**
-     * 知识库摄取 5 分钟分布式租约超时孤儿文档巡检定时任务配置（每 2 分钟巡检翻 FAILED）。
+     * 知识库摄取 5 分钟分布式租约超时孤儿文档巡检与每日 04:00 审计/临时暂存清理定时任务配置。
      */
     @Configuration(proxyBeanMethods = false)
     @EnableScheduling
@@ -503,10 +800,23 @@ public class ExtAiAutoConfiguration {
         ) {
             return new AiKbLeaseOrphanScheduler(docMapper, properties);
         }
+
+        @Bean
+        @ConditionalOnMissingBean
+        public AiAuditAndTmpCleanupScheduler aiAuditAndTmpCleanupScheduler(
+                ExtAiAuditLogMapper auditLogMapper,
+                SolidExtAiProperties properties,
+                ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+                ObjectProvider<StorageOperations> storageOperationsProvider
+        ) {
+            return new AiAuditAndTmpCleanupScheduler(
+                    auditLogMapper, properties, redisTemplateProvider, storageOperationsProvider
+            );
+        }
     }
 
     /**
-     * 可选 Redis Pub/Sub 跨实例模型与提示词热驱逐订阅装配。
+     * 可选 Redis Pub/Sub 跨实例模型/提示词/配额热驱逐与 SSE 流式生成跨节点取消订阅装配。
      */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(name = "org.springframework.data.redis.listener.RedisMessageListenerContainer")
@@ -521,6 +831,15 @@ public class ExtAiAutoConfiguration {
                 ExtAiCacheCoordinator cacheCoordinator
         ) {
             return new ExtAiCacheEvictRegistrar(containerProvider, cacheCoordinator);
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        public ExtAiStreamCancelRegistrar extAiStreamCancelRegistrar(
+                ObjectProvider<RedisMessageListenerContainer> containerProvider,
+                AiStreamCancelCoordinator streamCancelCoordinator
+        ) {
+            return new ExtAiStreamCancelRegistrar(containerProvider, streamCancelCoordinator);
         }
     }
 }

@@ -5,6 +5,7 @@ import io.github.atengk.boot.ai.registry.AiModelRegistry;
 import io.github.atengk.boot.ai.registry.EmbeddingModelRegistry;
 import io.github.atengk.boot.core.util.JsonUtil;
 import io.github.atengk.solid.ext.ai.provider.ExtAiModelProvider;
+import io.github.atengk.solid.ext.ai.quota.ExtAiQuotaPolicyResolver;
 import io.github.atengk.solid.ext.ai.rag.DbBoundedVectorIndexCache;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -32,12 +33,14 @@ public class ExtAiCacheCoordinator {
     private static final String KIND_MODEL = "MODEL";
     private static final String KIND_PROMPT = "PROMPT";
     private static final String KIND_KB = "KB";
+    private static final String KIND_QUOTA = "QUOTA";
 
     private final ObjectProvider<AiModelRegistry> aiModelRegistryProvider;
     private final ObjectProvider<EmbeddingModelRegistry> embeddingModelRegistryProvider;
     private final ObjectProvider<PromptRegistry> promptRegistryProvider;
     private final ObjectProvider<StringRedisTemplate> redisTemplateProvider;
     private final ObjectProvider<DbBoundedVectorIndexCache> kbIndexCacheProvider;
+    private final ObjectProvider<ExtAiQuotaPolicyResolver> quotaPolicyResolverProvider;
     private final String instanceId = UUID.randomUUID().toString();
 
     /**
@@ -54,6 +57,27 @@ public class ExtAiCacheCoordinator {
                 embeddingModelRegistryProvider,
                 promptRegistryProvider,
                 redisTemplateProvider,
+                null,
+                null
+        );
+    }
+
+    /**
+     * 向后兼容 5 参数构造方法（未装配配额策略缓存提供者时仅驱逐模型、提示词与知识库缓存）。
+     */
+    public ExtAiCacheCoordinator(
+            ObjectProvider<AiModelRegistry> aiModelRegistryProvider,
+            ObjectProvider<EmbeddingModelRegistry> embeddingModelRegistryProvider,
+            ObjectProvider<PromptRegistry> promptRegistryProvider,
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+            ObjectProvider<DbBoundedVectorIndexCache> kbIndexCacheProvider
+    ) {
+        this(
+                aiModelRegistryProvider,
+                embeddingModelRegistryProvider,
+                promptRegistryProvider,
+                redisTemplateProvider,
+                kbIndexCacheProvider,
                 null
         );
     }
@@ -63,13 +87,15 @@ public class ExtAiCacheCoordinator {
             ObjectProvider<EmbeddingModelRegistry> embeddingModelRegistryProvider,
             ObjectProvider<PromptRegistry> promptRegistryProvider,
             ObjectProvider<StringRedisTemplate> redisTemplateProvider,
-            ObjectProvider<DbBoundedVectorIndexCache> kbIndexCacheProvider
+            ObjectProvider<DbBoundedVectorIndexCache> kbIndexCacheProvider,
+            ObjectProvider<ExtAiQuotaPolicyResolver> quotaPolicyResolverProvider
     ) {
         this.aiModelRegistryProvider = aiModelRegistryProvider;
         this.embeddingModelRegistryProvider = embeddingModelRegistryProvider;
         this.promptRegistryProvider = promptRegistryProvider;
         this.redisTemplateProvider = redisTemplateProvider;
         this.kbIndexCacheProvider = kbIndexCacheProvider;
+        this.quotaPolicyResolverProvider = quotaPolicyResolverProvider;
     }
 
     /**
@@ -121,6 +147,21 @@ public class ExtAiCacheCoordinator {
     }
 
     /**
+     * 在当前事务提交后（无活跃事务时立即）驱逐本机及全集群目标租户的配额策略缓存。
+     *
+     * @param tenantId 所属租户主键
+     */
+    public void evictQuotaAfterCommit(Long tenantId) {
+        if (tenantId == null) {
+            return;
+        }
+        runAfterCommit(() -> {
+            evictQuotaLocalOnly(tenantId);
+            publish(new AiEvictMessage(instanceId, KIND_QUOTA, null, null, null, false, tenantId, null));
+        });
+    }
+
+    /**
      * 处理来自 Redis Pub/Sub 的跨节点驱逐消息（自动跳过自身实例发出的回环消息）。
      *
      * @param rawJson Pub/Sub JSON 消息体
@@ -140,6 +181,8 @@ public class ExtAiCacheCoordinator {
                 evictPromptLocalOnly(msg.scope(), msg.promptCode(), msg.platformShared());
             } else if (KIND_KB.equals(msg.kind()) && msg.tenantId() != null && msg.kbId() != null) {
                 evictKbLocalOnly(msg.tenantId(), msg.kbId());
+            } else if (KIND_QUOTA.equals(msg.kind()) && msg.tenantId() != null) {
+                evictQuotaLocalOnly(msg.tenantId());
             }
         } catch (Exception ex) {
             log.warn("解析 AI 集群热驱逐消息失败: payload={}, error={}", rawJson, ex.getMessage());
@@ -198,6 +241,15 @@ public class ExtAiCacheCoordinator {
                 : null;
         if (kbCache != null) {
             kbCache.evictKb(tenantId, kbId);
+        }
+    }
+
+    private void evictQuotaLocalOnly(Long tenantId) {
+        ExtAiQuotaPolicyResolver resolver = quotaPolicyResolverProvider != null
+                ? quotaPolicyResolverProvider.getIfAvailable()
+                : null;
+        if (resolver != null) {
+            resolver.evictTenant(tenantId);
         }
     }
 
