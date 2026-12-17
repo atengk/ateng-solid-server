@@ -493,3 +493,9 @@ ateng:
         notify:
           notice-enabled: ${SOLID_EXT_WORKFLOW_NOTICE_ENABLED:true}
       # === EXT:WORKFLOW_CFG:END ===
+      # === EXT:PAY_CFG:START ===
+      pay:
+        enabled: ${SOLID_EXT_PAY_ENABLED:false}
+        allow-mock-in-prod: ${SOLID_EXT_PAY_ALLOW_MOCK_IN_PROD:false}
+        public-notify-base-url: ${SOLID_EXT_PAY_PUBLIC_NOTIFY_BASE_URL:https://pay-notify.example.com}
+      # === EXT:PAY_CFG:END ===

@@ -536,6 +536,11 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.solid.ext.audit-diff.enabled", "${SOLID_EXT_AUDIT_DIFF_ENABLED:false}"),
                 Map.entry("ateng.solid.ext.audit-diff.retention-days", "${SOLID_EXT_AUDIT_DIFF_RETENTION_DAYS:180}"),
                 // === EXT:AUDIT_DIFF_CFG:END ===
+                // === EXT:PAY_CFG:START ===
+                Map.entry("ateng.solid.ext.pay.enabled", "${SOLID_EXT_PAY_ENABLED:false}"),
+                Map.entry("ateng.solid.ext.pay.allow-mock-in-prod", "${SOLID_EXT_PAY_ALLOW_MOCK_IN_PROD:false}"),
+                Map.entry("ateng.solid.ext.pay.public-notify-base-url", "${SOLID_EXT_PAY_PUBLIC_NOTIFY_BASE_URL:https://pay-notify.example.com}"),
+                // === EXT:PAY_CFG:END ===
                 Map.entry("management.server.port", "${SOLID_SYSTEM_MANAGEMENT_PORT:29102}"),
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,dynamicDatasource,redis")
         ));

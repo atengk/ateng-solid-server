@@ -596,6 +596,25 @@ ateng:
         notify:
           notice-enabled: ${SOLID_EXT_WORKFLOW_NOTICE_ENABLED:true}
       # === EXT:WORKFLOW_CFG:END ===
+      # === EXT:PAY_CFG:START ===
+      pay:
+        enabled: ${SOLID_EXT_PAY_ENABLED:false}
+        allow-mock-in-prod: ${SOLID_EXT_PAY_ALLOW_MOCK_IN_PROD:false}
+        public-notify-base-url: ${SOLID_EXT_PAY_PUBLIC_NOTIFY_BASE_URL:http://localhost:28100}
+        default-expire-minutes: 30
+        max-notify-body-bytes: 262144
+        notify-timestamp-window-seconds: 300
+        expire-scan-enabled: true
+        expire-scan-cron: "0 */5 * * * ?"
+        expire-scan-batch-size: 200
+        reconcile-enabled: true
+        reconcile-cron: "0 30 2 * * ?"
+        max-reconcile-upload-bytes: 20971520
+        notify-log-retention-days: 90
+        notify-log-cleanup-cron: "0 5 4 * * ?"
+        notify-log-cleanup-batch-size: 1000
+        sandbox-real-channel-max-amount: 1.00
+      # === EXT:PAY_CFG:END ===
 
 logging:
   charset:
