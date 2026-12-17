@@ -1,0 +1,1 @@
+org.springframework.boot.env.EnvironmentPostProcessor=io.github.atengk.solid.ext.i18n.runtime.env.ExtI18nEnvironmentPostProcessor

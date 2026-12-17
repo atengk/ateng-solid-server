@@ -668,6 +668,18 @@ ateng:
           connect-timeout: 5s
           read-timeout: 60s
       # === EXT:DOCUMENT_CFG:END ===
+      # === EXT:I18N_CFG:START ===
+      i18n:
+        enabled: ${SOLID_EXT_I18N_ENABLED:false}
+        default-locale: ${SOLID_EXT_I18N_DEFAULT_LOCALE:zh-CN}
+        max-json-import-bytes: 2097152
+        max-json-import-depth: 10
+        max-import-rows: 5000
+        max-excel-import-bytes: 5242880
+        max-key-length: 191
+        max-value-length: 4000
+        warmup-on-startup: true
+      # === EXT:I18N_CFG:END ===
 
 logging:
   charset:
