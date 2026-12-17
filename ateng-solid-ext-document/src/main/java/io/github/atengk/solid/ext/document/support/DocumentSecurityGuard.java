@@ -331,6 +331,53 @@ public class DocumentSecurityGuard {
         return pageCount;
     }
 
+    /**
+     * 校验待治理或去密的大 PDF 字节数组（体积上限、前 8KB %PDF- 魔数、伪装脚本拦截、源口令探测及页数上限）。
+     *
+     * @param bytes          原始 PDF 字节数组
+     * @param sourcePassword 可选源 PDF 口令（未加密文档传 {@code null} 或空白）
+     * @return PDF 总页数
+     */
+    public int validateGovernancePdfBytes(byte[] bytes, String sourcePassword) {
+        if (bytes == null || bytes.length == 0) {
+            throw new BusinessException(ExtDocumentResultCode.DOC_PDF_FILE_INVALID, "输入 PDF 文件内容不能为空");
+        }
+        long maxBytes = properties != null ? properties.getMaxPdfInputBytes() : 20_971_520L;
+        if (bytes.length > maxBytes) {
+            throw new BusinessException(
+                    ExtDocumentResultCode.DOC_PDF_FILE_INVALID,
+                    "PDF 文件体积超过允许上限（" + maxBytes + " 字节）"
+            );
+        }
+        if (looksLikeDisguisedMarkupOrScript(bytes) || !isPdfMagic(bytes)) {
+            throw new BusinessException(ExtDocumentResultCode.DOC_PDF_FILE_INVALID);
+        }
+        int pageCount;
+        try {
+            pageCount = StringUtils.hasText(sourcePassword)
+                    ? pdfTemplate.getPageCount(bytes, sourcePassword)
+                    : pdfTemplate.getPageCount(bytes);
+        } catch (DocumentException ex) {
+            if (Objects.equals(ex.getCode(), DocumentResultCode.PASSWORD_ERROR.getCode())) {
+                throw new BusinessException(ExtDocumentResultCode.DOC_PDF_PASSWORD_INCORRECT, ex);
+            }
+            throw new BusinessException(ExtDocumentResultCode.DOC_PDF_FILE_INVALID, "PDF 文档解析失败或已损坏", ex);
+        } catch (Exception ex) {
+            throw new BusinessException(ExtDocumentResultCode.DOC_PDF_FILE_INVALID, "PDF 文档解析失败或已损坏", ex);
+        }
+        int maxPages = properties != null ? properties.getMaxPdfPages() : 50;
+        if (pageCount <= 0) {
+            throw new BusinessException(ExtDocumentResultCode.DOC_PDF_FILE_INVALID, "PDF 文档页数不能为空");
+        }
+        if (maxPages > 0 && pageCount > maxPages) {
+            throw new BusinessException(
+                    ExtDocumentResultCode.DOC_PDF_PAGE_LIMIT_EXCEEDED,
+                    "PDF 页数（" + pageCount + " 页）超出单次处理上限（" + maxPages + " 页）"
+            );
+        }
+        return pageCount;
+    }
+
     private void validateDocxArchive(byte[] bytes) {
         if (!isZipMagic(bytes)) {
             throw new BusinessException(

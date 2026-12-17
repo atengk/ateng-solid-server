@@ -38,6 +38,8 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -514,6 +516,82 @@ public class DocTemplateService {
             throw new BusinessException(ExtDocumentResultCode.DOC_TEMPLATE_NOT_FOUND);
         }
         return entity;
+    }
+
+    /**
+     * 按模板主键校验可见且处于启用态（{@code status == 0}）的文档模板。
+     *
+     * @param workTenantId 工作租户主键
+     * @param id           模板主键
+     * @return 可消费的启用态模板实体
+     */
+    public ExtDocTemplate requireActiveTemplateById(Long workTenantId, Long id) {
+        ExtDocTemplate entity = requireVisibleTemplate(id, workTenantId);
+        if (!Objects.equals(entity.getStatus(), 0)) {
+            throw new BusinessException(ExtDocumentResultCode.DOC_TEMPLATE_DISABLED);
+        }
+        return entity;
+    }
+
+    /**
+     * 按「本租户模板优先 → 平台共享模板兜底」规则解析待套打模板编码（命中停用抛出 {@code 124002}）。
+     *
+     * @param workTenantId 工作租户主键
+     * @param templateCode 模板唯一编码
+     * @return 可消费的启用态模板实体
+     */
+    public ExtDocTemplate resolveActiveTemplateByCode(Long workTenantId, String templateCode) {
+        String safeCode = DocumentContextSupport.trimToNull(templateCode);
+        if (safeCode == null) {
+            throw new BusinessException(ExtDocumentResultCode.DOC_TEMPLATE_NOT_FOUND);
+        }
+        long tenantId = workTenantId != null ? workTenantId : SolidConstants.PLATFORM_TENANT_ID;
+        ExtDocTemplate tenantTpl = TenantContextHolder.runWithTenant(tenantId, () -> templateMapper.selectOne(
+                Wrappers.<ExtDocTemplate>lambdaQuery()
+                        .eq(ExtDocTemplate::getTenantId, tenantId)
+                        .eq(ExtDocTemplate::getTemplateCode, safeCode)
+        ));
+        if (tenantTpl != null) {
+            if (!Objects.equals(tenantTpl.getStatus(), 0)) {
+                throw new BusinessException(ExtDocumentResultCode.DOC_TEMPLATE_DISABLED);
+            }
+            return tenantTpl;
+        }
+        ExtDocTemplate sharedTpl = TenantContextHolder.runWithoutTenant(() -> templateMapper.selectOne(
+                Wrappers.<ExtDocTemplate>lambdaQuery()
+                        .eq(ExtDocTemplate::getTenantId, SolidConstants.PLATFORM_TENANT_ID)
+                        .eq(ExtDocTemplate::getPlatformShared, 1)
+                        .eq(ExtDocTemplate::getTemplateCode, safeCode)
+        ));
+        if (sharedTpl == null) {
+            throw new BusinessException(ExtDocumentResultCode.DOC_TEMPLATE_NOT_FOUND);
+        }
+        if (!Objects.equals(sharedTpl.getStatus(), 0)) {
+            throw new BusinessException(ExtDocumentResultCode.DOC_TEMPLATE_DISABLED);
+        }
+        return sharedTpl;
+    }
+
+    /**
+     * 从受管对象存储读取模板源文件字节数组。
+     *
+     * @param template 模板实体
+     * @return 模板原始字节数组
+     */
+    public byte[] loadTemplateBytes(ExtDocTemplate template) {
+        if (template == null || !StringUtils.hasText(template.getObjectKey())) {
+            throw new BusinessException(ExtDocumentResultCode.DOC_TEMPLATE_NOT_FOUND, "模板源文件路径缺失");
+        }
+        StorageOperations storage = requireStorageOperations();
+        try (InputStream in = storage.download(template.getObjectKey())) {
+            byte[] bytes = in.readAllBytes();
+            if (bytes.length == 0) {
+                throw new BusinessException(ExtDocumentResultCode.DOC_TEMPLATE_FILE_INVALID, "模板文件内容为空");
+            }
+            return bytes;
+        } catch (StorageException | IOException ex) {
+            throw new BusinessException(ExtDocumentResultCode.DOC_TEMPLATE_FILE_INVALID, "读取模板源文件失败", ex);
+        }
     }
 
     private ExtDocTemplate requireWritableTemplate(Long id, Long workTenantId) {

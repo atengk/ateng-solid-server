@@ -51,9 +51,10 @@ public class DocumentWebOperatorResolver {
         }
         assertOwnerTenantPackageGranted(ownerTenantId);
         String username = resolveUsername(loginUser, userId);
+        String nickname = resolveNickname(loginUser, username);
         boolean superAdmin = loginUser.hasRole(SolidConstants.SUPER_ADMIN_ROLE)
                 || LoginHelper.isSuperAdmin(SolidConstants.ADMIN_LOGIN_TYPE);
-        return new DocumentOperatorContext(workTenantId, ownerTenantId, userId, username, superAdmin);
+        return new DocumentOperatorContext(workTenantId, ownerTenantId, userId, username, nickname, superAdmin);
     }
 
     private void assertOwnerTenantPackageGranted(Long ownerTenantId) {
@@ -90,6 +91,13 @@ public class DocumentWebOperatorResolver {
             return loginUser.getUserName().trim();
         }
         return String.valueOf(userId);
+    }
+
+    private static String resolveNickname(LoginUser loginUser, String fallbackUsername) {
+        if (StringUtils.hasText(loginUser.getUserName())) {
+            return loginUser.getUserName().trim();
+        }
+        return fallbackUsername;
     }
 
     private static Long parsePositiveLong(String raw) {

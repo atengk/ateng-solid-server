@@ -1,0 +1,58 @@
+package io.github.atengk.solid.ext.document.vo;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.io.Serial;
+import java.io.Serializable;
+import java.time.LocalDateTime;
+
+/**
+ * 文档生成与治理台账分页列表项视图。
+ *
+ * @author Ateng
+ * @since 2026-12-17
+ */
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class DocRecordPageItemVO implements Serializable {
+
+    @Serial
+    private static final long serialVersionUID = 1L;
+
+    private Long id;
+    private String recordNo;
+    private String bizType;
+    private String bizNo;
+    private String operationType;
+    private Long templateId;
+    private String templateCode;
+    private String templateName;
+    private Integer templateRevision;
+    private Long sourceRecordId;
+    private Long operatorUserId;
+    private String operatorUsername;
+    private String sourceFilename;
+    private String sourceSha256;
+    private Long sourceFileSize;
+    private String artifactFilename;
+    private String artifactContentType;
+    private Long artifactFileSize;
+    private String artifactSha256;
+    private Integer pageCount;
+    private String retentionPolicy;
+    private LocalDateTime artifactExpireTime;
+    private Boolean artifactCleaned;
+    private String status;
+    private String errorMessage;
+    private Long durationMs;
+    private String traceId;
+    private LocalDateTime createTime;
+    private Boolean canPreview;
+    private Boolean canDownload;
+    private Boolean canRegovern;
+}

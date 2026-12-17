@@ -556,6 +556,46 @@ public class DocSealService {
     }
 
     /**
+     * 在套打或 PDF 盖章/水印期按受权印章主键加载启用态印章资产（严格拦截非本人 {@code PERSONAL} 印章）。
+     *
+     * @param sealId         视觉印章主键
+     * @param workTenantId   当前工作租户主键
+     * @param operatorUserId 当前操作人用户主键
+     * @return 已授权印章实体与真实图片字节载荷
+     */
+    public AuthorizedSealAsset loadAuthorizedActiveSeal(Long sealId, Long workTenantId, Long operatorUserId) {
+        if (sealId == null || sealId <= 0L) {
+            throw new BusinessException(ExtDocumentResultCode.DOC_SEAL_NOT_FOUND);
+        }
+        long tenantId = workTenantId != null ? workTenantId : SolidConstants.PLATFORM_TENANT_ID;
+        ExtDocSeal entity = TenantContextHolder.runWithTenant(tenantId, () -> sealMapper.selectOne(
+                Wrappers.<ExtDocSeal>lambdaQuery()
+                        .eq(ExtDocSeal::getTenantId, tenantId)
+                        .eq(ExtDocSeal::getId, sealId)
+        ));
+        if (entity == null) {
+            throw new BusinessException(ExtDocumentResultCode.DOC_SEAL_NOT_FOUND);
+        }
+        if (DocumentSealScope.PERSONAL.name().equals(entity.getSealScope())
+                && !Objects.equals(entity.getOwnerUserId(), operatorUserId)) {
+            throw new BusinessException(ExtDocumentResultCode.DOC_SEAL_FORBIDDEN);
+        }
+        if (!Objects.equals(entity.getStatus(), 0)) {
+            throw new BusinessException(ExtDocumentResultCode.DOC_SEAL_DISABLED);
+        }
+        StorageOperations storage = requireStorageOperations();
+        try (InputStream in = storage.download(entity.getObjectKey())) {
+            byte[] bytes = in.readAllBytes();
+            if (bytes.length == 0) {
+                throw new BusinessException(ExtDocumentResultCode.DOC_SEAL_NOT_FOUND, "印章图片内容为空");
+            }
+            return new AuthorizedSealAsset(entity, bytes);
+        } catch (StorageException | IOException ex) {
+            throw new BusinessException(ExtDocumentResultCode.DOC_SEAL_NOT_FOUND, "读取视觉印章图片失败", ex);
+        }
+    }
+
+    /**
      * 视觉印章图片流载体会话响应。
      *
      * @param contentType 规范 MIME 类型
@@ -563,5 +603,14 @@ public class DocSealService {
      * @param bytes       原始图片字节数组
      */
     public record SealImageContent(String contentType, String filename, byte[] bytes) {
+    }
+
+    /**
+     * 已通过归属与启用态鉴权的视觉印章渲染资产载体。
+     *
+     * @param seal       印章实体元数据
+     * @param imageBytes 原始 PNG/WEBP 字节数组
+     */
+    public record AuthorizedSealAsset(ExtDocSeal seal, byte[] imageBytes) {
     }
 }

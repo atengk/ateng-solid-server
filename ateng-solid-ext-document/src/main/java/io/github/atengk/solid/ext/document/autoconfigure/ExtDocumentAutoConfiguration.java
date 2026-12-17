@@ -6,23 +6,42 @@ import io.github.atengk.boot.document.pdf.PdfTemplate;
 import io.github.atengk.boot.document.spi.DocumentConverter;
 import io.github.atengk.boot.document.word.WordTemplate;
 import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
+import io.github.atengk.boot.storage.properties.StorageProperties;
 import io.github.atengk.boot.storage.template.StorageOperations;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
+import io.github.atengk.solid.common.spi.document.SolidDocumentService;
 import io.github.atengk.solid.common.spi.extension.ExtensionFlywayConventions;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
 import io.github.atengk.solid.common.spi.task.SolidAsyncTaskSubmitter;
 import io.github.atengk.solid.ext.document.controller.DocCapabilityController;
+import io.github.atengk.solid.ext.document.controller.DocGovernController;
+import io.github.atengk.solid.ext.document.controller.DocRecordController;
 import io.github.atengk.solid.ext.document.controller.DocSealController;
 import io.github.atengk.solid.ext.document.controller.DocTemplateController;
 import io.github.atengk.solid.ext.document.controller.DocumentWebOperatorResolver;
+import io.github.atengk.solid.ext.document.engine.DocBatchRenderAsyncTaskHandler;
+import io.github.atengk.solid.ext.document.engine.DocTemplateRenderEngine;
+import io.github.atengk.solid.ext.document.engine.PdfGovernancePipelineEngine;
 import io.github.atengk.solid.ext.document.guard.ExtDocumentProdFailFastGuard;
 import io.github.atengk.solid.ext.document.listener.ExtDocumentUserDeletedListener;
+import io.github.atengk.solid.ext.document.mapper.ExtDocRecordMapper;
 import io.github.atengk.solid.ext.document.mapper.ExtDocSealMapper;
 import io.github.atengk.solid.ext.document.mapper.ExtDocTemplateMapper;
 import io.github.atengk.solid.ext.document.properties.SolidExtDocumentProperties;
+import io.github.atengk.solid.ext.document.scheduler.DocCleanupLock;
+import io.github.atengk.solid.ext.document.scheduler.DocumentCleanupScheduler;
+import io.github.atengk.solid.ext.document.scheduler.RedisDocCleanupLock;
 import io.github.atengk.solid.ext.document.service.DocCapabilityService;
+import io.github.atengk.solid.ext.document.service.DocGovernService;
+import io.github.atengk.solid.ext.document.service.DocGovernUploadService;
+import io.github.atengk.solid.ext.document.service.DocRecordService;
 import io.github.atengk.solid.ext.document.service.DocSealService;
+import io.github.atengk.solid.ext.document.service.DocTemplateRenderService;
 import io.github.atengk.solid.ext.document.service.DocTemplateService;
+import io.github.atengk.solid.ext.document.service.SolidDocumentServiceImpl;
+import io.github.atengk.solid.ext.document.session.DocUploadSessionStore;
+import io.github.atengk.solid.ext.document.session.InMemoryDocUploadSessionStore;
+import io.github.atengk.solid.ext.document.session.RedisDocUploadSessionStore;
 import io.github.atengk.solid.ext.document.support.DocumentFieldSchemaSupport;
 import io.github.atengk.solid.ext.document.support.DocumentSecurityGuard;
 import io.github.atengk.solid.system.api.service.RemoteExtensionService;
@@ -31,13 +50,19 @@ import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.scheduling.annotation.EnableScheduling;
+
+import java.time.Clock;
 
 /**
  * {@code ext-document} 文档模板套打、双域视觉印章与 PDF 安全治理扩展自动装配入口。
@@ -62,7 +87,9 @@ import org.springframework.core.env.Environment;
 @Import({
         DocCapabilityController.class,
         DocTemplateController.class,
-        DocSealController.class
+        DocSealController.class,
+        DocGovernController.class,
+        DocRecordController.class
 })
 public class ExtDocumentAutoConfiguration {
 
@@ -199,5 +226,177 @@ public class ExtDocumentAutoConfiguration {
     @ConditionalOnMissingBean
     public ExtDocumentUserDeletedListener extDocumentUserDeletedListener(DocSealService docSealService) {
         return new ExtDocumentUserDeletedListener(docSealService);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public PdfGovernancePipelineEngine pdfGovernancePipelineEngine(
+            SolidExtDocumentProperties properties,
+            DocumentSecurityGuard securityGuard,
+            ObjectProvider<PdfTemplate> pdfTemplateProvider,
+            DocSealService docSealService
+    ) {
+        return new PdfGovernancePipelineEngine(properties, securityGuard, pdfTemplateProvider, docSealService);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public DocTemplateRenderEngine docTemplateRenderEngine(
+            SolidExtDocumentProperties properties,
+            DocumentFieldSchemaSupport fieldSchemaSupport,
+            DocSealService docSealService,
+            ObjectProvider<PdfTemplate> pdfTemplateProvider,
+            ObjectProvider<DocumentConverter> documentConverterProvider
+    ) {
+        return new DocTemplateRenderEngine(
+                properties, fieldSchemaSupport, docSealService, pdfTemplateProvider, documentConverterProvider
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public DocGovernUploadService docGovernUploadService(
+            SolidExtDocumentProperties properties,
+            DocumentSecurityGuard securityGuard,
+            ObjectProvider<DocUploadSessionStore> sessionStoreProvider,
+            ObjectProvider<StorageOperations> storageOperationsProvider,
+            ObjectProvider<StorageProperties> storagePropertiesProvider
+    ) {
+        DocUploadSessionStore store = sessionStoreProvider.getIfAvailable(InMemoryDocUploadSessionStore::new);
+        return new DocGovernUploadService(
+                properties, securityGuard, store, storageOperationsProvider, storagePropertiesProvider
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public DocRecordService docRecordService(
+            ExtDocRecordMapper recordMapper,
+            SolidExtDocumentProperties properties,
+            PdfGovernancePipelineEngine governanceEngine,
+            ObjectMapper objectMapper,
+            ObjectProvider<StorageOperations> storageOperationsProvider,
+            ObjectProvider<RemotePermissionService> remotePermissionServiceProvider,
+            ObjectProvider<Clock> clockProvider
+    ) {
+        return new DocRecordService(
+                recordMapper,
+                properties,
+                governanceEngine,
+                objectMapper,
+                storageOperationsProvider,
+                remotePermissionServiceProvider,
+                clockProvider.getIfAvailable(Clock::systemDefaultZone)
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public DocTemplateRenderService docTemplateRenderService(
+            SolidExtDocumentProperties properties,
+            DocTemplateService templateService,
+            DocumentFieldSchemaSupport fieldSchemaSupport,
+            DocTemplateRenderEngine renderEngine,
+            PdfGovernancePipelineEngine governanceEngine,
+            DocRecordService recordService,
+            ObjectMapper objectMapper,
+            ObjectProvider<SolidAsyncTaskSubmitter> asyncTaskSubmitterProvider
+    ) {
+        return new DocTemplateRenderService(
+                properties,
+                templateService,
+                fieldSchemaSupport,
+                renderEngine,
+                governanceEngine,
+                recordService,
+                objectMapper,
+                asyncTaskSubmitterProvider
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public DocGovernService docGovernService(
+            DocGovernUploadService uploadService,
+            DocRecordService recordService,
+            PdfGovernancePipelineEngine governanceEngine
+    ) {
+        return new DocGovernService(uploadService, recordService, governanceEngine);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public DocBatchRenderAsyncTaskHandler docBatchRenderAsyncTaskHandler(
+            SolidExtDocumentProperties properties,
+            DocTemplateRenderService renderService,
+            ObjectMapper objectMapper
+    ) {
+        return new DocBatchRenderAsyncTaskHandler(properties, renderService, objectMapper);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(SolidDocumentService.class)
+    public SolidDocumentService solidDocumentService(
+            DocTemplateService templateService,
+            DocTemplateRenderService templateRenderService,
+            DocTemplateRenderEngine renderEngine,
+            PdfGovernancePipelineEngine governanceEngine,
+            DocRecordService recordService
+    ) {
+        return new SolidDocumentServiceImpl(
+                templateService, templateRenderService, renderEngine, governanceEngine, recordService
+        );
+    }
+
+    /**
+     * 可选 Redis 分布式大 PDF 上传会话与清理互斥锁配置（仅当容器存在 {@code StringRedisTemplate} 时激活）。
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "org.springframework.data.redis.core.StringRedisTemplate")
+    @ConditionalOnBean(type = "org.springframework.data.redis.core.StringRedisTemplate")
+    @ConditionalOnProperty(prefix = "ateng.solid.ext.document", name = "enabled", havingValue = "true")
+    static class RedisDocumentSupportConfiguration {
+
+        @Bean
+        @ConditionalOnMissingBean(DocUploadSessionStore.class)
+        public DocUploadSessionStore redisDocUploadSessionStore(
+                StringRedisTemplate stringRedisTemplate,
+                ObjectMapper objectMapper
+        ) {
+            return new RedisDocUploadSessionStore(stringRedisTemplate, objectMapper);
+        }
+
+        @Bean
+        @ConditionalOnMissingBean(DocCleanupLock.class)
+        public DocCleanupLock redisDocCleanupLock(StringRedisTemplate stringRedisTemplate) {
+            return new RedisDocCleanupLock(stringRedisTemplate);
+        }
+    }
+
+    /**
+     * 文档中心每日低峰（默认 {@code 03:55}）正交清理定时任务配置。
+     */
+    @Configuration(proxyBeanMethods = false)
+    @EnableScheduling
+    @ConditionalOnProperty(prefix = "ateng.solid.ext.document", name = "enabled", havingValue = "true")
+    static class DocumentCleanupSchedulingConfiguration {
+
+        @Bean
+        @ConditionalOnMissingBean
+        public DocumentCleanupScheduler documentCleanupScheduler(
+                ExtDocRecordMapper recordMapper,
+                SolidExtDocumentProperties properties,
+                ObjectProvider<StorageOperations> storageOperationsProvider,
+                ObjectProvider<DocCleanupLock> cleanupLockProvider,
+                ObjectProvider<Clock> clockProvider
+        ) {
+            return new DocumentCleanupScheduler(
+                    recordMapper,
+                    properties,
+                    storageOperationsProvider,
+                    cleanupLockProvider,
+                    clockProvider.getIfAvailable(Clock::systemDefaultZone)
+            );
+        }
     }
 }

@@ -1,5 +1,7 @@
 package io.github.atengk.solid.ext.document.controller;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import cn.dev33.satoken.annotation.SaCheckLogin;
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import io.github.atengk.boot.core.audit.OperateTypeEnum;
@@ -7,15 +9,21 @@ import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.core.model.PageResult;
 import io.github.atengk.boot.core.model.Result;
 import io.github.atengk.boot.web.annotation.OperateLog;
+import io.github.atengk.solid.common.spi.document.DocumentOutputFormat;
 import io.github.atengk.solid.ext.document.enums.ExtDocumentResultCode;
 import io.github.atengk.solid.ext.document.properties.SolidExtDocumentProperties;
+import io.github.atengk.solid.ext.document.request.DocBatchRenderRequest;
 import io.github.atengk.solid.ext.document.request.DocStatusUpdateRequest;
 import io.github.atengk.solid.ext.document.request.DocTemplateCloneRequest;
 import io.github.atengk.solid.ext.document.request.DocTemplatePageQuery;
+import io.github.atengk.solid.ext.document.request.DocTemplateRenderRequest;
 import io.github.atengk.solid.ext.document.request.DocTemplateUpdateRequest;
+import io.github.atengk.solid.ext.document.service.DocTemplateRenderService;
 import io.github.atengk.solid.ext.document.service.DocTemplateService;
 import io.github.atengk.solid.ext.document.support.DocumentOperatorContext;
 import io.github.atengk.solid.ext.document.support.DocumentSecurityGuard;
+import io.github.atengk.solid.ext.document.vo.DocBatchRenderResultVO;
+import io.github.atengk.solid.ext.document.vo.DocOperationResultVO;
 import io.github.atengk.solid.ext.document.vo.DocTemplateDetailVO;
 import io.github.atengk.solid.ext.document.vo.DocTemplateOptionVO;
 import io.github.atengk.solid.ext.document.vo.DocTemplatePageItemVO;
@@ -23,6 +31,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.MediaType;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -36,7 +45,9 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 文档模板管理控制器（路由前缀：{@code /admin/ext/document/templates}）。
@@ -51,10 +62,15 @@ import java.util.List;
 @ConditionalOnProperty(prefix = "ateng.solid.ext.document", name = "enabled", havingValue = "true")
 public class DocTemplateController {
 
+    private static final TypeReference<Map<String, Long>> SEAL_BINDING_MAP_TYPE = new TypeReference<>() {
+    };
+
     private final DocTemplateService docTemplateService;
+    private final DocTemplateRenderService docTemplateRenderService;
     private final DocumentWebOperatorResolver operatorResolver;
     private final DocumentSecurityGuard securityGuard;
     private final SolidExtDocumentProperties properties;
+    private final ObjectMapper objectMapper;
 
     /**
      * 分页查询可见文档模板（含本租户模板及平台只读共享模板，并标记 {@code isShared} 与 {@code canManage}）。
@@ -225,6 +241,100 @@ public class DocTemplateController {
         DocumentOperatorContext operator = operatorResolver.resolveCurrentOperator();
         docTemplateService.deleteTemplates(ids, operator);
         return Result.success();
+    }
+
+    /**
+     * 基于 JSON 变量执行单份模板试渲染或正式套打（可选 Gotenberg 一步转 PDF 与 6 步安全治理管道）。
+     *
+     * @param id      模板主键
+     * @param request 渲染请求参数
+     * @return 处理结果与台账摘要
+     */
+    @SaCheckPermission("ext:document:template:render")
+    @OperateLog(module = "文档中心", type = OperateTypeEnum.EXPORT, description = "执行文档模板单份套打")
+    @PostMapping("/{id:\\d+}/render")
+    public Result<DocOperationResultVO> render(
+            @PathVariable Long id,
+            @Valid @RequestBody DocTemplateRenderRequest request
+    ) {
+        DocumentOperatorContext operator = operatorResolver.resolveCurrentOperator();
+        return Result.success(docTemplateRenderService.renderTemplate(id, request, operator));
+    }
+
+    /**
+     * 基于 JSON 行数组批量套打打包 ZIP（自动按份数路由同步 {@code <= 20} 或异步 {@code <= 200}）。
+     *
+     * @param id      模板主键
+     * @param request 批量套打请求参数
+     * @return 批量处理回执
+     */
+    @SaCheckPermission("ext:document:template:render")
+    @OperateLog(module = "文档中心", type = OperateTypeEnum.EXPORT, description = "执行 JSON 批量文档套打")
+    @PostMapping("/{id:\\d+}/batch-render")
+    public Result<DocBatchRenderResultVO> batchRender(
+            @PathVariable Long id,
+            @Valid @RequestBody DocBatchRenderRequest request
+    ) {
+        DocumentOperatorContext operator = operatorResolver.resolveCurrentOperator();
+        return Result.success(docTemplateRenderService.batchRenderJson(id, request, operator));
+    }
+
+    /**
+     * 基于上传的 {@code .xlsx} 或 UTF-8 {@code .csv} 数据文件批量套打打包 ZIP。
+     *
+     * @param id               模板主键
+     * @param file             表格数据文件（限制 5MB 以内）
+     * @param outputFormat     输出格式（ORIGINAL / PDF）
+     * @param retentionPolicy  产物保留策略
+     * @param async            是否优先异步提交
+     * @param sealBindingsJson 共享印章绑定 JSON（可选）
+     * @param bizType          关联业务域标签
+     * @param bizNo            关联业务单据号
+     * @return 批量处理回执
+     */
+    @SaCheckPermission("ext:document:template:render")
+    @OperateLog(module = "文档中心", type = OperateTypeEnum.EXPORT, description = "执行文件批量文档套打")
+    @PostMapping(value = "/{id:\\d+}/batch-render-file", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Result<DocBatchRenderResultVO> batchRenderFile(
+            @PathVariable Long id,
+            @RequestPart("file") MultipartFile file,
+            @RequestParam(required = false) String outputFormat,
+            @RequestParam(required = false) String retentionPolicy,
+            @RequestParam(required = false) Boolean async,
+            @RequestParam(required = false) String sealBindingsJson,
+            @RequestParam(required = false) String bizType,
+            @RequestParam(required = false) String bizNo
+    ) {
+        DocumentOperatorContext operator = operatorResolver.resolveCurrentOperator();
+        byte[] fileBytes = readBoundedTemplateBytes(file);
+        DocumentOutputFormat resolvedFormat = "PDF".equalsIgnoreCase(outputFormat)
+                ? DocumentOutputFormat.PDF
+                : DocumentOutputFormat.ORIGINAL;
+        Map<String, Long> sealBindings = parseSealBindingsJson(sealBindingsJson);
+        return Result.success(docTemplateRenderService.batchRenderFile(
+                id,
+                fileBytes,
+                file.getOriginalFilename(),
+                resolvedFormat,
+                retentionPolicy,
+                async,
+                sealBindings,
+                bizType,
+                bizNo,
+                operator
+        ));
+    }
+
+    private Map<String, Long> parseSealBindingsJson(String rawJson) {
+        if (!StringUtils.hasText(rawJson)) {
+            return Collections.emptyMap();
+        }
+        try {
+            Map<String, Long> parsed = objectMapper.readValue(rawJson, SEAL_BINDING_MAP_TYPE);
+            return parsed != null ? parsed : Collections.emptyMap();
+        } catch (Exception ex) {
+            throw new BusinessException(ExtDocumentResultCode.DOC_TEMPLATE_SCHEMA_INVALID, "印章绑定 JSON 格式非法", ex);
+        }
     }
 
     private byte[] readBoundedTemplateBytes(MultipartFile file) {
