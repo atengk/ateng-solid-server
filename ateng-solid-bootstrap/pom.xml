@@ -163,6 +163,12 @@
             <artifactId>ateng-solid-ext-document</artifactId>
         </dependency>
         <!-- === EXT:DOCUMENT_DEP:END === -->
+        <!-- === EXT:AI_DEP:START === -->
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-solid-ext-ai</artifactId>
+        </dependency>
+        <!-- === EXT:AI_DEP:END === -->
         <!-- === EXT:I18N_DEP:START === -->
         <dependency>
             <groupId>io.github.atengk</groupId>

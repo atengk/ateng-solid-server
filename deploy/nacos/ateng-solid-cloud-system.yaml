@@ -539,3 +539,44 @@ ateng:
           connect-timeout: 5s
           read-timeout: 60s
       # === EXT:DOCUMENT_CFG:END ===
+      # === EXT:AI_CFG:START ===
+      ai:
+        enabled: ${SOLID_EXT_AI_ENABLED:false}
+        allow-platform-model-fallback: false
+        allowed-internal-hosts: []
+        model-test-timeout: 10s
+        cache-ttl-seconds: 60
+        vector-store:
+          mode: ${SOLID_EXT_AI_VECTOR_MODE:db}
+          db-max-chunks-per-kb: 20000
+          db-max-total-chunks: 100000
+          db-cache-ttl-seconds: 600
+          milvus-collection-prefix: ext_ai_kb_
+          milvus-enable-tenant-partition-key: true
+        upload:
+          mode: ${SOLID_EXT_AI_UPLOAD_MODE:AUTO}
+          max-file-bytes: 20971520
+          presigned-single-threshold: 20971520
+          part-size: 4194304
+          session-ttl: 2h
+          tmp-orphan-ttl: 24h
+        ingest:
+          core-pool-size: 2
+          max-pool-size: 4
+          queue-capacity: 64
+          lease-seconds: 300
+          orphan-scan-interval: 2m
+          default-chunk-size: 500
+          default-chunk-overlap: 80
+        chat:
+          stream-timeout-seconds: 300
+          default-history-turns: 6
+          max-history-turns: 20
+          max-context-tokens: 16000
+          citation-snippet-max-chars: 300
+        audit:
+          summary-max-chars: 256
+          retention-days: 90
+          cleanup-cron: "0 0 4 * * ?"
+          cleanup-batch-size: 1000
+      # === EXT:AI_CFG:END ===

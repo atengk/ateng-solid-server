@@ -1,0 +1,187 @@
+package io.github.atengk.solid.ext.ai.support;
+
+import io.github.atengk.boot.ai.prompt.PromptRegistry;
+import io.github.atengk.boot.ai.registry.AiModelRegistry;
+import io.github.atengk.boot.ai.registry.EmbeddingModelRegistry;
+import io.github.atengk.boot.core.util.JsonUtil;
+import io.github.atengk.solid.ext.ai.provider.ExtAiModelProvider;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.util.StringUtils;
+
+import java.util.UUID;
+
+/**
+ * AI 模型连接池回收与版本化提示词注册表热驱逐协调器（支持事务提交后驱动本机驱逐与 Redis Pub/Sub 跨节点广播并过滤自身回环）。
+ *
+ * @author Ateng
+ * @since 2026-12-17
+ */
+@Slf4j
+public class ExtAiCacheCoordinator {
+
+    /**
+     * Redis Pub/Sub 集群热驱逐频道名称
+     */
+    public static final String EVICT_TOPIC = "solid:ext:ai:evict";
+
+    private static final String KIND_MODEL = "MODEL";
+    private static final String KIND_PROMPT = "PROMPT";
+
+    private final ObjectProvider<AiModelRegistry> aiModelRegistryProvider;
+    private final ObjectProvider<EmbeddingModelRegistry> embeddingModelRegistryProvider;
+    private final ObjectProvider<PromptRegistry> promptRegistryProvider;
+    private final ObjectProvider<StringRedisTemplate> redisTemplateProvider;
+    private final String instanceId = UUID.randomUUID().toString();
+
+    public ExtAiCacheCoordinator(
+            ObjectProvider<AiModelRegistry> aiModelRegistryProvider,
+            ObjectProvider<EmbeddingModelRegistry> embeddingModelRegistryProvider,
+            ObjectProvider<PromptRegistry> promptRegistryProvider,
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider
+    ) {
+        this.aiModelRegistryProvider = aiModelRegistryProvider;
+        this.embeddingModelRegistryProvider = embeddingModelRegistryProvider;
+        this.promptRegistryProvider = promptRegistryProvider;
+        this.redisTemplateProvider = redisTemplateProvider;
+    }
+
+    /**
+     * 在当前事务提交后（无活跃事务时立即）驱逐指定模型在本机及全集群注册表缓存，并触发底层 {@code OkHttpClient} 连接池关闭回收。
+     *
+     * @param modelId 模型主键
+     */
+    public void evictModelAfterCommit(Long modelId) {
+        if (modelId == null) {
+            return;
+        }
+        runAfterCommit(() -> {
+            evictModelLocalOnly(modelId);
+            publish(new AiEvictMessage(instanceId, KIND_MODEL, modelId, null, null, false));
+        });
+    }
+
+    /**
+     * 在当前事务提交后（无活跃事务时立即）刷新提示词注册表并向全集群广播失效通知。
+     *
+     * @param scope          所属作用域（租户 ID 字符串）
+     * @param promptCode     提示词编码
+     * @param platformShared 是否平台共享（为 {@code true} 时同步失效全局共享域）
+     */
+    public void evictPromptAfterCommit(String scope, String promptCode, boolean platformShared) {
+        if (!StringUtils.hasText(promptCode)) {
+            return;
+        }
+        runAfterCommit(() -> {
+            evictPromptLocalOnly(scope, promptCode, platformShared);
+            publish(new AiEvictMessage(instanceId, KIND_PROMPT, null, scope, promptCode, platformShared));
+        });
+    }
+
+    /**
+     * 处理来自 Redis Pub/Sub 的跨节点驱逐消息（自动跳过自身实例发出的回环消息）。
+     *
+     * @param rawJson Pub/Sub JSON 消息体
+     */
+    public void handleEvictMessage(String rawJson) {
+        if (!StringUtils.hasText(rawJson)) {
+            return;
+        }
+        try {
+            AiEvictMessage msg = JsonUtil.parseObject(rawJson, AiEvictMessage.class);
+            if (msg == null || instanceId.equals(msg.instanceId())) {
+                return;
+            }
+            if (KIND_MODEL.equals(msg.kind()) && msg.modelId() != null) {
+                evictModelLocalOnly(msg.modelId());
+            } else if (KIND_PROMPT.equals(msg.kind()) && StringUtils.hasText(msg.promptCode())) {
+                evictPromptLocalOnly(msg.scope(), msg.promptCode(), msg.platformShared());
+            }
+        } catch (Exception ex) {
+            log.warn("解析 AI 集群热驱逐消息失败: payload={}, error={}", rawJson, ex.getMessage());
+        }
+    }
+
+    String getInstanceId() {
+        return instanceId;
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+            return;
+        }
+        action.run();
+    }
+
+    private void evictModelLocalOnly(Long modelId) {
+        String key = ExtAiModelProvider.registryKey(modelId);
+        AiModelRegistry modelRegistry = aiModelRegistryProvider != null
+                ? aiModelRegistryProvider.getIfAvailable()
+                : null;
+        if (modelRegistry != null) {
+            modelRegistry.remove(key);
+        }
+        EmbeddingModelRegistry embeddingRegistry = embeddingModelRegistryProvider != null
+                ? embeddingModelRegistryProvider.getIfAvailable()
+                : null;
+        if (embeddingRegistry != null) {
+            embeddingRegistry.remove(key);
+        }
+    }
+
+    private void evictPromptLocalOnly(String scope, String promptCode, boolean platformShared) {
+        PromptRegistry registry = promptRegistryProvider != null ? promptRegistryProvider.getIfAvailable() : null;
+        if (registry == null) {
+            return;
+        }
+        if (StringUtils.hasText(scope)) {
+            registry.invalidate(scope, promptCode);
+        }
+        if (platformShared || "0".equals(scope)) {
+            registry.invalidate(null, promptCode);
+        }
+    }
+
+    private void publish(AiEvictMessage message) {
+        StringRedisTemplate redisTemplate = redisTemplateProvider != null
+                ? redisTemplateProvider.getIfAvailable()
+                : null;
+        if (redisTemplate == null) {
+            return;
+        }
+        try {
+            redisTemplate.convertAndSend(EVICT_TOPIC, JsonUtil.toJsonString(message));
+        } catch (Exception ex) {
+            log.warn("广播 AI 集群热驱逐消息失败: kind={}, error={}", message.kind(), ex.getMessage());
+        }
+    }
+
+    /**
+     * 跨节点 AI 注册表热驱逐消息载荷。
+     *
+     * @param instanceId     发送节点实例标识
+     * @param kind           驱逐类型（MODEL / PROMPT）
+     * @param modelId        模型主键
+     * @param scope          提示词作用域
+     * @param promptCode     提示词编码
+     * @param platformShared 是否同步失效平台共享全局域
+     */
+    public record AiEvictMessage(
+            String instanceId,
+            String kind,
+            Long modelId,
+            String scope,
+            String promptCode,
+            boolean platformShared
+    ) {
+    }
+}
