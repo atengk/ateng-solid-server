@@ -230,6 +230,22 @@ spring:
           metadata:
             response-timeout: 30000
         # === EXT:I18N_CFG:END ===
+        # === EXT:AI_CFG:START ===
+        - id: solid-ext-ai-stream
+          uri: lb://ateng-solid-cloud-system
+          order: -10
+          predicates:
+            - Path=/admin/ext/ai/chat/stream
+          metadata:
+            response-timeout: 300000
+        - id: solid-ext-ai
+          uri: lb://ateng-solid-cloud-system
+          order: 0
+          predicates:
+            - Path=/admin/ext/ai/**
+          metadata:
+            response-timeout: 60000
+        # === EXT:AI_CFG:END ===
         - id: solid-auth-online
           uri: lb://ateng-solid-cloud-auth
           order: -10

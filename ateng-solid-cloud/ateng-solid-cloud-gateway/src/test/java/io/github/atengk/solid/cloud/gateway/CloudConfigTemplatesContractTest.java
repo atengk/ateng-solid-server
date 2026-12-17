@@ -550,6 +550,13 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.solid.ext.document.upload-mode", "${SOLID_EXT_DOCUMENT_UPLOAD_MODE:AUTO}"),
                 Map.entry("ateng.solid.ext.document.gotenberg.enabled", "${SOLID_DOCUMENT_GOTENBERG_ENABLED:false}"),
                 // === EXT:DOCUMENT_CFG:END ===
+                // === EXT:AI_CFG:START ===
+                Map.entry("ateng.solid.ext.ai.enabled", "${SOLID_EXT_AI_ENABLED:false}"),
+                Map.entry("ateng.solid.ext.ai.vector-store.mode", "${SOLID_EXT_AI_VECTOR_MODE:db}"),
+                Map.entry("ateng.solid.ext.ai.upload.mode", "${SOLID_EXT_AI_UPLOAD_MODE:AUTO}"),
+                Map.entry("ateng.solid.ext.ai.chat.stream-timeout-seconds", 300),
+                Map.entry("ateng.solid.ext.ai.audit.cleanup-cron", "0 0 4 * * ?"),
+                // === EXT:AI_CFG:END ===
                 Map.entry("management.server.port", "${SOLID_SYSTEM_MANAGEMENT_PORT:29102}"),
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,dynamicDatasource,redis")
         ));
