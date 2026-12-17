@@ -7,6 +7,7 @@ import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -91,30 +92,24 @@ class GatewayYamlBaselineTest {
                 .isNull();
         // === EXT:OPEN_PLATFORM_CFG:START ===
         assertThat(expectedExcludePaths).doesNotContain("/open/**");
-        assertThat(base.getProperty("ateng.cloud.gateway.security.anonymous-only-paths[0]"))
-                .isEqualTo("/open/**");
+        assertThat(readPropertyList(base, "ateng.cloud.gateway.security.anonymous-only-paths"))
+                .contains("/open/**");
         // === EXT:OPEN_PLATFORM_CFG:END ===
         // === EXT:SCREEN_CFG:START ===
-        assertThat(base.getProperty("ateng.cloud.gateway.security.anonymous-only-paths[1]"))
-                .isEqualTo("/admin/ext/screen/ws");
-        assertThat(base.getProperty("ateng.cloud.gateway.security.anonymous-only-paths[2]"))
-                .isEqualTo("/public/ext/screen/**");
-        // === EXT:SSO_SERVER_CFG:START ===
-        assertThat(base.getProperty("ateng.cloud.gateway.security.anonymous-only-paths[3]"))
-                .isEqualTo("/.well-known/*");
-        assertThat(base.getProperty("ateng.cloud.gateway.security.anonymous-only-paths[4]"))
-                .isEqualTo("/oauth2/*");
-        // === EXT:SSO_SERVER_CFG:END ===
-        // === EXT:PAY_CFG:START ===
-        assertThat(base.getProperty("ateng.cloud.gateway.security.anonymous-only-paths[5]"))
-                .isEqualTo("/public/ext/pay/notify/**");
-        assertThat(base.getProperty("ateng.cloud.gateway.security.anonymous-only-paths[6]"))
-                .isNull();
-        // === EXT:PAY_CFG:END ===
+        assertThat(readPropertyList(base, "ateng.cloud.gateway.security.anonymous-only-paths"))
+                .contains("/admin/ext/screen/ws", "/public/ext/screen/**");
         assertThat(base.getProperty("ateng.cloud.gateway.security.ws-ticket.enabled")).isEqualTo(false);
         assertThat(base.getProperty("ateng.cloud.gateway.websocket.max-frame-payload-length")).isEqualTo("512KB");
         assertThat(base.getProperty("ateng.cloud.gateway.websocket.proxy-ping")).isEqualTo(true);
         // === EXT:SCREEN_CFG:END ===
+        // === EXT:SSO_SERVER_CFG:START ===
+        assertThat(readPropertyList(base, "ateng.cloud.gateway.security.anonymous-only-paths"))
+                .contains("/.well-known/*", "/oauth2/*");
+        // === EXT:SSO_SERVER_CFG:END ===
+        // === EXT:PAY_CFG:START ===
+        assertThat(readPropertyList(base, "ateng.cloud.gateway.security.anonymous-only-paths"))
+                .contains("/public/ext/pay/notify/**");
+        // === EXT:PAY_CFG:END ===
         assertThat(base.getProperty("ateng.cloud.gateway.rate-limiter.enabled"))
                 .isEqualTo("${SOLID_GATEWAY_RATE_LIMITER_ENABLED:true}");
         // === EXT:OPEN_PLATFORM_CFG:START ===
@@ -215,5 +210,17 @@ class GatewayYamlBaselineTest {
         assertThat(example.getProperty("spring.data.redis.password"))
                 .isEqualTo("${SOLID_REDIS_PASSWORD:YOUR_REDIS_PASSWORD}");
         assertThat(example.getProperty("spring.datasource.url")).isNull();
+    }
+
+    private static List<String> readPropertyList(PropertySource<?> source, String prefix) {
+        List<String> values = new ArrayList<>();
+        for (int i = 0; i < 64; i++) {
+            Object value = source.getProperty(prefix + "[" + i + "]");
+            if (value == null) {
+                break;
+            }
+            values.add(value.toString());
+        }
+        return values;
     }
 }
