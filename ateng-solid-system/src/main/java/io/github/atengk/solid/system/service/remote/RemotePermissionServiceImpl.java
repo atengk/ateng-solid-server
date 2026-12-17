@@ -6,6 +6,8 @@ import io.github.atengk.boot.mybatisplus.context.DataPermissionContextHolder;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
+import io.github.atengk.solid.common.spi.i18n.NoopSolidI18nTranslator;
+import io.github.atengk.solid.common.spi.i18n.SolidI18nTranslator;
 import io.github.atengk.solid.system.api.dto.ActorExecutionCheckDTO;
 import io.github.atengk.solid.system.api.dto.RouteMenuDTO;
 import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
@@ -28,7 +30,7 @@ import io.github.atengk.solid.system.mapper.SysUserRoleMapper;
 import io.github.atengk.solid.system.support.ExtensionMenuSupport;
 import io.github.atengk.solid.system.support.MenuTreeSupport;
 import io.github.atengk.solid.system.support.SystemContextSupport;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
@@ -38,6 +40,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -50,8 +53,10 @@ import java.util.Set;
  * @since 2026-11-25
  */
 @Service
-@RequiredArgsConstructor
 public class RemotePermissionServiceImpl implements RemotePermissionService {
+
+    private static final String MENU_TITLE_KEY_PREFIX = "menu.";
+    private static final String MENU_TITLE_KEY_SUFFIX = ".title";
 
     private final SysUserRoleMapper sysUserRoleMapper;
     private final SysRoleMapper sysRoleMapper;
@@ -63,6 +68,92 @@ public class RemotePermissionServiceImpl implements RemotePermissionService {
     private final SolidTenantProperties tenantProperties;
     private final ExtensionMenuSupport extensionMenuSupport;
     private final SysUserMapper sysUserMapper;
+    private final SolidI18nTranslator solidI18nTranslator;
+
+    /**
+     * 完整依赖构造器（未提供翻译口时兜底使用空操作降级实现）。
+     *
+     * @param sysUserRoleMapper          用户角色关联 Mapper
+     * @param sysRoleMapper              角色 Mapper
+     * @param sysRoleMenuMapper          角色菜单关联 Mapper
+     * @param sysMenuMapper              菜单 Mapper
+     * @param sysTenantPackageMapper     租户套餐 Mapper
+     * @param sysTenantPackageMenuMapper 租户套餐菜单关联 Mapper
+     * @param remoteTenantService        远程租户查询服务
+     * @param tenantProperties           租户配置属性
+     * @param extensionMenuSupport       扩展菜单可见性支撑
+     * @param sysUserMapper              用户 Mapper
+     * @param solidI18nTranslator        动态翻译口 SPI（为空时自动回退 {@link NoopSolidI18nTranslator}）
+     */
+    @Autowired
+    public RemotePermissionServiceImpl(
+            SysUserRoleMapper sysUserRoleMapper,
+            SysRoleMapper sysRoleMapper,
+            SysRoleMenuMapper sysRoleMenuMapper,
+            SysMenuMapper sysMenuMapper,
+            SysTenantPackageMapper sysTenantPackageMapper,
+            SysTenantPackageMenuMapper sysTenantPackageMenuMapper,
+            RemoteTenantService remoteTenantService,
+            SolidTenantProperties tenantProperties,
+            ExtensionMenuSupport extensionMenuSupport,
+            SysUserMapper sysUserMapper,
+            SolidI18nTranslator solidI18nTranslator
+    ) {
+        this.sysUserRoleMapper = sysUserRoleMapper;
+        this.sysRoleMapper = sysRoleMapper;
+        this.sysRoleMenuMapper = sysRoleMenuMapper;
+        this.sysMenuMapper = sysMenuMapper;
+        this.sysTenantPackageMapper = sysTenantPackageMapper;
+        this.sysTenantPackageMenuMapper = sysTenantPackageMenuMapper;
+        this.remoteTenantService = remoteTenantService;
+        this.tenantProperties = tenantProperties;
+        this.extensionMenuSupport = extensionMenuSupport;
+        this.sysUserMapper = sysUserMapper;
+        this.solidI18nTranslator = solidI18nTranslator != null
+                ? solidI18nTranslator
+                : new NoopSolidI18nTranslator();
+    }
+
+    /**
+     * 向下兼容的 10 参构造器（缺省禁用动态翻译）。
+     *
+     * @param sysUserRoleMapper          用户角色关联 Mapper
+     * @param sysRoleMapper              角色 Mapper
+     * @param sysRoleMenuMapper          角色菜单关联 Mapper
+     * @param sysMenuMapper              菜单 Mapper
+     * @param sysTenantPackageMapper     租户套餐 Mapper
+     * @param sysTenantPackageMenuMapper 租户套餐菜单关联 Mapper
+     * @param remoteTenantService        远程租户查询服务
+     * @param tenantProperties           租户配置属性
+     * @param extensionMenuSupport       扩展菜单可见性支撑
+     * @param sysUserMapper              用户 Mapper
+     */
+    public RemotePermissionServiceImpl(
+            SysUserRoleMapper sysUserRoleMapper,
+            SysRoleMapper sysRoleMapper,
+            SysRoleMenuMapper sysRoleMenuMapper,
+            SysMenuMapper sysMenuMapper,
+            SysTenantPackageMapper sysTenantPackageMapper,
+            SysTenantPackageMenuMapper sysTenantPackageMenuMapper,
+            RemoteTenantService remoteTenantService,
+            SolidTenantProperties tenantProperties,
+            ExtensionMenuSupport extensionMenuSupport,
+            SysUserMapper sysUserMapper
+    ) {
+        this(
+                sysUserRoleMapper,
+                sysRoleMapper,
+                sysRoleMenuMapper,
+                sysMenuMapper,
+                sysTenantPackageMapper,
+                sysTenantPackageMenuMapper,
+                remoteTenantService,
+                tenantProperties,
+                extensionMenuSupport,
+                sysUserMapper,
+                new NoopSolidI18nTranslator()
+        );
+    }
 
     @Override
     public List<String> getRoleKeysByUserId(Long tenantId, Long userId) {
@@ -162,7 +253,8 @@ public class RemotePermissionServiceImpl implements RemotePermissionService {
                 platformView,
                 tenantEnabled
         );
-        return buildFilteredSubtree(0L, ctx, new HashSet<>());
+        List<RouteMenuDTO> routes = buildFilteredSubtree(0L, ctx, new HashSet<>());
+        return translateRouteMenus(routes);
     }
 
     @Override
@@ -441,6 +533,75 @@ public class RemotePermissionServiceImpl implements RemotePermissionService {
             }
             collectReachablePermissions(menu.getId(), ctx, collector, visited);
         }
+    }
+
+    private List<RouteMenuDTO> translateRouteMenus(List<RouteMenuDTO> routes) {
+        if (CollectionUtils.isEmpty(routes) || !solidI18nTranslator.isEnabled()) {
+            return routes;
+        }
+        Set<String> keys = new LinkedHashSet<>();
+        collectRouteMenuTranslationKeys(routes, keys);
+        if (keys.isEmpty()) {
+            return routes;
+        }
+        Map<String, String> translations = solidI18nTranslator.translateBatch(keys);
+        if (CollectionUtils.isEmpty(translations)) {
+            return routes;
+        }
+        return copyRouteMenusWithTranslations(routes, translations);
+    }
+
+    private static void collectRouteMenuTranslationKeys(List<RouteMenuDTO> nodes, Set<String> keys) {
+        for (RouteMenuDTO node : nodes) {
+            if (node == null) {
+                continue;
+            }
+            if (node.getId() != null) {
+                keys.add(buildMenuTitleKey(node.getId()));
+            }
+            if (!CollectionUtils.isEmpty(node.getChildren())) {
+                collectRouteMenuTranslationKeys(node.getChildren(), keys);
+            }
+        }
+    }
+
+    private static List<RouteMenuDTO> copyRouteMenusWithTranslations(
+            List<RouteMenuDTO> nodes,
+            Map<String, String> translations
+    ) {
+        List<RouteMenuDTO> copies = new ArrayList<>(nodes.size());
+        for (RouteMenuDTO node : nodes) {
+            if (node == null) {
+                continue;
+            }
+            String translated = node.getId() != null ? translations.get(buildMenuTitleKey(node.getId())) : null;
+            String effectiveTitle = StringUtils.hasText(translated) ? translated : node.getTitle();
+            List<RouteMenuDTO> copiedChildren = CollectionUtils.isEmpty(node.getChildren())
+                    ? Collections.emptyList()
+                    : copyRouteMenusWithTranslations(node.getChildren(), translations);
+            copies.add(RouteMenuDTO.builder()
+                    .id(node.getId())
+                    .parentId(node.getParentId())
+                    .menuType(node.getMenuType())
+                    .title(effectiveTitle)
+                    .name(node.getName())
+                    .path(node.getPath())
+                    .component(node.getComponent())
+                    .redirect(node.getRedirect())
+                    .icon(node.getIcon())
+                    .sort(node.getSort())
+                    .visible(node.getVisible())
+                    .keepAlive(node.getKeepAlive())
+                    .isExternal(node.getIsExternal())
+                    .platformOnly(node.getPlatformOnly())
+                    .children(copiedChildren)
+                    .build());
+        }
+        return copies;
+    }
+
+    private static String buildMenuTitleKey(Long menuId) {
+        return MENU_TITLE_KEY_PREFIX + menuId + MENU_TITLE_KEY_SUFFIX;
     }
 
     private static RouteMenuDTO toRouteMenuDTO(SysMenu menu, List<RouteMenuDTO> children) {

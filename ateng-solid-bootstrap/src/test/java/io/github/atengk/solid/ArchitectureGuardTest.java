@@ -265,6 +265,12 @@ class ArchitectureGuardTest {
             .should(requireAnonymousOnPublicPayNotifyPaths())
             .allowEmptyShould(true);
 
+    private static final ArchRule PUBLIC_I18N_PATH_ANONYMOUS_RULE = methods()
+            .that().areDeclaredInClassesThat(CONTROLLER_TYPE)
+            .and(HTTP_MAPPING_METHOD)
+            .should(requireAnonymousOnPublicI18nPaths())
+            .allowEmptyShould(true);
+
     private static final ArchRule COMMON_PAY_SPI_PURE_JAVA_RULE = noClasses()
             .that().resideInAPackage("io.github.atengk.solid.common.spi.pay..")
             .should().dependOnClassesThat().resideInAnyPackage(
@@ -312,6 +318,54 @@ class ArchitectureGuardTest {
             .and(noClasses()
                     .that().resideInAPackage("io.github.atengk.solid.ext.document..")
                     .should().callCodeUnitWhere(JavaCall.Predicates.target(HasName.Predicates.name("useSpringEL")))
+                    .allowEmptyShould(true));
+
+    private static final ArchRule COMMON_I18N_SPI_PURE_JAVA_RULE = noClasses()
+            .that().resideInAPackage("io.github.atengk.solid.common.spi.i18n..")
+            .should().dependOnClassesThat().resideInAnyPackage(
+                    "io.github.atengk.boot.i18n..",
+                    "org.springframework.web..",
+                    "com.baomidou..",
+                    "org.apache.dubbo..",
+                    SERVLET_PACKAGE_PREFIX
+            )
+            .allowEmptyShould(true);
+
+    private static final ArchRule EXT_I18N_ISOLATION_AND_RUNTIME_PURITY_RULE = CompositeArchRule
+            .of(noClasses()
+                    .that().resideInAPackage("io.github.atengk.solid.ext.i18n..")
+                    .should().dependOnClassesThat(otherExtensionPackageExcluding("io.github.atengk.solid.ext.i18n"))
+                    .allowEmptyShould(true))
+            .and(noClasses()
+                    .that().resideInAPackage("io.github.atengk.solid.ext.i18n.runtime..")
+                    .should().dependOnClassesThat(
+                            (resideInAPackage("io.github.atengk.solid.system..")
+                                    .and(resideOutsideOfPackage("io.github.atengk.solid.system.api..")))
+                                    .or(resideInAnyPackage(
+                                            "io.github.atengk.solid.auth..",
+                                            "io.github.atengk.solid.security..",
+                                            "io.github.atengk.solid.cloud..",
+                                            "com.baomidou..",
+                                            "org.flywaydb..",
+                                            "javax.sql..",
+                                            "org.springframework.jdbc..",
+                                            "jakarta.persistence..",
+                                            "org.apache.dubbo.."
+                                    ))
+                                    .or(BOOTSTRAP_SCOPE)
+                    )
+                    .allowEmptyShould(true))
+            .and(noClasses()
+                    .that().resideInAnyPackage(
+                            "io.github.atengk.solid.ext.i18n.service..",
+                            "io.github.atengk.solid.ext.i18n.support..",
+                            "io.github.atengk.solid.ext.i18n.loader..",
+                            "io.github.atengk.solid.ext.i18n.codec..",
+                            "io.github.atengk.solid.ext.i18n.autoconfigure..",
+                            "io.github.atengk.solid.ext.i18n.env..",
+                            "io.github.atengk.solid.ext.i18n.guard.."
+                    )
+                    .should().dependOnClassesThat().resideInAPackage(SERVLET_PACKAGE_PREFIX)
                     .allowEmptyShould(true));
 
     private static JavaClasses importedClasses;
@@ -530,6 +584,24 @@ class ArchitectureGuardTest {
     }
 
     @Test
+    @DisplayName("27. 所有映射到 /public/ext/i18n/** 路径的控制器方法必须在类或方法上显式标注 @Anonymous")
+    void publicI18nControllersMustDeclareAnonymous() {
+        PUBLIC_I18N_PATH_ANONYMOUS_RULE.check(importedClasses);
+    }
+
+    @Test
+    @DisplayName("28. common 动态翻译口 SPI 必须保持纯 Java（严禁依赖 ateng-boot-i18n、Web、ORM、Dubbo 或 Servlet）")
+    void commonI18nSpiMustRemainPureJava() {
+        COMMON_I18N_SPI_PURE_JAVA_RULE.check(importedClasses);
+    }
+
+    @Test
+    @DisplayName("29. ext-i18n 必须跨扩展独立、核心包零 Servlet 且 ext-i18n-runtime 严禁依赖内核实现、壳模块与持久层")
+    void extI18nMustRemainIsolatedAndRuntimePure() {
+        EXT_I18N_ISOLATION_AND_RUNTIME_PURITY_RULE.check(importedClasses);
+    }
+
+    @Test
     @DisplayName("守卫自检：规则 5、9、12~18 对正负单点样本必须精确触发或放行（防逻辑空洞与假阳性）")
     void shouldCatchSingleViolationSamplesOnSelfCheck() {
         JavaClasses bootstrapControllerSample = new ClassFileImporter().importClasses(ForbiddenBootstrapController.class);
@@ -707,6 +779,16 @@ class ArchitectureGuardTest {
                 .importClasses(ValidPublicPayNotifyWithAnonymousController.class);
         CONTROLLER_HTTP_MAPPINGS_AUTH_RULE.check(validPublicPayNotifySample);
         PUBLIC_PAY_NOTIFY_PATH_ANONYMOUS_RULE.check(validPublicPayNotifySample);
+
+        JavaClasses forbiddenPublicI18nSample = new ClassFileImporter()
+                .importClasses(ForbiddenPublicI18nWithoutAnonymousController.class);
+        assertThatThrownBy(() -> PUBLIC_I18N_PATH_ANONYMOUS_RULE.check(forbiddenPublicI18nSample))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses validPublicI18nSample = new ClassFileImporter()
+                .importClasses(ValidPublicI18nWithAnonymousController.class);
+        CONTROLLER_HTTP_MAPPINGS_AUTH_RULE.check(validPublicI18nSample);
+        PUBLIC_I18N_PATH_ANONYMOUS_RULE.check(validPublicI18nSample);
     }
 
     private static boolean hasHttpMappingAnnotation(Collection<? extends JavaAnnotation<?>> annotations) {
@@ -820,6 +902,30 @@ class ArchitectureGuardTest {
                     events.add(SimpleConditionEvent.violated(
                             method,
                             String.format("公开支付回调映射方法 %s（路径 %s）必须在类或方法上显式标注 @Anonymous",
+                                    method.getFullName(), fullPaths)
+                    ));
+                }
+            }
+        };
+    }
+
+    private static ArchCondition<JavaMethod> requireAnonymousOnPublicI18nPaths() {
+        return new ArchCondition<>("在映射到 /public/ext/i18n/** 的公开多语言接口类或方法上显式标注 @Anonymous") {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                List<String> fullPaths = resolveMethodMappingPaths(method);
+                boolean targetsPublicI18n = fullPaths.stream()
+                        .anyMatch(path -> "/public/ext/i18n".equals(path)
+                                || path.startsWith("/public/ext/i18n/"));
+                if (!targetsPublicI18n) {
+                    return;
+                }
+                boolean hasAnonymous = hasAnonymousAnnotation(method.getAnnotations())
+                        || hasAnonymousAnnotation(method.getOwner().getAnnotations());
+                if (!hasAnonymous) {
+                    events.add(SimpleConditionEvent.violated(
+                            method,
+                            String.format("公开多语言映射方法 %s（路径 %s）必须在类或方法上显式标注 @Anonymous",
                                     method.getFullName(), fullPaths)
                     ));
                 }
@@ -1211,6 +1317,26 @@ class ArchitectureGuardTest {
     private static final class ValidPublicPayNotifyWithAnonymousController {
         @Anonymous
         @PostMapping("/{channel}/{notifyToken}")
+        public String ok() {
+            return "ok";
+        }
+    }
+
+    @RestController
+    @RequestMapping("/public/ext/i18n")
+    private static final class ForbiddenPublicI18nWithoutAnonymousController {
+        @SaCheckLogin
+        @GetMapping("/messages/{locale}")
+        public String leak() {
+            return "bad";
+        }
+    }
+
+    @RestController
+    @RequestMapping("/public/ext/i18n")
+    private static final class ValidPublicI18nWithAnonymousController {
+        @Anonymous
+        @GetMapping("/messages/{locale}")
         public String ok() {
             return "ok";
         }

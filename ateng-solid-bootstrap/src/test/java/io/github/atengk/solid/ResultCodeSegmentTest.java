@@ -136,6 +136,55 @@ class ResultCodeSegmentTest {
         }
     }
 
+    @Test
+    @DisplayName("ext-i18n 独占错误码段 125000~125999 与底座 i18n 错误码段 68001~68999 严禁跨模块占用且包内枚举不得越界")
+    void shouldReserveExtI18nResultCodeSegmentWithoutConflict() throws ClassNotFoundException {
+        int i18nMin = 125_000;
+        int i18nMax = 125_999;
+        int bootI18nMin = 68_001;
+        int bootI18nMax = 68_999;
+        ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false);
+        scanner.addIncludeFilter(new AssignableTypeFilter(IResultCode.class));
+        for (BeanDefinition candidate : scanner.findCandidateComponents("io.github.atengk")) {
+            Class<?> clazz = Class.forName(candidate.getBeanClassName());
+            if (!clazz.isEnum()) {
+                continue;
+            }
+            String pkg = clazz.getPackageName();
+            boolean belongsToExtI18n = "io.github.atengk.solid.ext.i18n".equals(pkg)
+                    || pkg.startsWith("io.github.atengk.solid.ext.i18n.");
+            boolean belongsToBootI18n = "io.github.atengk.boot.i18n".equals(pkg)
+                    || pkg.startsWith("io.github.atengk.boot.i18n.");
+            IResultCode[] constants = Arrays.stream(clazz.getEnumConstants())
+                    .map(IResultCode.class::cast)
+                    .toArray(IResultCode[]::new);
+            if (belongsToExtI18n) {
+                assertSegment(constants, i18nMin, i18nMax);
+            } else {
+                for (IResultCode item : constants) {
+                    Integer code = item.getCode();
+                    boolean conflictsWithExtI18n = code != null && code >= i18nMin && code <= i18nMax;
+                    assertThat(conflictsWithExtI18n)
+                            .as("非 ext-i18n 枚举 %s.%s 不得占用多语言独占错误码段 %d~%d（实际码：%s）",
+                                    clazz.getName(), item, i18nMin, i18nMax, code)
+                            .isFalse();
+                }
+            }
+            if (belongsToBootI18n) {
+                assertSegment(constants, bootI18nMin, bootI18nMax);
+            } else {
+                for (IResultCode item : constants) {
+                    Integer code = item.getCode();
+                    boolean conflictsWithBootI18n = code != null && code >= bootI18nMin && code <= bootI18nMax;
+                    assertThat(conflictsWithBootI18n)
+                            .as("非 ateng-boot-i18n 枚举 %s.%s 不得占用底座多语言错误码段 %d~%d（实际码：%s）",
+                                    clazz.getName(), item, bootI18nMin, bootI18nMax, code)
+                            .isFalse();
+                }
+            }
+        }
+    }
+
     private static void assertSegment(IResultCode[] codes, int minInclusive, int maxInclusive) {
         for (IResultCode item : codes) {
             assertThat(item.getCode())

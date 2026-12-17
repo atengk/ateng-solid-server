@@ -8,6 +8,8 @@ import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.core.model.PageResult;
 import io.github.atengk.boot.mybatisplus.util.PageUtil;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
+import io.github.atengk.solid.common.spi.i18n.NoopSolidI18nTranslator;
+import io.github.atengk.solid.common.spi.i18n.SolidI18nTranslator;
 import io.github.atengk.solid.system.api.result.SystemResultCode;
 import io.github.atengk.solid.system.entity.SysDictData;
 import io.github.atengk.solid.system.entity.SysDictType;
@@ -21,12 +23,17 @@ import io.github.atengk.solid.system.support.SystemContextSupport;
 import io.github.atengk.solid.system.vo.DictDataVO;
 import io.github.atengk.solid.system.vo.DictTypeOptionVO;
 import io.github.atengk.solid.system.vo.DictTypeVO;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
+import org.springframework.util.StringUtils;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * 动态数据字典查询与缓存消费服务：管理端类型/明细分页与详情严格锁定平台租户 {@code 0}，
@@ -36,13 +43,58 @@ import java.util.List;
  * @since 2026-11-25
  */
 @Service
-@RequiredArgsConstructor
 public class SysDictQueryService {
+
+    private static final String DICT_LABEL_KEY_PREFIX = "dict.";
 
     private final SystemContextSupport contextSupport;
     private final SysDictTypeMapper sysDictTypeMapper;
     private final SysDictDataMapper sysDictDataMapper;
     private final DictDataCache dictDataCache;
+    private final SolidI18nTranslator solidI18nTranslator;
+
+    /**
+     * 完整依赖构造器（未提供翻译口时兜底使用空操作降级实现）。
+     *
+     * @param contextSupport      系统上下文支撑
+     * @param sysDictTypeMapper   字典类型 Mapper
+     * @param sysDictDataMapper   字典明细 Mapper
+     * @param dictDataCache       字典明细缓存
+     * @param solidI18nTranslator 动态翻译口 SPI（为空时自动回退 {@link NoopSolidI18nTranslator}）
+     */
+    @Autowired
+    public SysDictQueryService(
+            SystemContextSupport contextSupport,
+            SysDictTypeMapper sysDictTypeMapper,
+            SysDictDataMapper sysDictDataMapper,
+            DictDataCache dictDataCache,
+            SolidI18nTranslator solidI18nTranslator
+    ) {
+        this.contextSupport = contextSupport;
+        this.sysDictTypeMapper = sysDictTypeMapper;
+        this.sysDictDataMapper = sysDictDataMapper;
+        this.dictDataCache = dictDataCache;
+        this.solidI18nTranslator = solidI18nTranslator != null
+                ? solidI18nTranslator
+                : new NoopSolidI18nTranslator();
+    }
+
+    /**
+     * 向下兼容的 4 参构造器（缺省禁用动态翻译）。
+     *
+     * @param contextSupport    系统上下文支撑
+     * @param sysDictTypeMapper 字典类型 Mapper
+     * @param sysDictDataMapper 字典明细 Mapper
+     * @param dictDataCache     字典明细缓存
+     */
+    public SysDictQueryService(
+            SystemContextSupport contextSupport,
+            SysDictTypeMapper sysDictTypeMapper,
+            SysDictDataMapper sysDictDataMapper,
+            DictDataCache dictDataCache
+    ) {
+        this(contextSupport, sysDictTypeMapper, sysDictDataMapper, dictDataCache, new NoopSolidI18nTranslator());
+    }
 
     /**
      * 分页查询动态字典类型列表（仅限平台默认租户 0 维护检索）。
@@ -172,7 +224,61 @@ public class SysDictQueryService {
         if (!DictValidationSupport.isValidDictTypeFormat(normalizedType)) {
             return Collections.emptyList();
         }
-        return dictDataCache.getOrLoad(normalizedType, this::loadActiveDataFromDb);
+        List<DictDataVO> cached = dictDataCache.getOrLoad(normalizedType, this::loadActiveDataFromDb);
+        return translateDictData(normalizedType, cached);
+    }
+
+    /**
+     * 在读侧边缘将无语种缓存列表按单次批量译文映射为全新拷贝列表，严禁原地修改缓存共享实例。
+     */
+    private List<DictDataVO> translateDictData(String normalizedType, List<DictDataVO> cached) {
+        if (CollectionUtils.isEmpty(cached)) {
+            return Collections.emptyList();
+        }
+        if (!solidI18nTranslator.isEnabled()) {
+            return cached;
+        }
+        Set<String> keys = new LinkedHashSet<>(cached.size());
+        for (DictDataVO item : cached) {
+            if (item != null && StringUtils.hasText(item.getDictValue())) {
+                keys.add(buildDictLabelKey(normalizedType, item.getDictValue()));
+            }
+        }
+        if (keys.isEmpty()) {
+            return cached;
+        }
+        Map<String, String> translations = solidI18nTranslator.translateBatch(keys);
+        if (CollectionUtils.isEmpty(translations)) {
+            return cached;
+        }
+        List<DictDataVO> copies = new ArrayList<>(cached.size());
+        for (DictDataVO item : cached) {
+            if (item == null) {
+                continue;
+            }
+            String translated = StringUtils.hasText(item.getDictValue())
+                    ? translations.get(buildDictLabelKey(normalizedType, item.getDictValue()))
+                    : null;
+            String effectiveLabel = StringUtils.hasText(translated) ? translated : item.getDictLabel();
+            copies.add(DictDataVO.builder()
+                    .id(item.getId())
+                    .dictType(item.getDictType())
+                    .dictLabel(effectiveLabel)
+                    .dictValue(item.getDictValue())
+                    .tagType(item.getTagType())
+                    .cssClass(item.getCssClass())
+                    .sort(item.getSort())
+                    .isDefault(item.getIsDefault())
+                    .status(item.getStatus())
+                    .remark(item.getRemark())
+                    .createTime(item.getCreateTime())
+                    .build());
+        }
+        return copies;
+    }
+
+    private static String buildDictLabelKey(String normalizedType, String dictValue) {
+        return DICT_LABEL_KEY_PREFIX + normalizedType + "." + dictValue.trim();
     }
 
     private List<DictDataVO> loadActiveDataFromDb(String dictType) {
