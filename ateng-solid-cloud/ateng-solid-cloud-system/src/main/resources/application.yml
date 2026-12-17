@@ -242,6 +242,13 @@ ateng:
           - alipayCertContent
           - alipayRootCertContent
           - mockSecret
+          - sourcePassword
+          - ownerPassword
+          - userPassword
+          - newOwnerPassword
+          - newUserPassword
+          - pdfPassword
+          - decryptPassword
       security-headers:
         enabled: true
         content-type-options: true

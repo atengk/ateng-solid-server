@@ -143,6 +143,13 @@ ateng:
           - alipayCertContent
           - alipayRootCertContent
           - mockSecret
+          - sourcePassword
+          - ownerPassword
+          - userPassword
+          - newOwnerPassword
+          - newUserPassword
+          - pdfPassword
+          - decryptPassword
       enum:
         enabled: true
         endpoint-enabled: false

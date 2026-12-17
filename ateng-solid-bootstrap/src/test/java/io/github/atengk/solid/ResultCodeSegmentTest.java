@@ -103,6 +103,39 @@ class ResultCodeSegmentTest {
         }
     }
 
+    @Test
+    @DisplayName("ext-document 独占错误码段 124000~124999 严禁被其他任何模块占用且包内枚举不得越界")
+    void shouldReserveExtDocumentResultCodeSegmentWithoutConflict() throws ClassNotFoundException {
+        int docMin = 124_000;
+        int docMax = 124_999;
+        ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false);
+        scanner.addIncludeFilter(new AssignableTypeFilter(IResultCode.class));
+        for (BeanDefinition candidate : scanner.findCandidateComponents("io.github.atengk")) {
+            Class<?> clazz = Class.forName(candidate.getBeanClassName());
+            if (!clazz.isEnum()) {
+                continue;
+            }
+            String pkg = clazz.getPackageName();
+            boolean belongsToExtDocument = "io.github.atengk.solid.ext.document".equals(pkg)
+                    || pkg.startsWith("io.github.atengk.solid.ext.document.");
+            IResultCode[] constants = Arrays.stream(clazz.getEnumConstants())
+                    .map(IResultCode.class::cast)
+                    .toArray(IResultCode[]::new);
+            if (belongsToExtDocument) {
+                assertSegment(constants, docMin, docMax);
+            } else {
+                for (IResultCode item : constants) {
+                    Integer code = item.getCode();
+                    boolean conflictsWithDocument = code != null && code >= docMin && code <= docMax;
+                    assertThat(conflictsWithDocument)
+                            .as("非 ext-document 枚举 %s.%s 不得占用文档独占错误码段 %d~%d（实际码：%s）",
+                                    clazz.getName(), item, docMin, docMax, code)
+                            .isFalse();
+                }
+            }
+        }
+    }
+
     private static void assertSegment(IResultCode[] codes, int minInclusive, int maxInclusive) {
         for (IResultCode item : codes) {
             assertThat(item.getCode())

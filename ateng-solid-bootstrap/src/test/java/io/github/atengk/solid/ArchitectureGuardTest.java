@@ -3,11 +3,13 @@ package io.github.atengk.solid;
 import cn.dev33.satoken.annotation.SaCheckLogin;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaAnnotation;
+import com.tngtech.archunit.core.domain.JavaCall;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.core.domain.JavaType;
+import com.tngtech.archunit.core.domain.properties.HasName;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchCondition;
@@ -274,6 +276,44 @@ class ArchitectureGuardTest {
             )
             .allowEmptyShould(true);
 
+    private static final ArchRule COMMON_DOCUMENT_SPI_PURE_JAVA_RULE = noClasses()
+            .that().resideInAPackage("io.github.atengk.solid.common.spi.document..")
+            .should().dependOnClassesThat().resideInAnyPackage(
+                    "io.github.atengk.boot.document..",
+                    "org.springframework.web..",
+                    "com.baomidou..",
+                    "org.apache.dubbo..",
+                    SERVLET_PACKAGE_PREFIX
+            )
+            .allowEmptyShould(true);
+
+    private static final ArchRule EXT_DOCUMENT_ISOLATION_AND_SECURITY_RULE = CompositeArchRule
+            .of(noClasses()
+                    .that().resideInAPackage("io.github.atengk.solid.ext.document..")
+                    .should().dependOnClassesThat(otherExtensionPackageExcluding("io.github.atengk.solid.ext.document"))
+                    .allowEmptyShould(true))
+            .and(noClasses()
+                    .that().resideInAnyPackage(
+                            "io.github.atengk.solid.ext.document.service..",
+                            "io.github.atengk.solid.ext.document.support..",
+                            "io.github.atengk.solid.ext.document.engine..",
+                            "io.github.atengk.solid.ext.document.scheduler..",
+                            "io.github.atengk.solid.ext.document.listener..",
+                            "io.github.atengk.solid.ext.document.autoconfigure..",
+                            "io.github.atengk.solid.ext.document.env..",
+                            "io.github.atengk.solid.ext.document.guard.."
+                    )
+                    .should().dependOnClassesThat().resideInAPackage(SERVLET_PACKAGE_PREFIX)
+                    .allowEmptyShould(true))
+            .and(noClasses()
+                    .that().resideInAPackage("io.github.atengk.solid.ext.document..")
+                    .should().dependOnClassesThat().resideInAPackage("org.springframework.expression..")
+                    .allowEmptyShould(true))
+            .and(noClasses()
+                    .that().resideInAPackage("io.github.atengk.solid.ext.document..")
+                    .should().callCodeUnitWhere(JavaCall.Predicates.target(HasName.Predicates.name("useSpringEL")))
+                    .allowEmptyShould(true));
+
     private static JavaClasses importedClasses;
 
     @BeforeAll
@@ -475,6 +515,18 @@ class ArchitectureGuardTest {
     @DisplayName("24. common 支付网关口 SPI 必须保持纯 Java（严禁依赖 ateng-boot-pay、Web、ORM、Dubbo 或 Servlet）")
     void commonPaySpiMustRemainPureJava() {
         COMMON_PAY_SPI_PURE_JAVA_RULE.check(importedClasses);
+    }
+
+    @Test
+    @DisplayName("25. common 文档服务口 SPI 必须保持纯 Java（严禁依赖 ateng-boot-document、Web、ORM、Dubbo 或 Servlet）")
+    void commonDocumentSpiMustRemainPureJava() {
+        COMMON_DOCUMENT_SPI_PURE_JAVA_RULE.check(importedClasses);
+    }
+
+    @Test
+    @DisplayName("26. ext-document 扩展必须保持跨扩展独立、核心包零 Servlet 且严禁使用 SpringEL")
+    void extDocumentMustRemainIndependentNoServletInCoreAndForbidSpringEl() {
+        EXT_DOCUMENT_ISOLATION_AND_SECURITY_RULE.check(importedClasses);
     }
 
     @Test
@@ -1014,16 +1066,21 @@ class ArchitectureGuardTest {
                 .allowEmptyShould(true);
     }
 
-    private static com.tngtech.archunit.base.DescribedPredicate<com.tngtech.archunit.core.domain.JavaClass> otherExtensionPackagePredicate() {
-        return com.tngtech.archunit.base.DescribedPredicate.describe(
-                "other ext-* extension packages excluding taskcenter",
+    private static DescribedPredicate<JavaClass> otherExtensionPackageExcluding(String selfPackagePrefix) {
+        return DescribedPredicate.describe(
+                "other ext-* extension packages excluding " + selfPackagePrefix,
                 javaClass -> {
                     String pkg = javaClass.getPackageName();
                     return pkg != null
                             && pkg.startsWith("io.github.atengk.solid.ext.")
-                            && !pkg.startsWith("io.github.atengk.solid.ext.taskcenter");
+                            && !pkg.equals(selfPackagePrefix)
+                            && !pkg.startsWith(selfPackagePrefix + ".");
                 }
         );
+    }
+
+    private static com.tngtech.archunit.base.DescribedPredicate<com.tngtech.archunit.core.domain.JavaClass> otherExtensionPackagePredicate() {
+        return otherExtensionPackageExcluding("io.github.atengk.solid.ext.taskcenter");
     }
 
     @RestController

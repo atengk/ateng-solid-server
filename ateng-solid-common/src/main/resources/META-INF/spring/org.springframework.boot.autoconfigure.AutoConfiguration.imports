@@ -1,4 +1,5 @@
 io.github.atengk.solid.common.autoconfigure.AuditDiffCommonAutoConfiguration
+io.github.atengk.solid.common.autoconfigure.DocumentCommonAutoConfiguration
 io.github.atengk.solid.common.autoconfigure.MessageCommonAutoConfiguration
 io.github.atengk.solid.common.autoconfigure.NoticeCommonAutoConfiguration
 io.github.atengk.solid.common.autoconfigure.OpenPlatformCommonAutoConfiguration
