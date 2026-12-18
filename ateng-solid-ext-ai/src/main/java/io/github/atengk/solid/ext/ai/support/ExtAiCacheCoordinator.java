@@ -227,11 +227,12 @@ public class ExtAiCacheCoordinator {
         if (registry == null) {
             return;
         }
+        // PromptRegistry 默认 cacheTtl=ZERO 时不触发 miss 自动回源；必须直接 refresh 从数据库重加载最新激活版本
         if (StringUtils.hasText(scope)) {
-            registry.invalidate(scope, promptCode);
+            registry.refresh(scope, promptCode);
         }
         if (platformShared || "0".equals(scope)) {
-            registry.invalidate(null, promptCode);
+            registry.refresh(null, promptCode);
         }
     }
 

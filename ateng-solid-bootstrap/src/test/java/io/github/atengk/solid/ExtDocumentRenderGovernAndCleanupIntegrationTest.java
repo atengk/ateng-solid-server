@@ -51,8 +51,6 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.context.WebApplicationContext;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -132,7 +130,7 @@ class ExtDocumentRenderGovernAndCleanupIntegrationTest {
             String gotenbergUrl = "http://127.0.0.1:" + mockGotenberg.getAddress().getPort();
 
             try (ConfigurableApplicationContext ctx = startContext(dbUrl, gotenbergUrl)) {
-                MockMvc mockMvc = MockMvcBuilders.webAppContextSetup((WebApplicationContext) ctx).build();
+                MockMvc mockMvc = Spec4TestFixtures.buildMockMvc(ctx);
                 ObjectMapper mapper = ctx.getBean(ObjectMapper.class);
                 InMemoryStorageState storage = ctx.getBean(InMemoryStorageState.class);
                 CapturingAsyncSubmitter asyncSubmitter = ctx.getBean(CapturingAsyncSubmitter.class);
@@ -613,24 +611,26 @@ class ExtDocumentRenderGovernAndCleanupIntegrationTest {
                 SolidApplication.class,
                 InMemoryStorageAndAsyncTestConfig.class
         )
-                .profiles("test")
-                .properties(
-                        "server.port=0",
-                        "spring.datasource.url=" + dbUrl,
-                        "spring.datasource.driver-class-name=org.h2.Driver",
-                        "spring.datasource.username=sa",
-                        "spring.datasource.password=",
-                        "spring.flyway.enabled=true",
-                        "ateng.solid.init.enabled=true",
-                        "ateng.solid.init.super-admin-password=Ateng@Test2026",
-                        "ateng.solid.auth.captcha-enabled=false",
-                        "ateng.solid.ext.document.enabled=true",
-                        "ateng.solid.ext.document.max-pdf-input-bytes=" + TEST_MAX_PDF_BYTES,
-                        "ateng.solid.ext.document.gotenberg.enabled=true",
-                        "ateng.solid.ext.document.gotenberg.base-url=" + gotenbergUrl,
-                        "ateng.boot.storage.type=local"
-                )
-                .run();
+                .run(
+                        "--spring.profiles.active=test",
+                        "--server.port=0",
+                        "--spring.main.banner-mode=off",
+                        "--spring.datasource.url=" + dbUrl,
+                        "--spring.datasource.driver-class-name=org.h2.Driver",
+                        "--spring.datasource.username=sa",
+                        "--spring.datasource.password=",
+                        "--spring.flyway.enabled=true",
+                        "--ateng.solid.init.enabled=true",
+                        "--ateng.solid.init.super-admin-password=Ateng@Test2026",
+                        "--ateng.solid.auth.captcha-enabled=false",
+                        "--ateng.solid.tenant.enabled=true",
+                        "--ateng.boot.mybatis-plus.tenant.enabled=true",
+                        "--ateng.solid.ext.document.enabled=true",
+                        "--ateng.solid.ext.document.max-pdf-input-bytes=" + TEST_MAX_PDF_BYTES,
+                        "--ateng.solid.ext.document.gotenberg.enabled=true",
+                        "--ateng.solid.ext.document.gotenberg.base-url=" + gotenbergUrl,
+                        "--ateng.boot.storage.type=local"
+                );
     }
 
     static class InMemoryStorageState {

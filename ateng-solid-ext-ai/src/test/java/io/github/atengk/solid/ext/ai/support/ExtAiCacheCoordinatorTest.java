@@ -52,13 +52,13 @@ class ExtAiCacheCoordinatorTest {
         coordinator.handleEvictMessage(selfMsg);
         verify(modelRegistry, times(1)).remove("m:1001");
 
-        // 异机广播的提示词失效消息应精准失效租户作用域及平台共享全局作用域
+        // 异机广播的提示词变更消息应精准刷新租户作用域及平台共享全局作用域
         String remotePromptMsg = JsonUtil.toJsonString(new ExtAiCacheCoordinator.AiEvictMessage(
                 "remote-node-99", "PROMPT", null, "0", "sys_summary", true
         ));
         coordinator.handleEvictMessage(remotePromptMsg);
-        verify(promptRegistry, times(1)).invalidate("0", "sys_summary");
-        verify(promptRegistry, times(1)).invalidate(null, "sys_summary");
+        verify(promptRegistry, times(1)).refresh("0", "sys_summary");
+        verify(promptRegistry, times(1)).refresh(null, "sys_summary");
         verify(redisTemplate, never()).convertAndSend(eq(ExtAiCacheCoordinator.EVICT_TOPIC), eq(remotePromptMsg));
     }
 

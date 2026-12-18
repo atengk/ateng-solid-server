@@ -47,8 +47,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.context.WebApplicationContext;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -149,7 +147,7 @@ class ExtDocumentTemplateAndSealIntegrationTest {
             assertThat(tableCount).isEqualTo(4);
             assertThat(menuCount).isEqualTo(13);
 
-            MockMvc mockMvc = MockMvcBuilders.webAppContextSetup((WebApplicationContext) ctx).build();
+            MockMvc mockMvc = Spec4TestFixtures.buildMockMvc(ctx);
             ObjectMapper mapper = ctx.getBean(ObjectMapper.class);
             InMemoryStorageState storageState = ctx.getBean(InMemoryStorageState.class);
             String superAdminToken = Spec4TestFixtures.loginAsSuperAdmin(mockMvc, mapper);
@@ -355,21 +353,23 @@ class ExtDocumentTemplateAndSealIntegrationTest {
 
     private static ConfigurableApplicationContext startContext(String dbUrl, boolean documentEnabled) {
         return new SpringApplicationBuilder(SolidApplication.class, InMemoryStorageTestConfig.class)
-                .profiles("test")
-                .properties(
-                        "server.port=0",
-                        "spring.datasource.url=" + dbUrl,
-                        "spring.datasource.driver-class-name=org.h2.Driver",
-                        "spring.datasource.username=sa",
-                        "spring.datasource.password=",
-                        "spring.flyway.enabled=true",
-                        "ateng.solid.init.enabled=true",
-                        "ateng.solid.init.super-admin-password=Ateng@Test2026",
-                        "ateng.solid.auth.captcha-enabled=false",
-                        "ateng.solid.ext.document.enabled=" + documentEnabled,
-                        "ateng.boot.storage.type=local"
-                )
-                .run();
+                .run(
+                        "--spring.profiles.active=test",
+                        "--server.port=0",
+                        "--spring.main.banner-mode=off",
+                        "--spring.datasource.url=" + dbUrl,
+                        "--spring.datasource.driver-class-name=org.h2.Driver",
+                        "--spring.datasource.username=sa",
+                        "--spring.datasource.password=",
+                        "--spring.flyway.enabled=true",
+                        "--ateng.solid.init.enabled=true",
+                        "--ateng.solid.init.super-admin-password=Ateng@Test2026",
+                        "--ateng.solid.auth.captcha-enabled=false",
+                        "--ateng.solid.tenant.enabled=true",
+                        "--ateng.boot.mybatis-plus.tenant.enabled=true",
+                        "--ateng.solid.ext.document.enabled=" + documentEnabled,
+                        "--ateng.boot.storage.type=local"
+                );
     }
 
     static class InMemoryStorageState {

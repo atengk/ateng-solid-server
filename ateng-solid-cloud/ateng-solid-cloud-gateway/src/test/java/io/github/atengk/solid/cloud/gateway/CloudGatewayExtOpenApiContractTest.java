@@ -20,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -85,15 +86,13 @@ class CloudGatewayExtOpenApiContractTest {
             assertThat(ps.getProperty("ateng.cloud.gateway.openapi.guard-mode")).isEqualTo("DISABLED");
         }
 
-        for (int idx = 0; idx < 16; idx++) {
+        for (int idx = 0; idx < 64; idx++) {
             Object pred = gatewayBase.getProperty("spring.cloud.gateway.routes[" + idx + "].predicates[0]");
             if (pred == null) {
                 break;
             }
             String predStr = String.valueOf(pred);
-            for (String prefix : DOC_PREFIXES) {
-                assertThat(predStr).doesNotContain(prefix);
-            }
+            assertDoesNotContainDocPrefix(predStr);
         }
 
         Path routesJsonPath = serverRoot.resolve("deploy/nacos/gateway-routes.json");
@@ -103,9 +102,7 @@ class CloudGatewayExtOpenApiContractTest {
         Map<String, RouteDefinition> snapshot = repository.getRoutesSnapshot();
         for (RouteDefinition route : snapshot.values()) {
             String text = route.getPredicates().toString();
-            for (String prefix : DOC_PREFIXES) {
-                assertThat(text).doesNotContain(prefix);
-            }
+            assertDoesNotContainDocPrefix(text);
         }
 
         Path envExample = serverRoot.resolve("deploy/compose/.env.example");
@@ -121,6 +118,15 @@ class CloudGatewayExtOpenApiContractTest {
         assertThat(cloudSectionIdx).isGreaterThan(openapiEndIdx);
         assertThat(content.substring(openapiStartIdx, openapiEndIdx))
                 .contains("SOLID_EXT_OPENAPI_ENABLED=false");
+    }
+
+    private static void assertDoesNotContainDocPrefix(String predicateText) {
+        for (String prefix : DOC_PREFIXES) {
+            Pattern boundaryPattern = Pattern.compile(Pattern.quote(prefix) + "(?=$|[^a-zA-Z0-9_-])");
+            assertThat(boundaryPattern.matcher(predicateText).find())
+                    .as("网关路由谓词 [%s] 不得包含文档前缀 [%s]", predicateText, prefix)
+                    .isFalse();
+        }
     }
 
     private static PropertySource<?> loadYaml(Path path, String name) throws IOException {

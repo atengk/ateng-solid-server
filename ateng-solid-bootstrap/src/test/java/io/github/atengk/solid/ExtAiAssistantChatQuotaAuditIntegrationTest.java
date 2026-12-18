@@ -34,8 +34,6 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.context.WebApplicationContext;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -97,7 +95,7 @@ class ExtAiAssistantChatQuotaAuditIntegrationTest {
                 + ";MODE=" + mode + ";DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
 
         try (ConfigurableApplicationContext ctx = startContext(dbUrl)) {
-            MockMvc mockMvc = MockMvcBuilders.webAppContextSetup((WebApplicationContext) ctx).build();
+            MockMvc mockMvc = Spec4TestFixtures.buildMockMvc(ctx);
             ObjectMapper mapper = ctx.getBean(ObjectMapper.class);
             JdbcTemplate jdbc = ctx.getBean(JdbcTemplate.class);
             SolidAiService solidAiService = ctx.getBean(SolidAiService.class);
@@ -352,11 +350,14 @@ class ExtAiAssistantChatQuotaAuditIntegrationTest {
             );
             assertThat(remainingPolicy).isZero();
 
-            mockMvc.perform(get("/admin/ext/ai/quotas/my-summary")
+            MvcResult mySummaryRes = mockMvc.perform(get("/admin/ext/ai/quotas/my-summary")
                             .header(ADMIN_TOKEN_HEADER, adminToken))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
-                    .andExpect(jsonPath("$.data.userDailyRequestsUsed").isNumber());
+                    .andReturn();
+            long dailyUsed = Long.parseLong(mapper.readTree(mySummaryRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                    .path("data").path("userDailyRequestsUsed").asText());
+            assertThat(dailyUsed).isPositive();
 
             // 7. 验证永久脱敏只读审计表：手机号/sk密钥已脱敏且绝不为空，包含 CANCELLED & estimated=1 记录
             MvcResult auditPage = mockMvc.perform(get("/admin/ext/ai/audit/logs/page")
@@ -369,11 +370,14 @@ class ExtAiAssistantChatQuotaAuditIntegrationTest {
             assertThat(auditJson).doesNotContain("sk-usersecret99887766");
             assertThat(auditJson).contains("CANCELLED");
 
-            mockMvc.perform(get("/admin/ext/ai/audit/summary")
+            MvcResult auditSummaryRes = mockMvc.perform(get("/admin/ext/ai/audit/summary")
                             .header(ADMIN_TOKEN_HEADER, adminToken))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
-                    .andExpect(jsonPath("$.data.totalRequests").isNumber());
+                    .andReturn();
+            long totalRequests = Long.parseLong(mapper.readTree(auditSummaryRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                    .path("data").path("totalRequests").asText());
+            assertThat(totalRequests).isPositive();
 
             // 8. 验证 SolidAiService SPI：按 modelCode 默认关闭平台回落 (123002)，开启后正常调用，及检索/渲染提示词
             assertThatThrownBy(() -> solidAiService.chat(new AiChatCommand(
@@ -641,26 +645,26 @@ class ExtAiAssistantChatQuotaAuditIntegrationTest {
 
     private static ConfigurableApplicationContext startContext(String dbUrl) {
         return new SpringApplicationBuilder(SolidApplication.class)
-                .profiles("test")
-                .properties(
-                        "server.port=0",
-                        "spring.datasource.url=" + dbUrl,
-                        "spring.datasource.driver-class-name=org.h2.Driver",
-                        "spring.datasource.username=sa",
-                        "spring.datasource.password=",
-                        "spring.flyway.enabled=true",
-                        "ateng.solid.init.enabled=true",
-                        "ateng.solid.init.super-admin-password=Ateng@Test2026",
-                        "ateng.solid.auth.captcha-enabled=false",
-                        "ateng.solid.tenant.enabled=true",
-                        "ateng.boot.mybatis-plus.tenant.enabled=true",
-                        "ateng.solid.ext.document.enabled=false",
-                        "ateng.solid.ext.ai.enabled=true",
-                        "ateng.solid.ext.ai.allowed-internal-hosts[0]=127.0.0.1",
-                        "ateng.boot.mybatis-plus.crypto.secret-key=AtengSolidTestAesSecretKey202632",
-                        "ateng.boot.storage.type=local"
-                )
-                .run();
+                .run(
+                        "--spring.profiles.active=test",
+                        "--server.port=0",
+                        "--spring.main.banner-mode=off",
+                        "--spring.datasource.url=" + dbUrl,
+                        "--spring.datasource.driver-class-name=org.h2.Driver",
+                        "--spring.datasource.username=sa",
+                        "--spring.datasource.password=",
+                        "--spring.flyway.enabled=true",
+                        "--ateng.solid.init.enabled=true",
+                        "--ateng.solid.init.super-admin-password=Ateng@Test2026",
+                        "--ateng.solid.auth.captcha-enabled=false",
+                        "--ateng.solid.tenant.enabled=true",
+                        "--ateng.boot.mybatis-plus.tenant.enabled=true",
+                        "--ateng.solid.ext.document.enabled=false",
+                        "--ateng.solid.ext.ai.enabled=true",
+                        "--ateng.solid.ext.ai.allowed-internal-hosts[0]=127.0.0.1",
+                        "--ateng.boot.mybatis-plus.crypto.secret-key=AtengSolidTestAesSecretKey202632",
+                        "--ateng.boot.storage.type=local"
+                );
     }
 
     static class MockChatControl {

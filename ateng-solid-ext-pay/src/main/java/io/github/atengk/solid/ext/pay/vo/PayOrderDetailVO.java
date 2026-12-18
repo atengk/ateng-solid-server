@@ -1,5 +1,7 @@
 package io.github.atengk.solid.ext.pay.vo;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import io.github.atengk.solid.ext.pay.support.PayAmountStringSerializer;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -38,9 +40,13 @@ public class PayOrderDetailVO implements Serializable {
     private String idempotencyKey;
     private String subject;
     private String description;
+    @JsonSerialize(using = PayAmountStringSerializer.class)
     private BigDecimal totalAmount;
+    @JsonSerialize(using = PayAmountStringSerializer.class)
     private BigDecimal paidAmount;
+    @JsonSerialize(using = PayAmountStringSerializer.class)
     private BigDecimal refundedAmount;
+    @JsonSerialize(using = PayAmountStringSerializer.class)
     private BigDecimal refundableAmount;
     private String currency;
     private String status;

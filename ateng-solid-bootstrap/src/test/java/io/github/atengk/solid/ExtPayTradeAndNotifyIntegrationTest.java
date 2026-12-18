@@ -28,8 +28,6 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.context.WebApplicationContext;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -84,7 +82,7 @@ class ExtPayTradeAndNotifyIntegrationTest {
                     .toList();
             assertThat(webhookEvents).contains("pay.order.succeeded", "pay.order.closed", "pay.refund.succeeded");
 
-            MockMvc mockMvc = MockMvcBuilders.webAppContextSetup((WebApplicationContext) ctx).build();
+            MockMvc mockMvc = Spec4TestFixtures.buildMockMvc(ctx);
             ObjectMapper mapper = ctx.getBean(ObjectMapper.class);
             MockPayChannelExecutor mockExecutor = ctx.getBean(MockPayChannelExecutor.class);
             JdbcTemplate jdbc = ctx.getBean(JdbcTemplate.class);
@@ -386,17 +384,20 @@ class ExtPayTradeAndNotifyIntegrationTest {
 
     private static ConfigurableApplicationContext startContext(String dbUrl) {
         return new SpringApplicationBuilder(SolidApplication.class)
-                .profiles("test")
-                .properties(
-                        "server.port=0",
-                        "spring.datasource.url=" + dbUrl,
-                        "spring.datasource.driver-class-name=org.h2.Driver",
-                        "spring.datasource.username=sa",
-                        "spring.datasource.password=",
-                        "spring.flyway.enabled=true",
-                        "ateng.boot.mybatis-plus.crypto.secret-key=0123456789abcdef0123456789abcdef",
-                        "ateng.solid.ext.pay.enabled=true"
-                )
-                .run();
+                .run(
+                        "--spring.profiles.active=test",
+                        "--server.port=0",
+                        "--spring.main.banner-mode=off",
+                        "--spring.datasource.url=" + dbUrl,
+                        "--spring.datasource.driver-class-name=org.h2.Driver",
+                        "--spring.datasource.username=sa",
+                        "--spring.datasource.password=",
+                        "--spring.flyway.enabled=true",
+                        "--ateng.solid.init.enabled=true",
+                        "--ateng.solid.init.super-admin-password=Ateng@Test2026",
+                        "--ateng.solid.auth.captcha-enabled=false",
+                        "--ateng.boot.mybatis-plus.crypto.secret-key=0123456789abcdef0123456789abcdef",
+                        "--ateng.solid.ext.pay.enabled=true"
+                );
     }
 }

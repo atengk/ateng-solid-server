@@ -1,5 +1,7 @@
 package io.github.atengk.solid.ext.ai.rag;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import dev.langchain4j.data.embedding.Embedding;
@@ -22,6 +24,8 @@ import io.github.atengk.solid.ext.ai.mapper.ExtAiModelMapper;
 import io.github.atengk.solid.ext.ai.properties.SolidExtAiProperties;
 import io.github.atengk.solid.ext.ai.support.AiEndpointSsrfGuard;
 import io.github.atengk.solid.ext.ai.support.AiVisibilityEvaluator;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -49,6 +53,17 @@ import static org.mockito.Mockito.when;
  * @since 2026-12-17
  */
 class DbBoundedVectorIndexCacheAndFusionTest {
+
+    @BeforeAll
+    static void initTableInfo() {
+        MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
+        for (Class<?> entityClass : List.of(
+                ExtAiKbDoc.class, ExtAiKb.class, ExtAiKbChunk.class, ExtAiModel.class)) {
+            if (TableInfoHelper.getTableInfo(entityClass) == null) {
+                TableInfoHelper.initTableInfo(assistant, entityClass);
+            }
+        }
+    }
 
     @Test
     @DisplayName("小端 float32 Base64 往返精确还原且 db 有界缓存严格拦截超限与执行 LRU 淘汰及懒加载重建")
@@ -166,7 +181,9 @@ class DbBoundedVectorIndexCacheAndFusionTest {
             ExtAiModel m102 = buildModel(102L, 1L, AiModelType.EMBEDDING, "http://127.0.0.1/v1", 8, null);
             ExtAiModel mRerank = buildModel(
                     103L, 1L, AiModelType.RERANK,
-                    "http://127.0.0.1:" + rerankServer.getAddress().getPort(), null, "DASHSCOPE"
+                    "http://127.0.0.1:" + rerankServer.getAddress().getPort()
+                            + "/api/v1/services/rerank/text-rerank/text-rerank",
+                    null, "DASHSCOPE"
             );
             when(modelMapper.selectActiveByIdWithoutTenant(101L)).thenReturn(m101);
             when(modelMapper.selectActiveByIdWithoutTenant(102L)).thenReturn(m102);

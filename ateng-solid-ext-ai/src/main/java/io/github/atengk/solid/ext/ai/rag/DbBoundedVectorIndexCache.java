@@ -267,7 +267,8 @@ public class DbBoundedVectorIndexCache {
             float[] vector = decodeVectorSafely(row);
             Map<String, Object> metadataMap = parseMetadata(row.getMetadataJson());
             metadataMap.put("id", String.valueOf(row.getId()));
-            metadataMap.put("tenant_id", tenantId);
+            // DynamicFilterContextHolder 与 Bm25KeywordRetriever 均按 String 匹配 tenant_id
+            metadataMap.put("tenant_id", String.valueOf(tenantId));
             metadataMap.put("kb_id", kbId);
             metadataMap.put("doc_id", row.getDocId());
             metadataMap.put("doc_name", docName);

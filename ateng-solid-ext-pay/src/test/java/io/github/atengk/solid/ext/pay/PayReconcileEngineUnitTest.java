@@ -1,5 +1,7 @@
 package io.github.atengk.solid.ext.pay;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import io.github.atengk.boot.pay.core.bill.PayBillParser;
 import io.github.atengk.boot.pay.model.bill.PayBillEntry;
 import io.github.atengk.solid.ext.pay.entity.ExtPayMerchant;
@@ -10,6 +12,8 @@ import io.github.atengk.solid.ext.pay.properties.SolidExtPayProperties;
 import io.github.atengk.solid.ext.pay.scheduler.PayReconcileScheduler;
 import io.github.atengk.solid.ext.pay.service.PayReconcileService;
 import io.github.atengk.solid.ext.pay.support.MockPayBillGenerator;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -44,6 +48,14 @@ import static org.mockito.Mockito.when;
 class PayReconcileEngineUnitTest {
 
     private static final Clock FIXED_CLOCK = Clock.fixed(Instant.parse("2026-12-17T02:30:00Z"), ZoneOffset.UTC);
+
+    @BeforeAll
+    static void initTableInfo() {
+        if (TableInfoHelper.getTableInfo(ExtPayMerchant.class) == null) {
+            TableInfoHelper.initTableInfo(
+                    new MapperBuilderAssistant(new MybatisConfiguration(), ""), ExtPayMerchant.class);
+        }
+    }
 
     @Test
     @DisplayName("MOCK 对账单生成器输出的 CSV（含 5 类差异注入）可被 PayBillParser 流式完整解析")

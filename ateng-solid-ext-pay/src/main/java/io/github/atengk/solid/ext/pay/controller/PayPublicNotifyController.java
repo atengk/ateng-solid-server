@@ -18,6 +18,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Enumeration;
@@ -66,12 +67,20 @@ public class PayPublicNotifyController {
         String contentType = request.getContentType();
         Map<String, String> whitelistHeaders = extractWhitelistHeaders(request);
         Map<String, String> formParams = extractFormParams(request, contentType, rawBody, channel);
+        // Servlet 容器/过滤器在处理 application/x-www-form-urlencoded 时会预先消费 InputStream 填充 ParameterMap；
+        // 若原始字节流已空而表单参数非空，还原规范表单体供日志审计快照与后续重放使用。
+        String effectiveRawBody = StringUtils.hasText(rawBody) || formParams.isEmpty()
+                ? rawBody
+                : reconstructFormBody(formParams);
+        int effectiveBodySize = rawBytes.length > 0
+                ? rawBytes.length
+                : effectiveRawBody.getBytes(StandardCharsets.UTF_8).length;
 
         PayNotifyInboundRequest inbound = new PayNotifyInboundRequest(
                 channel,
                 notifyToken,
-                rawBody,
-                rawBytes.length,
+                effectiveRawBody,
+                effectiveBodySize,
                 contentType,
                 whitelistHeaders,
                 formParams,
@@ -169,6 +178,19 @@ public class PayPublicNotifyController {
             }
         });
         return fallback;
+    }
+
+    private static String reconstructFormBody(Map<String, String> formParams) {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, String> entry : formParams.entrySet()) {
+            if (sb.length() > 0) {
+                sb.append('&');
+            }
+            sb.append(URLEncoder.encode(entry.getKey(), StandardCharsets.UTF_8));
+            sb.append('=');
+            sb.append(URLEncoder.encode(entry.getValue(), StandardCharsets.UTF_8));
+        }
+        return sb.toString();
     }
 
     private static String resolveClientIp(HttpServletRequest request) {

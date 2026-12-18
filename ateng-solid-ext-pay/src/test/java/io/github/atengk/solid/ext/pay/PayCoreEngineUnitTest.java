@@ -1,5 +1,7 @@
 package io.github.atengk.solid.ext.pay;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.pay.core.lock.PayLockManager;
@@ -19,6 +21,8 @@ import io.github.atengk.solid.ext.pay.support.ExtPayWebhookEventDescriptor;
 import io.github.atengk.solid.ext.pay.support.MockPayChannelExecutor;
 import io.github.atengk.solid.ext.pay.support.PayLockSupport;
 import io.github.atengk.solid.ext.pay.support.PayNoGenerator;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -51,6 +55,17 @@ import static org.mockito.Mockito.when;
 class PayCoreEngineUnitTest {
 
     private static final Clock FIXED_CLOCK = Clock.fixed(Instant.parse("2026-12-17T08:00:00Z"), ZoneOffset.UTC);
+
+    @BeforeAll
+    static void initTableInfo() {
+        MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
+        if (TableInfoHelper.getTableInfo(ExtPayNotifyLog.class) == null) {
+            TableInfoHelper.initTableInfo(assistant, ExtPayNotifyLog.class);
+        }
+        if (TableInfoHelper.getTableInfo(ExtPayOrder.class) == null) {
+            TableInfoHelper.initTableInfo(assistant, ExtPayOrder.class);
+        }
+    }
 
     @Test
     @DisplayName("金额校验拦截零/负数/超两位小数且单号长度 <= 32")

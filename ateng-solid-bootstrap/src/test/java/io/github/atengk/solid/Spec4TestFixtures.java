@@ -19,9 +19,14 @@ import io.github.atengk.solid.system.mapper.SysTenantPackageMapper;
 import io.github.atengk.solid.system.mapper.SysTenantPackageMenuMapper;
 import io.github.atengk.solid.system.mapper.SysUserMapper;
 import io.github.atengk.solid.system.mapper.SysUserRoleMapper;
+import org.springframework.boot.test.autoconfigure.web.servlet.SpringBootMockMvcBuilderCustomizer;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.setup.DefaultMockMvcBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
 
 import java.util.List;
 import java.util.Map;
@@ -39,6 +44,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 final class Spec4TestFixtures {
 
     private Spec4TestFixtures() {
+    }
+
+    static MockMvc buildMockMvc(ConfigurableApplicationContext ctx) {
+        WebApplicationContext wac = (WebApplicationContext) ctx;
+        DefaultMockMvcBuilder builder = MockMvcBuilders.webAppContextSetup(wac);
+        new SpringBootMockMvcBuilderCustomizer(wac).customize(builder);
+        return builder.build();
     }
 
     /**

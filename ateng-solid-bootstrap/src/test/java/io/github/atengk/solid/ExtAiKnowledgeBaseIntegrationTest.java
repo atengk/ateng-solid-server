@@ -48,8 +48,6 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.context.WebApplicationContext;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -123,7 +121,7 @@ class ExtAiKnowledgeBaseIntegrationTest {
                 + ";MODE=" + mode + ";DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
 
         try (ConfigurableApplicationContext ctx = startContext(dbUrl)) {
-            MockMvc mockMvc = MockMvcBuilders.webAppContextSetup((WebApplicationContext) ctx).build();
+            MockMvc mockMvc = Spec4TestFixtures.buildMockMvc(ctx);
             ObjectMapper mapper = ctx.getBean(ObjectMapper.class);
             JdbcTemplate jdbc = ctx.getBean(JdbcTemplate.class);
             InMemoryKbStorageState storageState = ctx.getBean(InMemoryKbStorageState.class);
@@ -160,7 +158,7 @@ class ExtAiKnowledgeBaseIntegrationTest {
                     "modelName", "百炼精排模型",
                     "modelType", "RERANK",
                     "providerCode", "DASHSCOPE",
-                    "baseUrl", aiBaseUrl,
+                    "baseUrl", aiBaseUrl + "/api/v1/services/rerank/text-rerank/text-rerank",
                     "modelIdentifier", "gte-rerank",
                     "apiKey", "sk-rerank-3333",
                     "rerankProtocol", "DASHSCOPE"
@@ -322,7 +320,7 @@ class ExtAiKnowledgeBaseIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
                     .andReturn();
-            String hitTexts = pwdSearchRes.getResponse().getContentAsString();
+            String hitTexts = pwdSearchRes.getResponse().getContentAsString(StandardCharsets.UTF_8);
             assertThat(hitTexts).contains("核心系统安全密码规范");
 
             // 停用该切片后立即从检索结果排除
@@ -337,7 +335,7 @@ class ExtAiKnowledgeBaseIntegrationTest {
                             .content(mapper.writeValueAsString(Map.of("query", "安全密码轮换要求", "topK", 5, "minScore", 0.50))))
                     .andExpect(status().isOk())
                     .andReturn();
-            assertThat(disabledSearchRes.getResponse().getContentAsString()).doesNotContain("核心系统安全密码规范");
+            assertThat(disabledSearchRes.getResponse().getContentAsString(StandardCharsets.UTF_8)).doesNotContain("核心系统安全密码规范");
 
             // 7. 异构双库（4d + 8d）混合融合 + DashScope 重排
             AiRagRetrievalService ragService = ctx.getBean(AiRagRetrievalService.class);
@@ -788,27 +786,27 @@ class ExtAiKnowledgeBaseIntegrationTest {
                 SolidApplication.class,
                 ExtAiKbInMemoryStorageTestConfig.class
         )
-                .profiles("test")
-                .properties(
-                        "server.port=0",
-                        "spring.datasource.url=" + dbUrl,
-                        "spring.datasource.driver-class-name=org.h2.Driver",
-                        "spring.datasource.username=sa",
-                        "spring.datasource.password=",
-                        "spring.flyway.enabled=true",
-                        "ateng.solid.init.enabled=true",
-                        "ateng.solid.init.super-admin-password=Ateng@Test2026",
-                        "ateng.solid.auth.captcha-enabled=false",
-                        "ateng.solid.tenant.enabled=true",
-                        "ateng.boot.mybatis-plus.tenant.enabled=true",
-                        "ateng.solid.ext.document.enabled=false",
-                        "ateng.solid.ext.ai.enabled=true",
-                        "ateng.solid.ext.ai.allowed-internal-hosts[0]=127.0.0.1",
-                        "ateng.solid.ext.ai.upload.part-size=128",
-                        "ateng.boot.mybatis-plus.crypto.secret-key=AtengSolidTestAesSecretKey202632",
-                        "ateng.boot.storage.type=local"
-                )
-                .run();
+                .run(
+                        "--spring.profiles.active=test",
+                        "--server.port=0",
+                        "--spring.main.banner-mode=off",
+                        "--spring.datasource.url=" + dbUrl,
+                        "--spring.datasource.driver-class-name=org.h2.Driver",
+                        "--spring.datasource.username=sa",
+                        "--spring.datasource.password=",
+                        "--spring.flyway.enabled=true",
+                        "--ateng.solid.init.enabled=true",
+                        "--ateng.solid.init.super-admin-password=Ateng@Test2026",
+                        "--ateng.solid.auth.captcha-enabled=false",
+                        "--ateng.solid.tenant.enabled=true",
+                        "--ateng.boot.mybatis-plus.tenant.enabled=true",
+                        "--ateng.solid.ext.document.enabled=false",
+                        "--ateng.solid.ext.ai.enabled=true",
+                        "--ateng.solid.ext.ai.allowed-internal-hosts[0]=127.0.0.1",
+                        "--ateng.solid.ext.ai.upload.part-size=128",
+                        "--ateng.boot.mybatis-plus.crypto.secret-key=AtengSolidTestAesSecretKey202632",
+                        "--ateng.boot.storage.type=local"
+                );
     }
 
     static class MockAiControl {

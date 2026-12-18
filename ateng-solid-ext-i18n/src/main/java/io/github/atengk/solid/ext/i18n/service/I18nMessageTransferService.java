@@ -356,7 +356,7 @@ public class I18nMessageTransferService {
         String normalizedLocale = null;
         if (!StringUtils.hasText(rawLocale)) {
             rowHasError = true;
-            addRowError(rowNum, keySnapshot, "语种编码", ExtI18nResultCode.INVALID_LOCALE_CODE,
+            addRowError(rowNum, keySnapshot, "localeCode", ExtI18nResultCode.INVALID_LOCALE_CODE,
                     "语种编码不能为空", row.getLocaleCode(), excelErrors, errorVOs);
         } else {
             try {
@@ -364,16 +364,16 @@ public class I18nMessageTransferService {
                 ExtI18nLanguage lang = languageMap.get(normalizedLocale);
                 if (lang == null) {
                     rowHasError = true;
-                    addRowError(rowNum, keySnapshot, "语种编码", ExtI18nResultCode.LANGUAGE_NOT_FOUND,
+                    addRowError(rowNum, keySnapshot, "localeCode", ExtI18nResultCode.LANGUAGE_NOT_FOUND,
                             "目标语种不存在: " + normalizedLocale, normalizedLocale, excelErrors, errorVOs);
                 } else if (!CommonStatusEnum.NORMAL.getCode().equals(lang.getStatus())) {
                     rowHasError = true;
-                    addRowError(rowNum, keySnapshot, "语种编码", ExtI18nResultCode.LANGUAGE_DISABLED,
+                    addRowError(rowNum, keySnapshot, "localeCode", ExtI18nResultCode.LANGUAGE_DISABLED,
                             "目标语种已停用: " + normalizedLocale, normalizedLocale, excelErrors, errorVOs);
                 }
             } catch (BusinessException ex) {
                 rowHasError = true;
-                addRowError(rowNum, keySnapshot, "语种编码", ExtI18nResultCode.INVALID_LOCALE_CODE,
+                addRowError(rowNum, keySnapshot, "localeCode", ExtI18nResultCode.INVALID_LOCALE_CODE,
                         ex.getMessage(), rawLocale, excelErrors, errorVOs);
             }
         }
@@ -384,7 +384,7 @@ public class I18nMessageTransferService {
             category = I18nMessageCategory.parseStrict(row.getCategory());
         } catch (BusinessException ex) {
             rowHasError = true;
-            addRowError(rowNum, keySnapshot, "分类", ExtI18nResultCode.CATEGORY_PREFIX_MISMATCH,
+            addRowError(rowNum, keySnapshot, "category", ExtI18nResultCode.CATEGORY_PREFIX_MISMATCH,
                     ex.getMessage(), row.getCategory(), excelErrors, errorVOs);
         }
 
@@ -394,7 +394,7 @@ public class I18nMessageTransferService {
         );
         if (keyDiag != null) {
             rowHasError = true;
-            addRowError(rowNum, keySnapshot, "词条键名", keyDiag.resultCode(),
+            addRowError(rowNum, keySnapshot, "messageKey", keyDiag.resultCode(),
                     keyDiag.message(), row.getMessageKey(), excelErrors, errorVOs);
         }
 
@@ -402,7 +402,7 @@ public class I18nMessageTransferService {
         ValidationDiagnostic valDiag = I18nMessageKeyValidator.validateValueDiagnostic(row.getMessageValue(), properties);
         if (valDiag != null) {
             rowHasError = true;
-            addRowError(rowNum, keySnapshot, "译文内容", valDiag.resultCode(),
+            addRowError(rowNum, keySnapshot, "messageValue", valDiag.resultCode(),
                     valDiag.message(), row.getMessageValue(), excelErrors, errorVOs);
         }
 
@@ -410,7 +410,7 @@ public class I18nMessageTransferService {
         Integer statusCode = parseStatusLabel(row.getStatusLabel());
         if (statusCode == null) {
             rowHasError = true;
-            addRowError(rowNum, keySnapshot, "状态", ExtI18nResultCode.INVALID_IMPORT_PAYLOAD,
+            addRowError(rowNum, keySnapshot, "statusLabel", ExtI18nResultCode.INVALID_IMPORT_PAYLOAD,
                     "状态仅允许 正常 / 停用 或留空", row.getStatusLabel(), excelErrors, errorVOs);
         }
 
@@ -418,7 +418,7 @@ public class I18nMessageTransferService {
         String remark = StringUtils.hasText(row.getRemark()) ? row.getRemark().trim() : null;
         if (remark != null && remark.length() > 255) {
             rowHasError = true;
-            addRowError(rowNum, keySnapshot, "备注", ExtI18nResultCode.INVALID_IMPORT_PAYLOAD,
+            addRowError(rowNum, keySnapshot, "remark", ExtI18nResultCode.INVALID_IMPORT_PAYLOAD,
                     "备注长度不能超过 255 个字符", remark, excelErrors, errorVOs);
         }
 
@@ -428,7 +428,7 @@ public class I18nMessageTransferService {
             Integer firstRow = seenLocaleKeys.putIfAbsent(dupKey, rowNum);
             if (firstRow != null) {
                 rowHasError = true;
-                addRowError(rowNum, keySnapshot, "词条键名", ExtI18nResultCode.INVALID_IMPORT_PAYLOAD,
+                addRowError(rowNum, keySnapshot, "messageKey", ExtI18nResultCode.INVALID_IMPORT_PAYLOAD,
                         "同工作簿内存在重复键（首次出现于第 " + firstRow + " 行）", keySnapshot, excelErrors, errorVOs);
             }
         }
@@ -627,14 +627,14 @@ public class I18nMessageTransferService {
     private static void addRowError(
             int rowNum,
             String keyPath,
-            String columnName,
+            String fieldName,
             ExtI18nResultCode resultCode,
             String message,
             String rawValue,
             List<ExcelErrorRow> excelErrors,
             List<I18nImportErrorVO> errorVOs
     ) {
-        ExcelErrorRow errorRow = ExcelErrorRow.of(I18nMessageExcelRow.class, rowNum, columnName, rawValue, message);
+        ExcelErrorRow errorRow = ExcelErrorRow.of(I18nMessageExcelRow.class, rowNum, fieldName, rawValue, message);
         excelErrors.add(errorRow);
         errorVOs.add(toImportErrorVO(errorRow, keyPath, resultCode.getCode()));
     }

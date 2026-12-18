@@ -1,5 +1,7 @@
 package io.github.atengk.solid.ext.pay.vo;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import io.github.atengk.solid.ext.pay.support.PayAmountStringSerializer;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -36,10 +38,14 @@ public class PayReconcileBatchVO implements Serializable {
     private Boolean latest;
     private String status;
     private Integer channelTotalCount;
+    @JsonSerialize(using = PayAmountStringSerializer.class)
     private BigDecimal channelTotalAmount;
+    @JsonSerialize(using = PayAmountStringSerializer.class)
     private BigDecimal channelRefundAmount;
     private Integer localTotalCount;
+    @JsonSerialize(using = PayAmountStringSerializer.class)
     private BigDecimal localTotalAmount;
+    @JsonSerialize(using = PayAmountStringSerializer.class)
     private BigDecimal localRefundAmount;
     private Integer diffCount;
     private Integer unresolvedDiffCount;

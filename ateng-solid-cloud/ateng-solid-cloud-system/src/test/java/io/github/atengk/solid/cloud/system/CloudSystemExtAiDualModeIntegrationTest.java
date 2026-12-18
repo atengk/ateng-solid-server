@@ -29,6 +29,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -255,10 +256,13 @@ class CloudSystemExtAiDualModeIntegrationTest {
             HttpHeaders headers,
             int expectedCode
     ) throws Exception {
+        HttpHeaders effectiveHeaders = new HttpHeaders();
+        effectiveHeaders.putAll(headers);
+        effectiveHeaders.setAccept(List.of(MediaType.APPLICATION_JSON));
         ResponseEntity<String> response = restTemplate.exchange(
                 url,
                 HttpMethod.GET,
-                new HttpEntity<>(headers),
+                new HttpEntity<>(effectiveHeaders),
                 String.class
         );
         assertThat(response.getStatusCode().value()).isEqualTo(200);

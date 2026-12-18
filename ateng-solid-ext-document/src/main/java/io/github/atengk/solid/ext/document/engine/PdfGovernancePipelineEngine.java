@@ -16,6 +16,7 @@ import io.github.atengk.boot.document.pdf.model.PdfRenderOptions;
 import io.github.atengk.boot.document.pdf.model.RedactArea;
 import io.github.atengk.boot.document.pdf.model.RedactOptions;
 import io.github.atengk.boot.document.pdf.model.SecurityOptions;
+import io.github.atengk.boot.document.pdf.model.TextPositionMatch;
 import io.github.atengk.boot.document.pdf.model.WatermarkOptions;
 import io.github.atengk.solid.common.spi.document.DocumentGovernanceSpec;
 import io.github.atengk.solid.common.spi.document.DocumentRedactAreaSpec;
@@ -133,6 +134,12 @@ public class PdfGovernancePipelineEngine {
             );
         }
 
+        // 若同一流水线同时包含物理涂黑（会将命中页转为栅格图）与关键字盖章，须在涂黑前预先检索关键字物理坐标
+        Map<Integer, List<TextPositionMatch>> preResolvedKeywordMatches =
+                hasEffectiveRedaction(governance.redact()) && !CollectionUtils.isEmpty(governance.seals())
+                        ? preResolveKeywordSealMatches(current, governance.seals(), pageCount)
+                        : Collections.emptyMap();
+
         // 3. 物理涂黑脱敏与剥离 Info/XMP 元数据（必须在视觉盖章与水印前完成，避免覆损新压印元素）
         if (governance.redact() != null) {
             current = applyRedactionStep(current, governance.redact(), pageCount);
@@ -140,11 +147,13 @@ public class PdfGovernancePipelineEngine {
 
         // 4. 视觉盖章（坐标 / 关键字忽略大小写 / 跨页骑缝，全量按受权 sealId 直读存储字节）
         if (!CollectionUtils.isEmpty(governance.seals())) {
-            for (DocumentSealSpec sealSpec : governance.seals()) {
+            for (int i = 0; i < governance.seals().size(); i++) {
+                DocumentSealSpec sealSpec = governance.seals().get(i);
                 if (sealSpec == null) {
                     continue;
                 }
-                current = applySealStep(current, sealSpec, pageCount, workTenantId, operatorUserId);
+                List<TextPositionMatch> preMatches = preResolvedKeywordMatches.get(i);
+                current = applySealStep(current, sealSpec, pageCount, workTenantId, operatorUserId, preMatches);
             }
         }
 
@@ -305,7 +314,8 @@ public class PdfGovernancePipelineEngine {
             DocumentSealSpec spec,
             int pageCount,
             Long workTenantId,
-            Long operatorUserId
+            Long operatorUserId,
+            List<TextPositionMatch> preResolvedKeywordMatches
     ) {
         DocSealService.AuthorizedSealAsset asset = docSealService.loadAuthorizedActiveSeal(
                 spec.sealId(), workTenantId, operatorUserId
@@ -336,6 +346,29 @@ public class PdfGovernancePipelineEngine {
         }
 
         if (mode == DocumentSealPositionMode.KEYWORD) {
+            if (!CollectionUtils.isEmpty(preResolvedKeywordMatches)) {
+                float offsetX = spec.offsetX() != null ? spec.offsetX() : 0f;
+                float offsetY = spec.offsetY() != null ? spec.offsetY() : 0f;
+                byte[] output = current;
+                for (TextPositionMatch match : preResolvedKeywordMatches) {
+                    final byte[] stepInput = output;
+                    ImageStampOptions options = ImageStampOptions.builder()
+                            .image(asset.imageBytes())
+                            .pageIndex(match.getPageIndex())
+                            .x(match.getX() + offsetX)
+                            .y(match.getY() + offsetY)
+                            .width(widthPt)
+                            .height(heightPt)
+                            .opacity(1.0f)
+                            .layer(WatermarkLayer.OVERLAY)
+                            .build();
+                    output = invokePdfStep(
+                            () -> pdfTemplate.addImageStampToBytes(stepInput, options),
+                            "PDF 关键字视觉盖章失败"
+                    );
+                }
+                return output;
+            }
             String keyword = DocumentContextSupport.trimToNull(spec.keyword());
             if (keyword == null) {
                 throw new BusinessException(CommonResultCode.BAD_REQUEST, "关键字盖章模式必须指定目标关键字");
@@ -531,6 +564,63 @@ public class PdfGovernancePipelineEngine {
             return requested;
         }
         return fallback != null && fallback.compareTo(BigDecimal.ZERO) > 0 ? fallback.floatValue() : 119f;
+    }
+
+    private static boolean hasEffectiveRedaction(DocumentRedactSpec redact) {
+        if (redact == null) {
+            return false;
+        }
+        boolean hasKeywords = !CollectionUtils.isEmpty(redact.keywords())
+                && redact.keywords().stream().anyMatch(StringUtils::hasText);
+        return hasKeywords || !CollectionUtils.isEmpty(redact.areas());
+    }
+
+    private Map<Integer, List<TextPositionMatch>> preResolveKeywordSealMatches(
+            byte[] plainPdfBytes,
+            List<DocumentSealSpec> seals,
+            int pageCount
+    ) {
+        Map<Integer, List<TextPositionMatch>> resolved = new LinkedHashMap<>();
+        for (int i = 0; i < seals.size(); i++) {
+            DocumentSealSpec spec = seals.get(i);
+            if (spec == null || spec.positionMode() != DocumentSealPositionMode.KEYWORD) {
+                continue;
+            }
+            String keyword = DocumentContextSupport.trimToNull(spec.keyword());
+            if (keyword == null) {
+                throw new BusinessException(CommonResultCode.BAD_REQUEST, "关键字盖章模式必须指定目标关键字");
+            }
+            Set<Integer> targetPages = normalizeTargetPages(spec.targetPages(), pageCount);
+            List<TextPositionMatch> allMatches;
+            try {
+                allMatches = pdfTemplate.findTextPositions(plainPdfBytes, keyword);
+            } catch (Exception ex) {
+                throw new BusinessException(ExtDocumentResultCode.DOC_PDF_FILE_INVALID, "检索 PDF 盖章关键字坐标失败", ex);
+            }
+            List<TextPositionMatch> filtered = new ArrayList<>();
+            if (allMatches != null) {
+                for (TextPositionMatch match : allMatches) {
+                    if (match == null) {
+                        continue;
+                    }
+                    int pageNo = match.getPageIndex() + 1;
+                    if (targetPages == null || targetPages.contains(pageNo)) {
+                        filtered.add(match);
+                    }
+                }
+            }
+            if (filtered.isEmpty()) {
+                throw new BusinessException(ExtDocumentResultCode.DOC_PDF_KEYWORD_NOT_FOUND);
+            }
+            KeywordStampOccurrence occurrence = mapOccurrence(spec.matchMode());
+            List<TextPositionMatch> selected = switch (occurrence) {
+                case FIRST -> List.of(filtered.getFirst());
+                case LAST -> List.of(filtered.getLast());
+                case ALL -> List.copyOf(filtered);
+            };
+            resolved.put(i, selected);
+        }
+        return resolved;
     }
 
     private static KeywordStampOccurrence mapOccurrence(DocumentSealMatchMode mode) {

@@ -27,6 +27,8 @@ public final class DocumentParamsSanitizer {
      */
     public static final int MAX_VALUE_CHARS = 512;
 
+    private static final String TRUNCATED_SUFFIX = "...(truncated)";
+
     /**
      * 强制剥离的 7 项 PDF 敏感口令字段名（小写归一化集合）
      */
@@ -208,7 +210,7 @@ public final class DocumentParamsSanitizer {
             return null;
         }
         if (value instanceof String str) {
-            return str.length() > MAX_VALUE_CHARS ? str.substring(0, MAX_VALUE_CHARS) + "...(truncated)" : str;
+            return truncateText(str);
         }
         if (value instanceof Map<?, ?> nested) {
             Map<String, Object> converted = new LinkedHashMap<>();
@@ -235,7 +237,14 @@ public final class DocumentParamsSanitizer {
         if (value instanceof Number || value instanceof Boolean) {
             return value;
         }
-        String text = String.valueOf(value);
-        return text.length() > MAX_VALUE_CHARS ? text.substring(0, MAX_VALUE_CHARS) + "...(truncated)" : text;
+        return truncateText(String.valueOf(value));
+    }
+
+    private static String truncateText(String text) {
+        if (text.length() <= MAX_VALUE_CHARS) {
+            return text;
+        }
+        int prefixLength = Math.max(0, MAX_VALUE_CHARS - TRUNCATED_SUFFIX.length());
+        return text.substring(0, prefixLength) + TRUNCATED_SUFFIX;
     }
 }

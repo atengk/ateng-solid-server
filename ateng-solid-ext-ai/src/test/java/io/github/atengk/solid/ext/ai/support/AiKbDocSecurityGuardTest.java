@@ -36,13 +36,14 @@ class AiKbDocSecurityGuardTest {
         byte[] txtBytes = "员工差旅报销审批规范".getBytes(StandardCharsets.UTF_8);
         byte[] mdBytes = new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF, '#', ' ', 'F', 'A', 'Q'};
 
-        AiKbDocSecurityGuard.ValidatedKbFile pdfRes = guard.validateFileBytes(pdfBytes, "../guide.PDF", MAX_BYTES);
+        AiKbDocSecurityGuard.ValidatedKbFile pdfRes = guard.validateFileBytes(pdfBytes, "folder/guide.PDF", MAX_BYTES);
         AiKbDocSecurityGuard.ValidatedKbFile docxRes = guard.validateFileBytes(docxBytes, "spec.docx", MAX_BYTES);
         AiKbDocSecurityGuard.ValidatedKbFile xlsxRes = guard.validateFileBytes(xlsxBytes, "sheet.xlsx", MAX_BYTES);
         AiKbDocSecurityGuard.ValidatedKbFile txtRes = guard.validateFileBytes(txtBytes, "readme.txt", MAX_BYTES);
         AiKbDocSecurityGuard.ValidatedKbFile mdRes = guard.validateFileBytes(mdBytes, "faq.md", MAX_BYTES);
 
         assertThat(pdfRes.format()).isEqualTo(AiKbFileFormat.PDF);
+        assertThat(pdfRes.safeFilename()).isEqualTo("guide.PDF");
         assertThat(pdfRes.sha256()).hasSize(64);
         assertThat(docxRes.format()).isEqualTo(AiKbFileFormat.DOCX);
         assertThat(xlsxRes.format()).isEqualTo(AiKbFileFormat.XLSX);
@@ -57,6 +58,10 @@ class AiKbDocSecurityGuardTest {
         assertThatThrownBy(() -> guard.validateDeclaredUpload("big.txt", MAX_BYTES + 1L, MAX_BYTES))
                 .isInstanceOf(BusinessException.class)
                 .extracting("code").isEqualTo(ExtAiResultCode.AI_KB_DOC_FORMAT_INVALID.getCode());
+
+        // 1.1 路径穿越拦截
+        assertThatThrownBy(() -> guard.validateDeclaredUpload("../guide.PDF", 256L, MAX_BYTES))
+                .isInstanceOf(BusinessException.class);
 
         // 2. 拒止旧版 .doc / .xls 与可执行/网页扩展名
         assertThatThrownBy(() -> guard.validateDeclaredUpload("legacy.doc", 1024L, MAX_BYTES))

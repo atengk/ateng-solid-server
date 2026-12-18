@@ -96,7 +96,10 @@ class AiModelTestProbeUnitTest {
             assertThat(executor.probe(rerankOpenAi, rerankOpenAi.getBaseUrl(), Duration.ofSeconds(5)).getReachable())
                     .isTrue();
 
-            ExtAiModel rerankDashScope = baseModel(5L, "rerank-ds", "RERANK", baseUrl, "gte-rerank");
+            ExtAiModel rerankDashScope = baseModel(
+                    5L, "rerank-ds", "RERANK",
+                    baseUrl + "/api/v1/services/rerank/text-rerank/text-rerank", "gte-rerank"
+            );
             rerankDashScope.setRerankProtocol("DASHSCOPE");
             assertThat(executor.probe(rerankDashScope, rerankDashScope.getBaseUrl(), Duration.ofSeconds(5)).getReachable())
                     .isTrue();

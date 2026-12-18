@@ -31,8 +31,6 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.context.WebApplicationContext;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -78,7 +76,7 @@ class ExtI18nMessageGovernanceAndTransferIntegrationTest {
         String dbUrl = "jdbc:h2:mem:ext_i18n_msg_" + dbMode.toLowerCase() + "_" + System.nanoTime()
                 + ";MODE=" + dbMode + ";DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
         try (ConfigurableApplicationContext ctx = startContext(dbUrl)) {
-            MockMvc mockMvc = MockMvcBuilders.webAppContextSetup((WebApplicationContext) ctx).build();
+            MockMvc mockMvc = Spec4TestFixtures.buildMockMvc(ctx);
             ObjectMapper mapper = ctx.getBean(ObjectMapper.class);
 
             // 1. 登录超管并初始化业务租户 200 与 201
@@ -588,21 +586,21 @@ class ExtI18nMessageGovernanceAndTransferIntegrationTest {
 
     private static ConfigurableApplicationContext startContext(String dbUrl) {
         return new SpringApplicationBuilder(SolidApplication.class)
-                .profiles("test")
-                .properties(
-                        "server.port=0",
-                        "spring.datasource.url=" + dbUrl,
-                        "spring.datasource.driver-class-name=org.h2.Driver",
-                        "spring.datasource.username=sa",
-                        "spring.datasource.password=",
-                        "spring.flyway.enabled=true",
-                        "ateng.solid.init.enabled=true",
-                        "ateng.solid.init.super-admin-password=Ateng@Test2026",
-                        "ateng.solid.auth.captcha-enabled=false",
-                        "ateng.solid.tenant.enabled=true",
-                        "ateng.boot.mybatis-plus.tenant.enabled=true",
-                        "ateng.solid.ext.i18n.enabled=true"
-                )
-                .run();
+                .run(
+                        "--spring.profiles.active=test",
+                        "--server.port=0",
+                        "--spring.main.banner-mode=off",
+                        "--spring.datasource.url=" + dbUrl,
+                        "--spring.datasource.driver-class-name=org.h2.Driver",
+                        "--spring.datasource.username=sa",
+                        "--spring.datasource.password=",
+                        "--spring.flyway.enabled=true",
+                        "--ateng.solid.init.enabled=true",
+                        "--ateng.solid.init.super-admin-password=Ateng@Test2026",
+                        "--ateng.solid.auth.captcha-enabled=false",
+                        "--ateng.solid.tenant.enabled=true",
+                        "--ateng.boot.mybatis-plus.tenant.enabled=true",
+                        "--ateng.solid.ext.i18n.enabled=true"
+                );
     }
 }

@@ -15,10 +15,15 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
+import org.apache.commons.compress.archivers.zip.ZipFile;
+import org.apache.commons.compress.utils.SeekableInMemoryByteChannel;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.Locale;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 
 /**
  * 知识库文档安全闸守卫（零 Servlet 依赖）：负责 20MB 体积截断、5 类白名单格式识别、
@@ -177,9 +182,13 @@ public class AiKbDocSecurityGuard {
         boolean hasRequiredEntry = false;
         byte[] buffer = new byte[8192];
 
-        try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(bytes))) {
-            ZipEntry entry;
-            while ((entry = zis.getNextEntry()) != null) {
+        // 使用 Apache Commons Compress ZipFile（基于 Central Directory），兼容 Fesod/SXSSF 等写入 Data Descriptor（局部头 size=0）的 OOXML 包
+        try (ZipFile zipFile = ZipFile.builder()
+                .setSeekableByteChannel(new SeekableInMemoryByteChannel(bytes))
+                .get()) {
+            Enumeration<ZipArchiveEntry> entries = zipFile.getEntries();
+            while (entries.hasMoreElements()) {
+                ZipArchiveEntry entry = entries.nextElement();
                 entryCount++;
                 if (entryCount > MAX_OOXML_ENTRY_COUNT) {
                     throw new BusinessException(
@@ -200,30 +209,34 @@ public class AiKbDocSecurityGuard {
                         hasRequiredEntry = true;
                     }
                 }
+                if (entry.isDirectory()) {
+                    continue;
+                }
 
                 long entryUncompressed = 0L;
-                int read;
-                while ((read = zis.read(buffer)) != -1) {
-                    entryUncompressed += read;
-                    totalUncompressed += read;
-                    if (entryUncompressed > MAX_OOXML_UNCOMPRESSED_BYTES
-                            || totalUncompressed > MAX_OOXML_UNCOMPRESSED_BYTES) {
-                        throw new BusinessException(
-                                ExtAiResultCode.AI_KB_DOC_FORMAT_INVALID,
-                                "检测到 " + extLabel + " 压缩包解压体积异常膨胀，已触发 Zip 炸弹防护阻断"
-                        );
-                    }
-                    if (totalUncompressed > MIN_INFLATE_RATIO_CHECK_BYTES) {
-                        double inflateRatio = (double) bytes.length / (double) totalUncompressed;
-                        if (inflateRatio < MIN_OOXML_INFLATE_RATIO) {
+                try (InputStream entryStream = zipFile.getInputStream(entry)) {
+                    int read;
+                    while ((read = entryStream.read(buffer)) != -1) {
+                        entryUncompressed += read;
+                        totalUncompressed += read;
+                        if (entryUncompressed > MAX_OOXML_UNCOMPRESSED_BYTES
+                                || totalUncompressed > MAX_OOXML_UNCOMPRESSED_BYTES) {
                             throw new BusinessException(
                                     ExtAiResultCode.AI_KB_DOC_FORMAT_INVALID,
-                                    "检测到 " + extLabel + " 压缩膨胀比异常过低，已触发 Zip 炸弹防护阻断"
+                                    "检测到 " + extLabel + " 压缩包解压体积异常膨胀，已触发 Zip 炸弹防护阻断"
                             );
+                        }
+                        if (totalUncompressed > MIN_INFLATE_RATIO_CHECK_BYTES) {
+                            double inflateRatio = (double) bytes.length / (double) totalUncompressed;
+                            if (inflateRatio < MIN_OOXML_INFLATE_RATIO) {
+                                throw new BusinessException(
+                                        ExtAiResultCode.AI_KB_DOC_FORMAT_INVALID,
+                                        "检测到 " + extLabel + " 压缩膨胀比异常过低，已触发 Zip 炸弹防护阻断"
+                                );
+                            }
                         }
                     }
                 }
-                zis.closeEntry();
             }
         } catch (BusinessException ex) {
             throw ex;

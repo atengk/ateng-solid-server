@@ -36,8 +36,6 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.context.WebApplicationContext;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -157,7 +155,7 @@ class ExtAiModelAndPromptIntegrationTest {
             assertThat(tableCount).isEqualTo(11);
             assertThat(menuCount).isEqualTo(18);
 
-            MockMvc mockMvc = MockMvcBuilders.webAppContextSetup((WebApplicationContext) ctx).build();
+            MockMvc mockMvc = Spec4TestFixtures.buildMockMvc(ctx);
             ObjectMapper mapper = ctx.getBean(ObjectMapper.class);
             String superAdminToken = Spec4TestFixtures.loginAsSuperAdmin(mockMvc, mapper);
             String baseUrl = "http://127.0.0.1:" + mockServer.getAddress().getPort();
@@ -235,7 +233,7 @@ class ExtAiModelAndPromptIntegrationTest {
                     "modelName", "百炼精排模型",
                     "modelType", "RERANK",
                     "providerCode", "DASHSCOPE",
-                    "baseUrl", baseUrl,
+                    "baseUrl", baseUrl + "/api/v1/services/rerank/text-rerank/text-rerank",
                     "modelIdentifier", "gte-rerank",
                     "apiKey", "sk-rerank-key-3344",
                     "rerankProtocol", "DASHSCOPE",
@@ -526,25 +524,25 @@ class ExtAiModelAndPromptIntegrationTest {
             boolean tenantEnabled
     ) {
         return new SpringApplicationBuilder(SolidApplication.class)
-                .profiles("test")
-                .properties(
-                        "server.port=0",
-                        "spring.datasource.url=" + dbUrl,
-                        "spring.datasource.driver-class-name=org.h2.Driver",
-                        "spring.datasource.username=sa",
-                        "spring.datasource.password=",
-                        "spring.flyway.enabled=true",
-                        "ateng.solid.init.enabled=true",
-                        "ateng.solid.init.super-admin-password=Ateng@Test2026",
-                        "ateng.solid.auth.captcha-enabled=false",
-                        "ateng.solid.tenant.enabled=" + tenantEnabled,
-                        "ateng.boot.mybatis-plus.tenant.enabled=" + tenantEnabled,
-                        "ateng.solid.ext.document.enabled=false",
-                        "ateng.solid.ext.ai.enabled=" + aiEnabled,
-                        "ateng.solid.ext.ai.allowed-internal-hosts[0]=127.0.0.1",
-                        "ateng.boot.mybatis-plus.crypto.secret-key=AtengSolidTestAesSecretKey202632",
-                        "ateng.boot.storage.type=local"
-                )
-                .run();
+                .run(
+                        "--spring.profiles.active=test",
+                        "--server.port=0",
+                        "--spring.main.banner-mode=off",
+                        "--spring.datasource.url=" + dbUrl,
+                        "--spring.datasource.driver-class-name=org.h2.Driver",
+                        "--spring.datasource.username=sa",
+                        "--spring.datasource.password=",
+                        "--spring.flyway.enabled=true",
+                        "--ateng.solid.init.enabled=true",
+                        "--ateng.solid.init.super-admin-password=Ateng@Test2026",
+                        "--ateng.solid.auth.captcha-enabled=false",
+                        "--ateng.solid.tenant.enabled=" + tenantEnabled,
+                        "--ateng.boot.mybatis-plus.tenant.enabled=" + tenantEnabled,
+                        "--ateng.solid.ext.document.enabled=false",
+                        "--ateng.solid.ext.ai.enabled=" + aiEnabled,
+                        "--ateng.solid.ext.ai.allowed-internal-hosts[0]=127.0.0.1",
+                        "--ateng.boot.mybatis-plus.crypto.secret-key=AtengSolidTestAesSecretKey202632",
+                        "--ateng.boot.storage.type=local"
+                );
     }
 }

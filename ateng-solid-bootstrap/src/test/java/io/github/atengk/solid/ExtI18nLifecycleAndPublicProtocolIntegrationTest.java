@@ -26,6 +26,7 @@ import io.github.atengk.solid.system.mapper.SysTenantPackageMapper;
 import io.github.atengk.solid.system.mapper.SysTenantPackageMenuMapper;
 import io.github.atengk.solid.system.mapper.SysUserMapper;
 import io.github.atengk.solid.system.mapper.SysUserRoleMapper;
+import io.github.atengk.solid.system.support.TenantStatusCache;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -40,8 +41,6 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.context.WebApplicationContext;
 
 import java.util.HashSet;
 import java.util.List;
@@ -109,9 +108,15 @@ class ExtI18nLifecycleAndPublicProtocolIntegrationTest {
             assertThat(tableCount).isZero();
             assertThat(menuCount).isZero();
 
-            MockMvc mockMvc = MockMvcBuilders.webAppContextSetup((WebApplicationContext) ctx).build();
+            MockMvc mockMvc = Spec4TestFixtures.buildMockMvc(ctx);
+            ObjectMapper mapper = ctx.getBean(ObjectMapper.class);
             mockMvc.perform(get("/public/ext/i18n/languages"))
-                    .andExpect(status().isNotFound());
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(401));
+            String token = Spec4TestFixtures.loginAsSuperAdmin(mockMvc, mapper);
+            mockMvc.perform(get("/public/ext/i18n/languages").header(ADMIN_TOKEN_HEADER, token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(404));
             mockMvc.perform(get("/admin/auth/login-config"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.loginExtensions[?(@.extensionId == 'i18n')]").isEmpty());
@@ -127,7 +132,7 @@ class ExtI18nLifecycleAndPublicProtocolIntegrationTest {
         try (ConfigurableApplicationContext ctx = startContext(dbUrl, true, true)) {
             JdbcTemplate jdbc = ctx.getBean(JdbcTemplate.class);
             ObjectMapper mapper = ctx.getBean(ObjectMapper.class);
-            MockMvc mockMvc = MockMvcBuilders.webAppContextSetup((WebApplicationContext) ctx).build();
+            MockMvc mockMvc = Spec4TestFixtures.buildMockMvc(ctx);
 
             // 1. 核验双库迁移表无 deleted 列、租户忽略表注册及确定性种子
             Integer tableCount = jdbc.queryForObject(
@@ -314,6 +319,7 @@ class ExtI18nLifecycleAndPublicProtocolIntegrationTest {
             SysTenant tenant = tenantMapper.selectById(200L);
             tenant.setStatus(CommonStatusEnum.DISABLED.getCode());
             tenantMapper.updateById(tenant);
+            ctx.getBean(TenantStatusCache.class).evict(200L);
             mockMvc.perform(get("/public/ext/i18n/bundle")
                             .param("lang", "en-US")
                             .header(ADMIN_TOKEN_HEADER, tenantToken))
@@ -376,21 +382,21 @@ class ExtI18nLifecycleAndPublicProtocolIntegrationTest {
 
     private static ConfigurableApplicationContext startContext(String dbUrl, boolean i18nEnabled, boolean tenantEnabled) {
         return new SpringApplicationBuilder(SolidApplication.class)
-                .profiles("test")
-                .properties(
-                        "server.port=0",
-                        "spring.datasource.url=" + dbUrl,
-                        "spring.datasource.driver-class-name=org.h2.Driver",
-                        "spring.datasource.username=sa",
-                        "spring.datasource.password=",
-                        "spring.flyway.enabled=true",
-                        "ateng.solid.init.enabled=true",
-                        "ateng.solid.init.super-admin-password=Ateng@Test2026",
-                        "ateng.solid.auth.captcha-enabled=false",
-                        "ateng.solid.tenant.enabled=" + tenantEnabled,
-                        "ateng.boot.mybatis-plus.tenant.enabled=" + tenantEnabled,
-                        "ateng.solid.ext.i18n.enabled=" + i18nEnabled
-                )
-                .run();
+                .run(
+                        "--spring.profiles.active=test",
+                        "--server.port=0",
+                        "--spring.main.banner-mode=off",
+                        "--spring.datasource.url=" + dbUrl,
+                        "--spring.datasource.driver-class-name=org.h2.Driver",
+                        "--spring.datasource.username=sa",
+                        "--spring.datasource.password=",
+                        "--spring.flyway.enabled=true",
+                        "--ateng.solid.init.enabled=true",
+                        "--ateng.solid.init.super-admin-password=Ateng@Test2026",
+                        "--ateng.solid.auth.captcha-enabled=false",
+                        "--ateng.solid.tenant.enabled=" + tenantEnabled,
+                        "--ateng.boot.mybatis-plus.tenant.enabled=" + tenantEnabled,
+                        "--ateng.solid.ext.i18n.enabled=" + i18nEnabled
+                );
     }
 }

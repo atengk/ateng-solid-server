@@ -1,5 +1,7 @@
 package io.github.atengk.solid.ext.ai.listener;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import io.github.atengk.solid.common.event.UserDeletedEvent;
 import io.github.atengk.solid.ext.ai.entity.ExtAiAssistant;
 import io.github.atengk.solid.ext.ai.entity.ExtAiKb;
@@ -10,6 +12,8 @@ import io.github.atengk.solid.ext.ai.mapper.ExtAiKbDocMapper;
 import io.github.atengk.solid.ext.ai.mapper.ExtAiKbMapper;
 import io.github.atengk.solid.ext.ai.mapper.ExtAiSessionMapper;
 import io.github.atengk.solid.ext.ai.rag.AiKbIngestionExecutor;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -30,6 +34,17 @@ import static org.mockito.Mockito.when;
  * @since 2026-12-17
  */
 class ExtAiUserDeletedListenerTest {
+
+    @BeforeAll
+    static void initTableInfo() {
+        MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
+        for (Class<?> entityClass : List.of(
+                ExtAiSession.class, ExtAiAssistant.class, ExtAiKb.class, ExtAiKbDoc.class)) {
+            if (TableInfoHelper.getTableInfo(entityClass) == null) {
+                TableInfoHelper.initTableInfo(assistant, entityClass);
+            }
+        }
+    }
 
     @Test
     @DisplayName("响应 UserDeletedEvent 应软删本人会话/非内置私有助手/私有知识库并触发资产清理")

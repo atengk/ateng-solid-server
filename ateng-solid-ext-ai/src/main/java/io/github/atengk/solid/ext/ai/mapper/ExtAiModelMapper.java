@@ -2,6 +2,7 @@ package io.github.atengk.solid.ext.ai.mapper;
 
 import com.baomidou.mybatisplus.annotation.InterceptorIgnore;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.solid.ext.ai.entity.ExtAiModel;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -22,9 +23,13 @@ public interface ExtAiModelMapper extends BaseMapper<ExtAiModel> {
      * @param id 模型主键
      * @return 模型实体；不存在或已删除返回 {@code null}
      */
-    @InterceptorIgnore(tenantLine = "true")
-    @Select("SELECT * FROM ext_ai_model WHERE id = #{id} AND deleted = 0")
-    ExtAiModel selectActiveByIdWithoutTenant(@Param("id") Long id);
+    default ExtAiModel selectActiveByIdWithoutTenant(Long id) {
+        if (id == null || id <= 0L) {
+            return null;
+        }
+        // 复用 BaseMapper.selectById 确保 StrictEncryptTypeHandler 密文字段正常触发 autoResultMap 解密
+        return TenantContextHolder.runWithoutTenant(() -> selectById(id));
+    }
 
     /**
      * 统计未删除知识库中引用目标模型的数量（跨租户安全检查，防止误删被租户引用的平台共享模型）。
