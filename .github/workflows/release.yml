@@ -52,6 +52,9 @@ jobs:
           java-version: '21'
           cache: 'maven'
 
+      - name: 安装 CJK 中文字体（支撑 PDF 中文渲染测试）
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-wqy-microhei
+
       - name: 执行全量离线测试
         run: |
           if [ -f pom.xml ]; then
