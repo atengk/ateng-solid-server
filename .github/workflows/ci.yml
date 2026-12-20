@@ -54,7 +54,7 @@ jobs:
       code_changed: ${{ steps.filter.outputs.code }}
     steps:
       - name: 检出源码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: 分析改动文件类型
         uses: dorny/paths-filter@v3
@@ -77,7 +77,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: 检出源码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: 禁止 main 分支引入底座 -SNAPSHOT 依赖
         run: |
@@ -100,7 +100,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: 检出源码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: 校验脚本与 Hooks 语法
         run: |
