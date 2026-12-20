@@ -35,6 +35,7 @@ import io.github.atengk.solid.system.mapper.SysUserRoleMapper;
 import io.github.atengk.solid.system.service.UserBatchPersistHelper;
 import io.github.atengk.solid.system.service.UserBatchPersistHelper.PreparedImportUser;
 import io.github.atengk.solid.system.service.UserImportValidator.ValidatedImportRow;
+import io.github.atengk.solid.system.support.UserImportSemaphoreCoordinator;
 import org.apache.poi.ss.usermodel.DataValidation;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
@@ -64,7 +65,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -155,6 +155,8 @@ class SysUserExcelImportIntegrationTest {
     private SysUserRoleMapper sysUserRoleMapper;
     @Autowired
     private UserBatchPersistHelper userBatchPersistHelper;
+    @Autowired
+    private UserImportSemaphoreCoordinator userImportSemaphoreCoordinator;
 
     @BeforeAll
     void setUpFixtures() {
@@ -502,51 +504,52 @@ class SysUserExcelImportIntegrationTest {
     @Test
     @DisplayName("并发导入超过 maxConcurrentImports 且等待超过 3s 时应当触发 429 TOO_MANY_REQUESTS")
     void shouldRejectExcessiveConcurrentImportsWithTooManyRequests() throws Exception {
-        String tokenA = loginAndGetToken("T32002", "imp_admin_a", "Ateng@Imp1");
         String tokenB = loginAndGetToken("T32002", "imp_admin_b", "Ateng@Imp2");
-
-        // 构造 120 行合法用户（6 线程并行 PBKDF2 耗时 ~7s），使第 2 个并发请求在 tryAcquire(3s) 必然触发 429
-        List<List<String>> heavyRows = new ArrayList<>(120);
-        for (int i = 1; i <= 120; i++) {
-            heavyRows.add(List.of("conc_heavy_" + i, "并发压力" + i, "华东区", "", "", "", "", "", ""));
-        }
-        byte[] heavyBytes = buildStandardWorkbook(heavyRows);
         byte[] lightBytes = buildStandardWorkbook(List.of(
                 List.of("conc_blocked_1", "排队受阻", "华东区", "", "", "", "", "", "")
         ));
 
-        ExecutorService pool = Executors.newFixedThreadPool(2);
-        CountDownLatch firstStarted = new CountDownLatch(1);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        CountDownLatch holderAcquired = new CountDownLatch(1);
+        CountDownLatch releaseHolder = new CountDownLatch(1);
+        Future<?> holderFuture = pool.submit(() -> userImportSemaphoreCoordinator.executeWithPermit(() -> {
+            holderAcquired.countDown();
+            try {
+                boolean released = releaseHolder.await(30, TimeUnit.SECONDS);
+                assertThat(released).as("后台占位线程应被主线程正常唤醒释放许可").isTrue();
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("占位线程被意外中断", ex);
+            }
+            return Boolean.TRUE;
+        }));
+
         try {
-            Callable<Integer> firstTask = () -> {
-                firstStarted.countDown();
-                MvcResult res = mockMvc.perform(multipart("/admin/system/user/import")
-                                .file(xlsxMultipart("heavy.xlsx", heavyBytes))
-                                .header("satoken-admin", tokenA))
-                        .andExpect(status().isOk())
-                        .andReturn();
-                return objectMapper.readTree(res.getResponse().getContentAsString()).path("code").asInt();
-            };
+            assertThat(holderAcquired.await(5, TimeUnit.SECONDS))
+                    .as("后台线程应成功持有唯一导入信号量许可")
+                    .isTrue();
 
-            Future<Integer> future1 = pool.submit(firstTask);
-            firstStarted.await(5, TimeUnit.SECONDS);
-            // 略微错开 250ms 确保请求 1 已经通过阶段 1 校验并持有唯一信号量许可
-            Thread.sleep(250);
-
-            Future<Integer> future2 = pool.submit(() -> {
-                MvcResult res = mockMvc.perform(multipart("/admin/system/user/import")
-                                .file(xlsxMultipart("blocked.xlsx", lightBytes))
-                                .header("satoken-admin", tokenB))
-                        .andExpect(status().isOk())
-                        .andReturn();
-                return objectMapper.readTree(res.getResponse().getContentAsString()).path("code").asInt();
-            });
-
-            assertThat(future1.get(60, TimeUnit.SECONDS)).isEqualTo(200);
-            assertThat(future2.get(60, TimeUnit.SECONDS)).isEqualTo(CommonResultCode.TOO_MANY_REQUESTS.getCode());
+            MvcResult blockedRes = mockMvc.perform(multipart("/admin/system/user/import")
+                            .file(xlsxMultipart("blocked.xlsx", lightBytes))
+                            .header("satoken-admin", tokenB))
+                    .andExpect(status().isOk())
+                    .andReturn();
+            int blockedCode = objectMapper.readTree(blockedRes.getResponse().getContentAsString()).path("code").asInt();
+            assertThat(blockedCode).isEqualTo(CommonResultCode.TOO_MANY_REQUESTS.getCode());
         } finally {
+            releaseHolder.countDown();
+            holderFuture.get(10, TimeUnit.SECONDS);
             pool.shutdownNow();
         }
+
+        // 确认许可释放后后续导入请求立即恢复正常
+        MvcResult recoveredRes = mockMvc.perform(multipart("/admin/system/user/import")
+                        .file(xlsxMultipart("recovered.xlsx", lightBytes))
+                        .header("satoken-admin", tokenB))
+                .andExpect(status().isOk())
+                .andReturn();
+        int recoveredCode = objectMapper.readTree(recoveredRes.getResponse().getContentAsString()).path("code").asInt();
+        assertThat(recoveredCode).isEqualTo(200);
     }
 
     @Test
