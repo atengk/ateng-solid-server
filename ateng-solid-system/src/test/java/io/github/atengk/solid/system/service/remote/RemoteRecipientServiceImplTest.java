@@ -1,5 +1,7 @@
 package io.github.atengk.solid.system.service.remote;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.solid.common.constant.SolidConstants;
@@ -10,11 +12,14 @@ import io.github.atengk.solid.system.api.dto.RecipientUserDTO;
 import io.github.atengk.solid.system.entity.SysDept;
 import io.github.atengk.solid.system.entity.SysRole;
 import io.github.atengk.solid.system.entity.SysUser;
+import io.github.atengk.solid.system.entity.SysUserRole;
 import io.github.atengk.solid.system.mapper.SysDeptMapper;
 import io.github.atengk.solid.system.mapper.SysRoleMapper;
 import io.github.atengk.solid.system.mapper.SysUserMapper;
 import io.github.atengk.solid.system.mapper.SysUserRoleMapper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -38,6 +43,15 @@ import static org.mockito.Mockito.when;
  * @since 2026-12-05
  */
 class RemoteRecipientServiceImplTest {
+
+    @BeforeAll
+    static void initTableInfo() {
+        MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
+        TableInfoHelper.initTableInfo(assistant, SysDept.class);
+        TableInfoHelper.initTableInfo(assistant, SysRole.class);
+        TableInfoHelper.initTableInfo(assistant, SysUser.class);
+        TableInfoHelper.initTableInfo(assistant, SysUserRole.class);
+    }
 
     @AfterEach
     void clearTenant() {
