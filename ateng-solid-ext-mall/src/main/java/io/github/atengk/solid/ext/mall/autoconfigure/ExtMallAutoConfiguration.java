@@ -7,28 +7,49 @@ import io.github.atengk.boot.storage.template.StorageOperations;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
 import io.github.atengk.solid.common.spi.extension.ExtensionFlywayConventions;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.common.spi.pay.PayGatewayService;
+import io.github.atengk.solid.ext.mall.controller.MallAddressController;
 import io.github.atengk.solid.ext.mall.controller.MallBannerAdminController;
+import io.github.atengk.solid.ext.mall.controller.MallCartController;
 import io.github.atengk.solid.ext.mall.controller.MallCategoryAdminController;
 import io.github.atengk.solid.ext.mall.controller.MallMediaAdminController;
+import io.github.atengk.solid.ext.mall.controller.MallOrderAdminController;
+import io.github.atengk.solid.ext.mall.controller.MallOrderController;
 import io.github.atengk.solid.ext.mall.controller.MallProductAdminController;
 import io.github.atengk.solid.ext.mall.controller.MallPublicController;
 import io.github.atengk.solid.ext.mall.guard.ExtMallStartupAndProdGuard;
+import io.github.atengk.solid.ext.mall.listener.MallPayEventListener;
+import io.github.atengk.solid.ext.mall.mapper.ExtMallAddressMapper;
 import io.github.atengk.solid.ext.mall.mapper.ExtMallAfterSaleMapper;
 import io.github.atengk.solid.ext.mall.mapper.ExtMallBannerMapper;
+import io.github.atengk.solid.ext.mall.mapper.ExtMallCartItemMapper;
 import io.github.atengk.solid.ext.mall.mapper.ExtMallCategoryMapper;
 import io.github.atengk.solid.ext.mall.mapper.ExtMallOrderItemMapper;
 import io.github.atengk.solid.ext.mall.mapper.ExtMallOrderMapper;
 import io.github.atengk.solid.ext.mall.mapper.ExtMallSkuMapper;
 import io.github.atengk.solid.ext.mall.mapper.ExtMallSpuMapper;
 import io.github.atengk.solid.ext.mall.properties.SolidExtMallProperties;
+import io.github.atengk.solid.ext.mall.service.MallAddressService;
 import io.github.atengk.solid.ext.mall.service.MallBannerAdminService;
+import io.github.atengk.solid.ext.mall.service.MallCartService;
 import io.github.atengk.solid.ext.mall.service.MallCategoryAdminService;
+import io.github.atengk.solid.ext.mall.service.MallOrderAdminService;
+import io.github.atengk.solid.ext.mall.service.MallOrderLifecycleService;
+import io.github.atengk.solid.ext.mall.service.MallOrderPayService;
+import io.github.atengk.solid.ext.mall.service.MallOrderService;
 import io.github.atengk.solid.ext.mall.service.MallProductAdminService;
 import io.github.atengk.solid.ext.mall.service.MallPublicBrowseService;
+import io.github.atengk.solid.ext.mall.support.InMemoryMallDistributedLock;
+import io.github.atengk.solid.ext.mall.support.InMemoryMallOrderTokenStore;
+import io.github.atengk.solid.ext.mall.support.MallDistributedLock;
+import io.github.atengk.solid.ext.mall.support.MallLockSupport;
 import io.github.atengk.solid.ext.mall.support.MallMediaStorageHelper;
 import io.github.atengk.solid.ext.mall.support.MallMediaUrlResolver;
+import io.github.atengk.solid.ext.mall.support.MallOrderTokenStore;
 import io.github.atengk.solid.ext.mall.support.MallProductJsonCodec;
 import io.github.atengk.solid.ext.mall.support.MallTenantGuardSupport;
+import io.github.atengk.solid.ext.mall.support.RedisMallDistributedLock;
+import io.github.atengk.solid.ext.mall.support.RedisMallOrderTokenStore;
 import io.github.atengk.solid.ext.member.api.service.RemoteMemberService;
 import io.github.atengk.solid.system.api.service.RemoteExtensionService;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
@@ -36,13 +57,16 @@ import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -70,7 +94,11 @@ import org.springframework.transaction.support.TransactionTemplate;
         MallBannerAdminController.class,
         MallCategoryAdminController.class,
         MallProductAdminController.class,
-        MallPublicController.class
+        MallPublicController.class,
+        MallCartController.class,
+        MallAddressController.class,
+        MallOrderController.class,
+        MallOrderAdminController.class
 })
 public class ExtMallAutoConfiguration {
 
@@ -291,5 +319,189 @@ public class ExtMallAutoConfiguration {
                 mallMediaUrlResolver,
                 mallProductJsonCodec
         );
+    }
+
+    /**
+     * Redis 存在时优先装配分布式锁与订单防重令牌存储（隔离可选依赖防无 Redis 类加载异常）。
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(StringRedisTemplate.class)
+    static class RedisMallInfraConfiguration {
+
+        @Bean
+        @ConditionalOnBean(StringRedisTemplate.class)
+        @ConditionalOnMissingBean(MallDistributedLock.class)
+        public MallDistributedLock redisMallDistributedLock(StringRedisTemplate stringRedisTemplate) {
+            return new RedisMallDistributedLock(stringRedisTemplate);
+        }
+
+        @Bean
+        @ConditionalOnBean(StringRedisTemplate.class)
+        @ConditionalOnMissingBean(MallOrderTokenStore.class)
+        public MallOrderTokenStore redisMallOrderTokenStore(StringRedisTemplate stringRedisTemplate) {
+            return new RedisMallOrderTokenStore(stringRedisTemplate);
+        }
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(MallDistributedLock.class)
+    public MallDistributedLock inMemoryMallDistributedLock() {
+        return new InMemoryMallDistributedLock();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(MallOrderTokenStore.class)
+    public MallOrderTokenStore inMemoryMallOrderTokenStore() {
+        return new InMemoryMallOrderTokenStore();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MallLockSupport mallLockSupport(MallDistributedLock mallDistributedLock) {
+        return new MallLockSupport(mallDistributedLock);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MallCartService mallCartService(
+            ExtMallCartItemMapper cartItemMapper,
+            ExtMallSpuMapper spuMapper,
+            ExtMallSkuMapper skuMapper,
+            MallTenantGuardSupport mallTenantGuardSupport,
+            MallMediaUrlResolver mallMediaUrlResolver,
+            SolidExtMallProperties properties
+    ) {
+        return new MallCartService(
+                cartItemMapper,
+                spuMapper,
+                skuMapper,
+                mallTenantGuardSupport,
+                mallMediaUrlResolver,
+                properties
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MallAddressService mallAddressService(
+            ExtMallAddressMapper addressMapper,
+            MallTenantGuardSupport mallTenantGuardSupport,
+            SolidExtMallProperties properties,
+            ObjectProvider<TransactionTemplate> transactionTemplateProvider
+    ) {
+        return new MallAddressService(
+                addressMapper,
+                mallTenantGuardSupport,
+                properties,
+                transactionTemplateProvider.getIfAvailable()
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MallOrderLifecycleService mallOrderLifecycleService(
+            ExtMallOrderMapper orderMapper,
+            ExtMallOrderItemMapper orderItemMapper,
+            ExtMallSkuMapper skuMapper,
+            ExtMallSpuMapper spuMapper,
+            ObjectProvider<PayGatewayService> payGatewayServiceProvider,
+            MallLockSupport mallLockSupport,
+            SolidExtMallProperties properties,
+            Environment environment,
+            ObjectProvider<TransactionTemplate> transactionTemplateProvider
+    ) {
+        return new MallOrderLifecycleService(
+                orderMapper,
+                orderItemMapper,
+                skuMapper,
+                spuMapper,
+                payGatewayServiceProvider,
+                mallLockSupport,
+                properties,
+                environment,
+                transactionTemplateProvider.getIfAvailable()
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MallOrderService mallOrderService(
+            ExtMallOrderMapper orderMapper,
+            ExtMallOrderItemMapper orderItemMapper,
+            ExtMallSpuMapper spuMapper,
+            ExtMallSkuMapper skuMapper,
+            ExtMallCartItemMapper cartItemMapper,
+            ExtMallAddressMapper addressMapper,
+            ExtMallAfterSaleMapper afterSaleMapper,
+            MallTenantGuardSupport mallTenantGuardSupport,
+            MallMediaUrlResolver mallMediaUrlResolver,
+            MallOrderTokenStore mallOrderTokenStore,
+            MallOrderLifecycleService mallOrderLifecycleService,
+            SolidExtMallProperties properties,
+            ObjectProvider<TransactionTemplate> transactionTemplateProvider
+    ) {
+        return new MallOrderService(
+                orderMapper,
+                orderItemMapper,
+                spuMapper,
+                skuMapper,
+                cartItemMapper,
+                addressMapper,
+                afterSaleMapper,
+                mallTenantGuardSupport,
+                mallMediaUrlResolver,
+                mallOrderTokenStore,
+                mallOrderLifecycleService,
+                properties,
+                transactionTemplateProvider.getIfAvailable()
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MallOrderPayService mallOrderPayService(
+            ExtMallOrderMapper orderMapper,
+            ExtMallOrderItemMapper orderItemMapper,
+            MallTenantGuardSupport mallTenantGuardSupport,
+            MallLockSupport mallLockSupport,
+            MallOrderLifecycleService mallOrderLifecycleService,
+            ObjectProvider<RemoteMemberService> remoteMemberServiceProvider,
+            SolidExtMallProperties properties
+    ) {
+        return new MallOrderPayService(
+                orderMapper,
+                orderItemMapper,
+                mallTenantGuardSupport,
+                mallLockSupport,
+                mallOrderLifecycleService,
+                remoteMemberServiceProvider,
+                properties
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MallOrderAdminService mallOrderAdminService(
+            ExtMallOrderMapper orderMapper,
+            ExtMallOrderItemMapper orderItemMapper,
+            ExtMallAfterSaleMapper afterSaleMapper,
+            MallTenantGuardSupport mallTenantGuardSupport,
+            MallMediaUrlResolver mallMediaUrlResolver,
+            ObjectProvider<RemoteMemberService> remoteMemberServiceProvider
+    ) {
+        return new MallOrderAdminService(
+                orderMapper,
+                orderItemMapper,
+                afterSaleMapper,
+                mallTenantGuardSupport,
+                mallMediaUrlResolver,
+                remoteMemberServiceProvider
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MallPayEventListener mallPayEventListener(MallOrderLifecycleService mallOrderLifecycleService) {
+        return new MallPayEventListener(mallOrderLifecycleService);
     }
 }

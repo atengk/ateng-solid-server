@@ -142,7 +142,7 @@ public class ExtMallStartupAndProdGuard implements SmartInitializingSingleton {
         }
     }
 
-    private static boolean isProdProfileActive(Environment env) {
+    public static boolean isProdProfileActive(Environment env) {
         if (env == null) {
             return false;
         }
