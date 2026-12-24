@@ -11,8 +11,10 @@ import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
 import io.github.atengk.solid.ext.member.api.properties.SolidExtMemberProperties;
 import io.github.atengk.solid.ext.member.api.service.RemoteMemberAuthService;
 import io.github.atengk.solid.ext.member.api.service.RemoteMemberService;
+import io.github.atengk.solid.ext.member.api.store.MemberSmsOtpStore;
 import io.github.atengk.solid.ext.member.storage.controller.MemberAdminController;
 import io.github.atengk.solid.ext.member.storage.controller.MemberClientAdminController;
+import io.github.atengk.solid.ext.member.storage.controller.MemberProfileController;
 import io.github.atengk.solid.ext.member.storage.guard.ExtMemberStorageProdFailFastGuard;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberClientMapper;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberIdentityMapper;
@@ -20,24 +22,30 @@ import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberUserMapper;
 import io.github.atengk.solid.ext.member.storage.provider.DbWechatMpConfigProvider;
 import io.github.atengk.solid.ext.member.storage.service.MemberAdminService;
 import io.github.atengk.solid.ext.member.storage.service.MemberClientAdminService;
+import io.github.atengk.solid.ext.member.storage.service.MemberProfileService;
 import io.github.atengk.solid.ext.member.storage.service.RemoteMemberAuthServiceImpl;
 import io.github.atengk.solid.ext.member.storage.service.RemoteMemberServiceImpl;
+import io.github.atengk.solid.ext.member.storage.support.MemberAvatarStorageHelper;
 import io.github.atengk.solid.ext.member.storage.support.MemberAvatarUrlResolver;
 import io.github.atengk.solid.ext.member.storage.support.MemberTenantRouteResolver;
 import io.github.atengk.solid.ext.member.storage.support.MemberWechatEvictSupport;
+import io.github.atengk.solid.ext.member.storage.support.RedisReadOnlyMemberSmsOtpStore;
 import io.github.atengk.solid.system.api.service.RemoteExtensionService;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -52,14 +60,18 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @AutoConfiguration(
         beforeName = "io.github.atengk.boot.wechat.mp.autoconfigure.AtengWechatMpAutoConfiguration",
-        afterName = "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration"
+        afterName = {
+                "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration",
+                "io.github.atengk.solid.ext.member.auth.autoconfigure.ExtMemberAuthAutoConfiguration"
+        }
 )
 @ConditionalOnProperty(prefix = "ateng.solid.ext.member", name = "enabled", havingValue = "true")
 @EnableConfigurationProperties(SolidExtMemberProperties.class)
 @MapperScan("io.github.atengk.solid.ext.member.storage.mapper")
 @Import({
         MemberAdminController.class,
-        MemberClientAdminController.class
+        MemberClientAdminController.class,
+        MemberProfileController.class
 })
 public class ExtMemberStorageAutoConfiguration {
 
@@ -141,6 +153,32 @@ public class ExtMemberStorageAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    public MemberAvatarStorageHelper memberAvatarStorageHelper(
+            ObjectProvider<StorageOperations> storageOperationsProvider,
+            MemberAvatarUrlResolver memberAvatarUrlResolver,
+            SolidExtMemberProperties properties
+    ) {
+        return new MemberAvatarStorageHelper(storageOperationsProvider, memberAvatarUrlResolver, properties);
+    }
+
+    /**
+     * Cloud 微服务态（无 {@code ext-member-auth}）自动装配只读共享 Redis 短信核销存储；
+     * 单体态因 {@code afterName} 排在 {@code ExtMemberAuthAutoConfiguration} 之后，直接共享认证切片注册的 Bean。
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(StringRedisTemplate.class)
+    static class ReadOnlySmsOtpStoreConfiguration {
+
+        @Bean
+        @ConditionalOnBean(StringRedisTemplate.class)
+        @ConditionalOnMissingBean(MemberSmsOtpStore.class)
+        public MemberSmsOtpStore redisReadOnlyMemberSmsOtpStore(StringRedisTemplate stringRedisTemplate) {
+            return new RedisReadOnlyMemberSmsOtpStore(stringRedisTemplate);
+        }
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
     public MemberTenantRouteResolver memberTenantRouteResolver(
             ExtMemberClientMapper clientMapper,
             ObjectProvider<SolidTenantProperties> tenantPropertiesProvider,
@@ -215,6 +253,38 @@ public class ExtMemberStorageAutoConfiguration {
                 identityMapper,
                 evictSupport,
                 wechatMpTemplateProvider,
+                transactionTemplateProvider.getIfAvailable()
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MemberProfileService memberProfileService(
+            ExtMemberUserMapper userMapper,
+            ExtMemberIdentityMapper identityMapper,
+            ExtMemberClientMapper clientMapper,
+            MemberAvatarUrlResolver avatarUrlResolver,
+            MemberAvatarStorageHelper avatarStorageHelper,
+            MemberTenantRouteResolver routeResolver,
+            RemoteMemberAuthServiceImpl remoteMemberAuthService,
+            ObjectProvider<WechatMpTemplate> wechatMpTemplateProvider,
+            ObjectProvider<MemberSmsOtpStore> otpStoreProvider,
+            ObjectProvider<StorageOperations> storageOperationsProvider,
+            SolidExtMemberProperties properties,
+            ObjectProvider<TransactionTemplate> transactionTemplateProvider
+    ) {
+        return new MemberProfileService(
+                userMapper,
+                identityMapper,
+                clientMapper,
+                avatarUrlResolver,
+                avatarStorageHelper,
+                routeResolver,
+                remoteMemberAuthService,
+                wechatMpTemplateProvider,
+                otpStoreProvider,
+                storageOperationsProvider,
+                properties,
                 transactionTemplateProvider.getIfAvailable()
         );
     }

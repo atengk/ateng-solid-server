@@ -1,0 +1,234 @@
+package io.github.atengk.solid.ext.member.auth.service;
+
+import io.github.atengk.boot.core.exception.BusinessException;
+import io.github.atengk.boot.satoken.util.LoginHelper;
+import io.github.atengk.solid.common.constant.SolidConstants;
+import io.github.atengk.solid.common.result.CommonBizResultCode;
+import io.github.atengk.solid.ext.member.api.command.ResolveMemberBootConfigCommand;
+import io.github.atengk.solid.ext.member.api.command.SmsMemberLoginCommand;
+import io.github.atengk.solid.ext.member.api.dto.MemberBootConfigDTO;
+import io.github.atengk.solid.ext.member.api.dto.MemberLoginResultDTO;
+import io.github.atengk.solid.ext.member.api.enums.MemberSmsScene;
+import io.github.atengk.solid.ext.member.api.enums.MemberSmsVerifyStatus;
+import io.github.atengk.solid.ext.member.api.properties.SolidExtMemberProperties;
+import io.github.atengk.solid.ext.member.api.result.ExtMemberResultCode;
+import io.github.atengk.solid.ext.member.api.service.RemoteMemberAuthService;
+import io.github.atengk.solid.ext.member.api.store.MemberSmsOtpStore;
+import io.github.atengk.solid.ext.member.auth.request.SmsLoginRequest;
+import io.github.atengk.solid.ext.member.auth.request.SmsSendRequest;
+import io.github.atengk.solid.ext.member.auth.sender.MemberSmsSender;
+import io.github.atengk.solid.ext.member.auth.vo.MemberLoginVO;
+import io.github.atengk.solid.ext.member.auth.vo.MemberSmsSendVO;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.core.env.Environment;
+import org.springframework.util.StringUtils;
+
+import java.security.SecureRandom;
+import java.util.Locale;
+import java.util.regex.Pattern;
+
+/**
+ * C 端会员短信验证码发码防刷与登录编排服务（无库、零密钥）。
+ *
+ * @author Ateng
+ * @since 2026-12-24
+ */
+@Slf4j
+@RequiredArgsConstructor
+public class MemberSmsAuthService {
+
+    private static final Pattern PHONE_PATTERN = Pattern.compile("^1[3-9]\\d{9}$");
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
+    private final SolidExtMemberProperties properties;
+    private final Environment environment;
+    private final MemberSmsOtpStore otpStore;
+    private final ObjectProvider<MemberSmsSender> smsSenderProvider;
+    private final RemoteMemberAuthService remoteMemberAuthService;
+    private final MemberSessionService memberSessionService;
+
+    /**
+     * 发送 C 端一次性短信验证码，覆盖通道开关、手机号校验、租户/套餐门禁、停用拦截、频控与失败回滚。
+     *
+     * @param request           发码请求
+     * @param mpAppId           可选小程序 AppID
+     * @param requestedTenantId 可选租户头
+     * @param clientIp          客户端来源 IP
+     * @return 冷却与有效期提示
+     */
+    public MemberSmsSendVO sendCode(
+            SmsSendRequest request,
+            String mpAppId,
+            String requestedTenantId,
+            String clientIp
+    ) {
+        SolidExtMemberProperties.Sms sms = properties.getSms();
+        if (!sms.isEnabled()) {
+            throw new BusinessException(ExtMemberResultCode.SMS_CHANNEL_DISABLED);
+        }
+        String phone = requireValidPhone(request != null ? request.getPhone() : null);
+        MemberSmsScene scene = parseScene(request != null ? request.getScene() : null);
+
+        String effectiveRequestedTenant = requestedTenantId;
+        if (!StringUtils.hasText(effectiveRequestedTenant)
+                && scene == MemberSmsScene.BIND_PHONE
+                && LoginHelper.isLogin(SolidConstants.APP_LOGIN_TYPE)) {
+            effectiveRequestedTenant = LoginHelper.getTenantId(SolidConstants.APP_LOGIN_TYPE);
+        }
+
+        MemberBootConfigDTO bootConfig = remoteMemberAuthService.resolveBootConfig(
+                ResolveMemberBootConfigCommand.builder()
+                        .mpAppId(trimToNull(mpAppId))
+                        .requestedTenantId(trimToNull(effectiveRequestedTenant))
+                        .build()
+        );
+        long tenantId = bootConfig.getEffectiveTenantId();
+
+        if (scene == MemberSmsScene.LOGIN && remoteMemberAuthService.isPhoneDisabled(tenantId, phone)) {
+            throw new BusinessException(ExtMemberResultCode.MEMBER_DISABLED);
+        }
+
+        otpStore.checkSendAllowed(tenantId, scene, phone, clientIp, properties);
+        String code = generateNumericCode(sms.getCodeLength());
+        otpStore.issueCode(tenantId, scene, phone, clientIp, code, properties);
+
+        boolean prodActive = isProdProfileActive(environment);
+        if (!prodActive && sms.isDevLogOnly()) {
+            log.info("【非生产开发日志模拟发信】C 端短信验证码已生成: tenantId={}, scene={}, phone={}, code={}",
+                    tenantId, scene, maskPhone(phone), code);
+            return new MemberSmsSendVO(sms.getResendCooldownSeconds(), sms.getExpireSeconds());
+        }
+
+        MemberSmsSender sender = smsSenderProvider != null ? smsSenderProvider.getIfAvailable() : null;
+        if (sender == null) {
+            otpStore.rollbackIssuedCode(tenantId, scene, phone, code);
+            throw new BusinessException(ExtMemberResultCode.SMS_SEND_FAILED);
+        }
+        try {
+            sender.send(phone, code, sms);
+        } catch (RuntimeException ex) {
+            otpStore.rollbackIssuedCode(tenantId, scene, phone, code);
+            log.warn("C 端短信验证码发送失败并已回滚验证码与冷却: tenantId={}, scene={}, phone={}",
+                    tenantId, scene, maskPhone(phone), ex);
+            throw new BusinessException(ExtMemberResultCode.SMS_SEND_FAILED);
+        }
+        return new MemberSmsSendVO(sms.getResendCooldownSeconds(), sms.getExpireSeconds());
+    }
+
+    /**
+     * 原子核销登录短信验证码并委托存储切片登录或自动建档，随后签发 {@code satoken-app} 会话。
+     *
+     * @param request           短信登录请求
+     * @param mpAppId           可选小程序 AppID
+     * @param requestedTenantId 可选租户头
+     * @param clientIp          客户端来源 IP
+     * @return C 端登录响应视图
+     */
+    public MemberLoginVO loginBySms(
+            SmsLoginRequest request,
+            String mpAppId,
+            String requestedTenantId,
+            String clientIp
+    ) {
+        if (!properties.getSms().isEnabled()) {
+            throw new BusinessException(ExtMemberResultCode.SMS_CHANNEL_DISABLED);
+        }
+        String phone = requireValidPhone(request != null ? request.getPhone() : null);
+        String code = request != null ? trimToNull(request.getCode()) : null;
+        if (code == null) {
+            throw new BusinessException(ExtMemberResultCode.SMS_CODE_INVALID);
+        }
+
+        MemberBootConfigDTO bootConfig = remoteMemberAuthService.resolveBootConfig(
+                ResolveMemberBootConfigCommand.builder()
+                        .mpAppId(trimToNull(mpAppId))
+                        .requestedTenantId(trimToNull(requestedTenantId))
+                        .build()
+        );
+        long tenantId = bootConfig.getEffectiveTenantId();
+
+        MemberSmsVerifyStatus verifyStatus = otpStore.verifyAndConsume(tenantId, MemberSmsScene.LOGIN, phone, code);
+        if (verifyStatus != MemberSmsVerifyStatus.CONSUMED) {
+            throw new BusinessException(ExtMemberResultCode.SMS_CODE_INVALID);
+        }
+
+        MemberLoginResultDTO loginResult = remoteMemberAuthService.loginOrRegisterBySms(
+                SmsMemberLoginCommand.builder()
+                        .requestedTenantId(String.valueOf(tenantId))
+                        .phone(phone)
+                        .deviceType(trimToNull(request.getDeviceType()))
+                        .clientIp(trimToNull(clientIp))
+                        .build()
+        );
+        return memberSessionService.issueAppSession(loginResult, clientIp);
+    }
+
+    /**
+     * 判断当前活跃 Spring Profile 是否命中生产环境标识。
+     *
+     * @param env 运行环境
+     * @return 生产环境返回 {@code true}
+     */
+    public static boolean isProdProfileActive(Environment env) {
+        if (env == null) {
+            return false;
+        }
+        for (String profile : env.getActiveProfiles()) {
+            if (!StringUtils.hasText(profile)) {
+                continue;
+            }
+            String lower = profile.trim().toLowerCase(Locale.ROOT);
+            if ("prod".equals(lower)
+                    || "production".equals(lower)
+                    || lower.startsWith("prod-")
+                    || lower.startsWith("prod_")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String requireValidPhone(String rawPhone) {
+        if (!StringUtils.hasText(rawPhone)) {
+            throw new BusinessException(ExtMemberResultCode.PHONE_INVALID);
+        }
+        String normalized = rawPhone.trim();
+        if (!PHONE_PATTERN.matcher(normalized).matches()) {
+            throw new BusinessException(ExtMemberResultCode.PHONE_INVALID);
+        }
+        return normalized;
+    }
+
+    private static MemberSmsScene parseScene(String rawScene) {
+        try {
+            return MemberSmsScene.fromCode(rawScene);
+        } catch (IllegalArgumentException ex) {
+            throw new BusinessException(CommonBizResultCode.PARAM_INVALID, ex.getMessage());
+        }
+    }
+
+    private static String generateNumericCode(int length) {
+        StringBuilder builder = new StringBuilder(length);
+        for (int i = 0; i < length; i++) {
+            builder.append(SECURE_RANDOM.nextInt(10));
+        }
+        return builder.toString();
+    }
+
+    private static String maskPhone(String phone) {
+        if (phone == null || phone.length() < 7) {
+            return "****";
+        }
+        return phone.substring(0, 3) + "****" + phone.substring(phone.length() - 4);
+    }
+
+    private static String trimToNull(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+}

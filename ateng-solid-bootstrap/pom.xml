@@ -176,6 +176,10 @@
         </dependency>
         <dependency>
             <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-solid-ext-member-auth</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.atengk</groupId>
             <artifactId>ateng-solid-ext-member-storage</artifactId>
         </dependency>
         <!-- === EXT:MEMBER_DEP:END === -->

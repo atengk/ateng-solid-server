@@ -285,6 +285,10 @@ ateng:
       tenant:
         header-name: X-Tenant-Id
         allow-anonymous-header: false
+        # === EXT:MEMBER_CFG:START ===
+        allow-anonymous-header-paths:
+          - /app/**
+        # === EXT:MEMBER_CFG:END ===
         allow-super-admin-switch: true
         platform-tenant-ids:
           - "0"
@@ -294,6 +298,10 @@ ateng:
         login-type-routes:
           admin:
             - /admin/**
+          # === EXT:MEMBER_CFG:START ===
+          app:
+            - /app/**
+          # === EXT:MEMBER_CFG:END ===
     mybatis-plus:
       block-attack:
         enabled: true
