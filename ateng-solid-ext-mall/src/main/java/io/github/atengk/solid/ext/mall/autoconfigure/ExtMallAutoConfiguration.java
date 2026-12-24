@@ -2,11 +2,36 @@ package io.github.atengk.solid.ext.mall.autoconfigure;
 
 import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
 import io.github.atengk.boot.mybatisplus.properties.MybatisPlusProperties;
+import io.github.atengk.boot.storage.properties.StorageProperties;
+import io.github.atengk.boot.storage.template.StorageOperations;
+import io.github.atengk.solid.common.properties.SolidTenantProperties;
 import io.github.atengk.solid.common.spi.extension.ExtensionFlywayConventions;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.ext.mall.controller.MallBannerAdminController;
+import io.github.atengk.solid.ext.mall.controller.MallCategoryAdminController;
+import io.github.atengk.solid.ext.mall.controller.MallMediaAdminController;
+import io.github.atengk.solid.ext.mall.controller.MallProductAdminController;
+import io.github.atengk.solid.ext.mall.controller.MallPublicController;
 import io.github.atengk.solid.ext.mall.guard.ExtMallStartupAndProdGuard;
+import io.github.atengk.solid.ext.mall.mapper.ExtMallAfterSaleMapper;
+import io.github.atengk.solid.ext.mall.mapper.ExtMallBannerMapper;
+import io.github.atengk.solid.ext.mall.mapper.ExtMallCategoryMapper;
+import io.github.atengk.solid.ext.mall.mapper.ExtMallOrderItemMapper;
+import io.github.atengk.solid.ext.mall.mapper.ExtMallOrderMapper;
+import io.github.atengk.solid.ext.mall.mapper.ExtMallSkuMapper;
+import io.github.atengk.solid.ext.mall.mapper.ExtMallSpuMapper;
 import io.github.atengk.solid.ext.mall.properties.SolidExtMallProperties;
+import io.github.atengk.solid.ext.mall.service.MallBannerAdminService;
+import io.github.atengk.solid.ext.mall.service.MallCategoryAdminService;
+import io.github.atengk.solid.ext.mall.service.MallProductAdminService;
+import io.github.atengk.solid.ext.mall.service.MallPublicBrowseService;
+import io.github.atengk.solid.ext.mall.support.MallMediaStorageHelper;
+import io.github.atengk.solid.ext.mall.support.MallMediaUrlResolver;
+import io.github.atengk.solid.ext.mall.support.MallProductJsonCodec;
+import io.github.atengk.solid.ext.mall.support.MallTenantGuardSupport;
 import io.github.atengk.solid.ext.member.api.service.RemoteMemberService;
+import io.github.atengk.solid.system.api.service.RemoteExtensionService;
+import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -16,7 +41,9 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 精简示范精品商城（{@code ext-mall}）核心自动装配入口。
@@ -38,6 +65,13 @@ import org.springframework.core.env.Environment;
 @ConditionalOnProperty(prefix = "ateng.solid.ext.mall", name = "enabled", havingValue = "true")
 @EnableConfigurationProperties(SolidExtMallProperties.class)
 @MapperScan("io.github.atengk.solid.ext.mall.mapper")
+@Import({
+        MallMediaAdminController.class,
+        MallBannerAdminController.class,
+        MallCategoryAdminController.class,
+        MallProductAdminController.class,
+        MallPublicController.class
+})
 public class ExtMallAutoConfiguration {
 
     /**
@@ -126,6 +160,136 @@ public class ExtMallAutoConfiguration {
                 remoteMemberServiceProvider,
                 extensionDescriptorsProvider,
                 mybatisPlusPropertiesProvider
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MallTenantGuardSupport mallTenantGuardSupport(
+            ObjectProvider<SolidTenantProperties> tenantPropertiesProvider,
+            ObjectProvider<RemoteTenantService> remoteTenantServiceProvider,
+            ObjectProvider<RemoteExtensionService> remoteExtensionServiceProvider
+    ) {
+        return new MallTenantGuardSupport(
+                tenantPropertiesProvider,
+                remoteTenantServiceProvider,
+                remoteExtensionServiceProvider
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MallMediaUrlResolver mallMediaUrlResolver(
+            ObjectProvider<StorageOperations> storageOperationsProvider,
+            ObjectProvider<StorageProperties> storagePropertiesProvider,
+            SolidExtMallProperties properties
+    ) {
+        return new MallMediaUrlResolver(storageOperationsProvider, storagePropertiesProvider, properties);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MallMediaStorageHelper mallMediaStorageHelper(
+            ObjectProvider<StorageOperations> storageOperationsProvider,
+            MallMediaUrlResolver mallMediaUrlResolver,
+            SolidExtMallProperties properties
+    ) {
+        return new MallMediaStorageHelper(storageOperationsProvider, mallMediaUrlResolver, properties);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MallProductJsonCodec mallProductJsonCodec(MallMediaStorageHelper mallMediaStorageHelper) {
+        return new MallProductJsonCodec(mallMediaStorageHelper);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MallBannerAdminService mallBannerAdminService(
+            ExtMallBannerMapper bannerMapper,
+            ExtMallSpuMapper spuMapper,
+            ExtMallCategoryMapper categoryMapper,
+            MallTenantGuardSupport mallTenantGuardSupport,
+            MallMediaStorageHelper mallMediaStorageHelper,
+            MallMediaUrlResolver mallMediaUrlResolver
+    ) {
+        return new MallBannerAdminService(
+                bannerMapper,
+                spuMapper,
+                categoryMapper,
+                mallTenantGuardSupport,
+                mallMediaStorageHelper,
+                mallMediaUrlResolver
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MallCategoryAdminService mallCategoryAdminService(
+            ExtMallCategoryMapper categoryMapper,
+            ExtMallSpuMapper spuMapper,
+            MallTenantGuardSupport mallTenantGuardSupport,
+            MallMediaStorageHelper mallMediaStorageHelper,
+            MallMediaUrlResolver mallMediaUrlResolver
+    ) {
+        return new MallCategoryAdminService(
+                categoryMapper,
+                spuMapper,
+                mallTenantGuardSupport,
+                mallMediaStorageHelper,
+                mallMediaUrlResolver
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MallProductAdminService mallProductAdminService(
+            ExtMallSpuMapper spuMapper,
+            ExtMallSkuMapper skuMapper,
+            ExtMallCategoryMapper categoryMapper,
+            ExtMallOrderItemMapper orderItemMapper,
+            ExtMallOrderMapper orderMapper,
+            ExtMallAfterSaleMapper afterSaleMapper,
+            MallTenantGuardSupport mallTenantGuardSupport,
+            MallMediaStorageHelper mallMediaStorageHelper,
+            MallMediaUrlResolver mallMediaUrlResolver,
+            MallProductJsonCodec mallProductJsonCodec,
+            ObjectProvider<TransactionTemplate> transactionTemplateProvider
+    ) {
+        return new MallProductAdminService(
+                spuMapper,
+                skuMapper,
+                categoryMapper,
+                orderItemMapper,
+                orderMapper,
+                afterSaleMapper,
+                mallTenantGuardSupport,
+                mallMediaStorageHelper,
+                mallMediaUrlResolver,
+                mallProductJsonCodec,
+                transactionTemplateProvider.getIfAvailable()
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MallPublicBrowseService mallPublicBrowseService(
+            ExtMallBannerMapper bannerMapper,
+            ExtMallCategoryMapper categoryMapper,
+            ExtMallSpuMapper spuMapper,
+            ExtMallSkuMapper skuMapper,
+            MallTenantGuardSupport mallTenantGuardSupport,
+            MallMediaUrlResolver mallMediaUrlResolver,
+            MallProductJsonCodec mallProductJsonCodec
+    ) {
+        return new MallPublicBrowseService(
+                bannerMapper,
+                categoryMapper,
+                spuMapper,
+                skuMapper,
+                mallTenantGuardSupport,
+                mallMediaUrlResolver,
+                mallProductJsonCodec
         );
     }
 }
