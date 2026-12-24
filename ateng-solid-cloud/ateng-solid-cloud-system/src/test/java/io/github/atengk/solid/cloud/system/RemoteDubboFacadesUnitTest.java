@@ -22,6 +22,7 @@ import io.github.atengk.solid.system.api.dto.RecipientRoleOptionDTO;
 import io.github.atengk.solid.system.api.dto.RecipientUserDTO;
 import io.github.atengk.solid.system.api.dto.RouteMenuDTO;
 import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
+import io.github.atengk.solid.system.api.dto.TenantSummaryDTO;
 import io.github.atengk.solid.system.api.dto.UserContactAddressDTO;
 import io.github.atengk.solid.system.api.service.RemoteAuditLogService;
 import io.github.atengk.solid.system.api.service.RemoteExtensionService;
@@ -123,8 +124,8 @@ class RemoteDubboFacadesUnitTest {
     }
 
     @Test
-    @DisplayName("RemoteTenantDubboFacade 应当标注 @DubboService 并 1:1 透传全部 4 个方法")
-    void shouldDelegateAll4MethodsOnRemoteTenantDubboFacade() {
+    @DisplayName("RemoteTenantDubboFacade 应当标注 @DubboService 并 1:1 透传全部 5 个方法")
+    void shouldDelegateAll5MethodsOnRemoteTenantDubboFacade() {
         assertThat(RemoteTenantDubboFacade.class.isAnnotationPresent(DubboService.class)).isTrue();
         RemoteTenantService delegate = mock(RemoteTenantService.class);
         RemoteTenantDubboFacade facade = new RemoteTenantDubboFacade(delegate);
@@ -146,6 +147,11 @@ class RemoteDubboFacadesUnitTest {
         when(delegate.listAvailableTenantIds()).thenReturn(availableTenantIds);
         assertThat(facade.listAvailableTenantIds()).isSameAs(availableTenantIds);
         verify(delegate).listAvailableTenantIds();
+
+        List<TenantSummaryDTO> summaries = List.of(new TenantSummaryDTO(0L, "000000", "平台默认租户"));
+        when(delegate.listAvailableTenants()).thenReturn(summaries);
+        assertThat(facade.listAvailableTenants()).isSameAs(summaries);
+        verify(delegate).listAvailableTenants();
 
         verifyNoMoreInteractions(delegate);
     }

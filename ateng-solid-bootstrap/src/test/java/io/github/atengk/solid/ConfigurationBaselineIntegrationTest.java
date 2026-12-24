@@ -190,7 +190,8 @@ class ConfigurationBaselineIntegrationTest {
                         "clientSecret", "client_secret", "secondarySecret", "privateKeyPem",
                         "code", "codeVerifier", "code_verifier", "idToken", "id_token",
                         "idTokenHint", "id_token_hint", "rawSecret", "refreshToken",
-                        "refresh_token", "accessToken", "access_token");
+                        "refresh_token", "accessToken", "access_token",
+                        "jsCode", "phoneCode", "sessionKey", "secretConfigJson");
 
         ObservabilityProperties observabilityProperties = Binder.get(environment)
                 .bind("ateng.boot.observability", ObservabilityProperties.class)
@@ -268,6 +269,7 @@ class ConfigurationBaselineIntegrationTest {
         assertThat(base.getProperty("ateng.boot.web.idempotent.key-prefix"))
                 .isEqualTo("${SOLID_REDIS_KEY_PREFIX:solid:}idempotent:");
         assertThat(base.getProperty("ateng.boot.web.idempotent.fail-open")).isEqualTo(true);
+        assertThat(base.getProperty("sa-token.dynamic-active-timeout")).isEqualTo(true);
         assertThat(base.getProperty("management.endpoints.web.exposure.include")).isEqualTo("health,info,prometheus");
         assertThat(base.getProperty("management.endpoint.health.probes.enabled")).isEqualTo(true);
         assertThat(base.getProperty("management.endpoint.health.group.liveness.include"))

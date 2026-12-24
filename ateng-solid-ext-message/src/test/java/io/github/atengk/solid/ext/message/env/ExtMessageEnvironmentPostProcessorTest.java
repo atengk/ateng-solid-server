@@ -84,4 +84,22 @@ class ExtMessageEnvironmentPostProcessorTest {
         assertThat(env.getPropertySources().contains(ExtMessageEnvironmentPostProcessor.DEFAULTS_PROPERTY_SOURCE_NAME))
                 .isTrue();
     }
+
+    @Test
+    @DisplayName("仅开启 ext-member 短信通道时应当对称激活短信底座且不误开邮件或通知底座")
+    void shouldEnableSmsFoundationWhenMemberSmsEnabled() {
+        MockEnvironment memberOffSmsOn = new MockEnvironment()
+                .withProperty("ateng.solid.ext.member.enabled", "false")
+                .withProperty("ateng.solid.ext.member.sms.enabled", "true");
+        postProcessor.postProcessEnvironment(memberOffSmsOn, new SpringApplication());
+        assertThat(memberOffSmsOn.getProperty("ateng.boot.sms.enabled", Boolean.class)).isFalse();
+
+        MockEnvironment memberSmsOnly = new MockEnvironment()
+                .withProperty("ateng.solid.ext.member.enabled", "true")
+                .withProperty("ateng.solid.ext.member.sms.enabled", "true");
+        postProcessor.postProcessEnvironment(memberSmsOnly, new SpringApplication());
+        assertThat(memberSmsOnly.getProperty("ateng.boot.sms.enabled", Boolean.class)).isTrue();
+        assertThat(memberSmsOnly.getProperty("ateng.boot.mail.enabled", Boolean.class)).isFalse();
+        assertThat(memberSmsOnly.getProperty("ateng.boot.notification.enabled", Boolean.class)).isFalse();
+    }
 }

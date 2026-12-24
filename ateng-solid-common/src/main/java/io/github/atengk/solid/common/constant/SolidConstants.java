@@ -62,6 +62,11 @@ public final class SolidConstants {
     public static final String ADMIN_LOGIN_TYPE = "admin";
 
     /**
+     * C 端消费端多账号登录体系标识（对应请求头 satoken-app）
+     */
+    public static final String APP_LOGIN_TYPE = "app";
+
+    /**
      * 默认账号密码登录授权模式标识
      */
     public static final String DEFAULT_GRANT_TYPE = "password";
@@ -75,6 +80,11 @@ public final class SolidConstants {
      * 多租户请求头名称
      */
     public static final String TENANT_HEADER_NAME = "X-Tenant-Id";
+
+    /**
+     * 微信小程序客户端应用标识请求头名称
+     */
+    public static final String MP_APP_ID_HEADER_NAME = "X-Mp-App-Id";
 
     /**
      * 链路追踪请求头名称

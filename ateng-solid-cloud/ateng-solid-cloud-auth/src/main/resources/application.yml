@@ -194,6 +194,10 @@ ateng:
           - rawSecret
           - refresh_token
           - access_token
+          - jsCode
+          - phoneCode
+          - sessionKey
+          - secretConfigJson
       security-headers:
         enabled: true
         content-type-options: true
@@ -386,6 +390,9 @@ ateng:
     cloud:
       dubbo:
         consumer-enabled: true
+
+sa-token:
+  dynamic-active-timeout: true
 
 logging:
   charset:

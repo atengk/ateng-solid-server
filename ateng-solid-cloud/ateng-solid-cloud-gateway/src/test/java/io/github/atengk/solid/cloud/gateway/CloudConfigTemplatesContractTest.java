@@ -367,6 +367,7 @@ class CloudConfigTemplatesContractTest {
                         "${SOLID_CORS_ALLOW_CREDENTIALS:false}"),
                 Map.entry("sa-token.token-name", "satoken"),
                 Map.entry("sa-token.active-timeout", "${SOLID_GATEWAY_SATOKEN_ACTIVE_TIMEOUT_SECONDS:1800}"),
+                Map.entry("sa-token.dynamic-active-timeout", true),
                 Map.entry("ateng.cloud.gateway.dynamic-route.enabled", "${SOLID_GATEWAY_DYNAMIC_ROUTE_ENABLED:true}"),
                 Map.entry("ateng.cloud.gateway.dynamic-route.data-id", "gateway-routes.json"),
                 Map.entry("ateng.cloud.gateway.dynamic-route.group", "${SOLID_NACOS_GROUP:DEFAULT_GROUP}"),
@@ -442,8 +443,10 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.boot.satoken.primary-login-type", "admin"),
                 Map.entry("ateng.boot.satoken.token.timeout", "24h"),
                 Map.entry("ateng.boot.satoken.token.active-timeout", "${SOLID_SATOKEN_ACTIVE_TIMEOUT:30m}"),
+                Map.entry("sa-token.dynamic-active-timeout", true),
                 Map.entry("ateng.boot.satoken.same-token.enabled", true),
                 Map.entry("ateng.boot.satoken.same-token.global-check", "${SOLID_SAME_TOKEN_GLOBAL_CHECK:true}"),
+                Map.entry("sa-token.dynamic-active-timeout", true),
                 Map.entry("ateng.boot.satoken.login-defense.enabled", true),
                 Map.entry("ateng.solid.tenant.enabled", "${SOLID_TENANT_ENABLED:false}"),
                 Map.entry("ateng.solid.auth.captcha-enabled", "${SOLID_AUTH_CAPTCHA_ENABLED:true}"),
@@ -465,7 +468,8 @@ class CloudConfigTemplatesContractTest {
                 .contains("clientSecret", "client_secret", "secondarySecret", "privateKeyPem",
                         "code", "codeVerifier", "code_verifier", "idToken", "id_token",
                         "idTokenHint", "id_token_hint", "rawSecret", "refreshToken",
-                        "refresh_token", "accessToken", "access_token");
+                        "refresh_token", "accessToken", "access_token",
+                        "jsCode", "phoneCode", "sessionKey", "secretConfigJson");
         assertForbiddenPrefixes(auth, "spring.datasource.", "ateng.boot.mybatis-plus.", "ateng.boot.storage.");
     }
 
@@ -491,6 +495,7 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.boot.web.shutdown.drain-timeout", "5s"),
                 Map.entry("ateng.boot.satoken.same-token.enabled", true),
                 Map.entry("ateng.boot.satoken.same-token.global-check", "${SOLID_SAME_TOKEN_GLOBAL_CHECK:true}"),
+                Map.entry("sa-token.dynamic-active-timeout", true),
                 Map.entry("ateng.boot.mybatis-plus.data-permission.failure-strategy", "DENY_ALL"),
                 Map.entry("ateng.boot.mybatis-plus.tenant.enabled", "${SOLID_TENANT_ENABLED:false}"),
                 Map.entry("ateng.boot.mybatis-plus.crypto.secret-key", "${SOLID_CRYPTO_SECRET_KEY}"),
@@ -588,7 +593,8 @@ class CloudConfigTemplatesContractTest {
                         "appCertContent", "alipayCertContent", "alipayRootCertContent", "mockSecret",
                         "sourcePassword", "ownerPassword", "userPassword",
                         "newOwnerPassword", "newUserPassword", "pdfPassword", "decryptPassword",
-                        "apiKey", "customHeaders", "customHeadersJson");
+                        "apiKey", "customHeaders", "customHeadersJson",
+                        "jsCode", "phoneCode", "sessionKey", "secretConfigJson");
         // === EXT:PAY_CFG:START ===
         assertListEquals(system, "ateng.boot.web.xss.exclude-urls", "/public/ext/pay/notify/**");
         // === EXT:PAY_CFG:END ===

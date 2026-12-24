@@ -46,6 +46,8 @@ public class ExtMessageEnvironmentPostProcessor implements EnvironmentPostProces
     static final String AUTH_OTP_EMAIL_ENABLED_KEY = "ateng.solid.ext.auth-otp.email.enabled";
     static final String LEGACY_SOLID_SMS_ENABLED_KEY = "SOLID_SMS_ENABLED";
     static final String MESSAGE_ENABLED_KEY = "ateng.solid.ext.message.enabled";
+    static final String MEMBER_ENABLED_KEY = "ateng.solid.ext.member.enabled";
+    static final String MEMBER_SMS_ENABLED_KEY = "ateng.solid.ext.member.sms.enabled";
 
     static final String BOOT_MAIL_HOST_KEY = "ateng.boot.mail.host";
     static final String SPRING_MAIL_HOST_KEY = "spring.mail.host";
@@ -81,12 +83,14 @@ public class ExtMessageEnvironmentPostProcessor implements EnvironmentPostProces
                 || isRawEnvTrue(environment, LEGACY_SOLID_SMS_ENABLED_KEY);
         boolean otpMailOn = otpEnabled && isTrue(environment, AUTH_OTP_EMAIL_ENABLED_KEY);
         boolean msgOn = isTrue(environment, MESSAGE_ENABLED_KEY);
+        boolean memberSmsOn = isTrue(environment, MEMBER_ENABLED_KEY)
+                && isTrue(environment, MEMBER_SMS_ENABLED_KEY);
         boolean hasStaticMail = hasNonBlankText(environment, BOOT_MAIL_HOST_KEY)
                 || hasNonBlankText(environment, SPRING_MAIL_HOST_KEY)
                 || hasNonBlankUnderPrefix(environment, BOOT_MAIL_ACCOUNTS_KEY);
 
         Map<String, Object> defaults = new LinkedHashMap<>(8);
-        defaults.put(BOOT_SMS_ENABLED_KEY, otpSmsOn || msgOn);
+        defaults.put(BOOT_SMS_ENABLED_KEY, otpSmsOn || msgOn || memberSmsOn);
         defaults.put(BOOT_MAIL_ENABLED_KEY, otpMailOn || msgOn || hasStaticMail);
         defaults.put(BOOT_NOTIFICATION_ENABLED_KEY, msgOn);
 

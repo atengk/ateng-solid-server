@@ -69,6 +69,19 @@ class ExtAuthOtpEnvironmentPostProcessorTest {
         processor.postProcessEnvironment(messageOnly, new SpringApplication(Object.class));
         assertDerivedStates(messageOnly, true, true, true);
 
+        // 6b. 仅开 ext-member 短信登录通道（仅激活短信底座，总开关关闭时不得激活）
+        MockEnvironment memberOffSmsOn = new MockEnvironment()
+                .withProperty("ateng.solid.ext.member.enabled", "false")
+                .withProperty("ateng.solid.ext.member.sms.enabled", "true");
+        processor.postProcessEnvironment(memberOffSmsOn, new SpringApplication(Object.class));
+        assertDerivedStates(memberOffSmsOn, false, false, false);
+
+        MockEnvironment memberSmsOnly = new MockEnvironment()
+                .withProperty("ateng.solid.ext.member.enabled", "true")
+                .withProperty("ateng.solid.ext.member.sms.enabled", "true");
+        processor.postProcessEnvironment(memberSmsOnly, new SpringApplication(Object.class));
+        assertDerivedStates(memberSmsOnly, true, false, false);
+
         // 7. 幂等重算与高优先级显式覆写优先于 addLast 默认属性源
         MockEnvironment explicitOverride = new MockEnvironment();
         explicitOverride.getPropertySources().addFirst(new MapPropertySource("explicitOverride", Map.of(

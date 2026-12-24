@@ -49,6 +49,7 @@
         <module>ateng-solid-ext-workflow</module>
         <module>ateng-solid-ext-pay</module>
         <module>ateng-solid-ext-ai</module>
+        <module>ateng-solid-ext-member-api</module>
         <module>ateng-solid-ext-document</module>
         <module>ateng-solid-ext-i18n-runtime</module>
         <module>ateng-solid-ext-i18n</module>
@@ -64,8 +65,8 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
         <!-- 上游底座与框架版本基线 -->
-        <ateng-boot.version>1.2.2</ateng-boot.version>
-        <ateng-cloud.version>1.2.0</ateng-cloud.version>
+        <ateng-boot.version>1.2.3-SNAPSHOT</ateng-boot.version>
+        <ateng-cloud.version>1.2.1-SNAPSHOT</ateng-cloud.version>
         <spring-boot.version>3.3.13</spring-boot.version>
         <archunit.version>1.3.0</archunit.version>
 
@@ -242,6 +243,11 @@
             <dependency>
                 <groupId>io.github.atengk</groupId>
                 <artifactId>ateng-solid-ext-ai</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.atengk</groupId>
+                <artifactId>ateng-solid-ext-member-api</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

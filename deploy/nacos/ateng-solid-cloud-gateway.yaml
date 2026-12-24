@@ -277,6 +277,7 @@ sa-token:
   token-name: satoken
   timeout: 86400
   active-timeout: ${SOLID_GATEWAY_SATOKEN_ACTIVE_TIMEOUT_SECONDS:1800}
+  dynamic-active-timeout: true
   is-concurrent: true
   is-share: false
   token-style: uuid

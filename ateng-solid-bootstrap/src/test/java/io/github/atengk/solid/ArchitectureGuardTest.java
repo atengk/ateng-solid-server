@@ -434,6 +434,59 @@ class ArchitectureGuardTest {
                     .should().notBeAnnotatedWith(Anonymous.class)
                     .allowEmptyShould(true));
 
+    private static final ArchRule EXT_MEMBER_API_PURE_JAVA_RULE = noClasses()
+            .that().resideInAPackage("io.github.atengk.solid.ext.member.api..")
+            .should().dependOnClassesThat(
+                    resideInAnyPackage(
+                            "org.springframework.web..",
+                            "com.baomidou..",
+                            "org.springframework.data.redis..",
+                            "org.flywaydb..",
+                            "javax.sql..",
+                            "org.springframework.jdbc..",
+                            "jakarta.persistence..",
+                            "org.apache.dubbo..",
+                            SERVLET_PACKAGE_PREFIX,
+                            "io.github.atengk.boot.wechat.."
+                    ).or(otherExtensionPackageExcluding("io.github.atengk.solid.ext.member"))
+            )
+            .allowEmptyShould(true);
+
+    private static final ArchRule EXT_MEMBER_ISOLATION_AND_SLICE_RULE = CompositeArchRule
+            .of(noClasses()
+                    .that().resideInAPackage("io.github.atengk.solid.ext.member..")
+                    .should().dependOnClassesThat(otherExtensionPackageExcluding("io.github.atengk.solid.ext.member"))
+                    .allowEmptyShould(true))
+            .and(noClasses()
+                    .that().resideInAPackage("io.github.atengk.solid.ext.member.auth..")
+                    .should().dependOnClassesThat().resideInAnyPackage(
+                            "com.baomidou..",
+                            "org.flywaydb..",
+                            "javax.sql..",
+                            "org.springframework.jdbc..",
+                            "jakarta.persistence..",
+                            "io.github.atengk.boot.wechat..",
+                            "io.github.atengk.solid.ext.member.storage.."
+                    )
+                    .allowEmptyShould(true))
+            .and(noClasses()
+                    .that().resideInAnyPackage(
+                            "io.github.atengk.solid.ext.member.storage.service..",
+                            "io.github.atengk.solid.ext.member.storage.support..",
+                            "io.github.atengk.solid.ext.member.storage.guard..",
+                            "io.github.atengk.solid.ext.member.storage.provider..",
+                            "io.github.atengk.solid.ext.member.storage.autoconfigure..",
+                            "io.github.atengk.solid.ext.member.storage.env.."
+                    )
+                    .should().dependOnClassesThat().resideInAPackage(SERVLET_PACKAGE_PREFIX)
+                    .allowEmptyShould(true));
+
+    private static final ArchRule EXT_MEMBER_PATH_AUTH_RULE = methods()
+            .that().areDeclaredInClassesThat(CONTROLLER_TYPE)
+            .and(HTTP_MAPPING_METHOD)
+            .should(enforceExtMemberPathAuth())
+            .allowEmptyShould(true);
+
     private static JavaClasses importedClasses;
 
     @BeforeAll
@@ -686,6 +739,24 @@ class ArchitectureGuardTest {
     }
 
     @Test
+    @DisplayName("33. ext-member-api 必须保持纯 Java（零 Web/ORM/Redis/Flyway/JDBC/Dubbo/Servlet/wechat-mp 及其他扩展依赖）")
+    void extMemberApiMustRemainPureJava() {
+        EXT_MEMBER_API_PURE_JAVA_RULE.check(importedClasses);
+    }
+
+    @Test
+    @DisplayName("34. ext-member 必须跨扩展独立、auth 切片零 DB/wechat-mp/storage 且 storage 核心包零 Servlet")
+    void extMemberMustRespectSliceIsolationBoundaries() {
+        EXT_MEMBER_ISOLATION_AND_SLICE_RULE.check(importedClasses);
+    }
+
+    @Test
+    @DisplayName("35. /app/member/** 与 /admin/ext/member/** 严禁标注 @Anonymous，/app/auth/** 须显式标注 @Anonymous 或 @SaCheckLogin")
+    void extMemberControllersMustEnforcePathAuthAnnotations() {
+        EXT_MEMBER_PATH_AUTH_RULE.check(importedClasses);
+    }
+
+    @Test
     @DisplayName("守卫自检：规则 5、9、12~18 对正负单点样本必须精确触发或放行（防逻辑空洞与假阳性）")
     void shouldCatchSingleViolationSamplesOnSelfCheck() {
         JavaClasses bootstrapControllerSample = new ClassFileImporter().importClasses(ForbiddenBootstrapController.class);
@@ -883,6 +954,30 @@ class ArchitectureGuardTest {
                 .importClasses(ValidExtAiAuthController.class);
         CONTROLLER_HTTP_MAPPINGS_AUTH_RULE.check(validExtAiSample);
         EXT_AI_NO_ANONYMOUS_RULE.check(validExtAiSample);
+
+        JavaClasses forbiddenExtMemberProtectedAnon = new ClassFileImporter()
+                .importClasses(ForbiddenExtMemberProtectedAnonymousController.class);
+        assertThatThrownBy(() -> EXT_MEMBER_PATH_AUTH_RULE.check(forbiddenExtMemberProtectedAnon))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses forbiddenExtMemberAdminAnon = new ClassFileImporter()
+                .importClasses(ForbiddenExtMemberAdminAnonymousController.class);
+        assertThatThrownBy(() -> EXT_MEMBER_PATH_AUTH_RULE.check(forbiddenExtMemberAdminAnon))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses forbiddenExtMemberAuthPerm = new ClassFileImporter()
+                .importClasses(ForbiddenExtMemberAuthInvalidAnnotationController.class);
+        assertThatThrownBy(() -> EXT_MEMBER_PATH_AUTH_RULE.check(forbiddenExtMemberAuthPerm))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses validExtMemberControllers = new ClassFileImporter()
+                .importClasses(
+                        ValidExtMemberAuthAnonymousController.class,
+                        ValidExtMemberAuthLoginController.class,
+                        ValidExtMemberProtectedController.class
+                );
+        CONTROLLER_HTTP_MAPPINGS_AUTH_RULE.check(validExtMemberControllers);
+        EXT_MEMBER_PATH_AUTH_RULE.check(validExtMemberControllers);
     }
 
     private static boolean hasHttpMappingAnnotation(Collection<? extends JavaAnnotation<?>> annotations) {
@@ -1049,6 +1144,56 @@ class ArchitectureGuardTest {
                 }
             }
         };
+    }
+
+    private static ArchCondition<JavaMethod> enforceExtMemberPathAuth() {
+        return new ArchCondition<>("强制约束 /app/member/** 与 /admin/ext/member/** 禁标 @Anonymous，/app/auth/** 仅允许显式 @Anonymous 或 @SaCheckLogin") {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                List<String> fullPaths = resolveMethodMappingPaths(method);
+                boolean targetsProtected = fullPaths.stream()
+                        .anyMatch(path -> "/app/member".equals(path) || path.startsWith("/app/member/")
+                                || "/admin/ext/member".equals(path) || path.startsWith("/admin/ext/member/"));
+                boolean targetsAppAuth = fullPaths.stream()
+                        .anyMatch(path -> "/app/auth".equals(path) || path.startsWith("/app/auth/"));
+                if (targetsProtected) {
+                    boolean hasAnonymous = hasAnonymousAnnotation(method.getAnnotations())
+                            || hasAnonymousAnnotation(method.getOwner().getAnnotations());
+                    if (hasAnonymous) {
+                        events.add(SimpleConditionEvent.violated(
+                                method,
+                                String.format("会员受保护映射方法 %s（路径 %s）严禁标注 @Anonymous",
+                                        method.getFullName(), fullPaths)
+                        ));
+                    }
+                }
+                if (targetsAppAuth) {
+                    boolean hasExplicit = hasAnonymousAnnotation(method.getAnnotations())
+                            || hasAnonymousAnnotation(method.getOwner().getAnnotations())
+                            || hasAnnotationByName(method.getAnnotations(), SaCheckLogin.class.getName())
+                            || hasAnnotationByName(method.getOwner().getAnnotations(), SaCheckLogin.class.getName());
+                    if (!hasExplicit) {
+                        events.add(SimpleConditionEvent.violated(
+                                method,
+                                String.format("C 端认证映射方法 %s（路径 %s）必须在类或方法上显式标注 @Anonymous 或 @SaCheckLogin",
+                                        method.getFullName(), fullPaths)
+                        ));
+                    }
+                }
+            }
+        };
+    }
+
+    private static boolean hasAnnotationByName(
+            Collection<? extends JavaAnnotation<?>> annotations,
+            String annotationClassName
+    ) {
+        for (JavaAnnotation<?> annotation : annotations) {
+            if (annotationClassName.equals(annotation.getRawType().getName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean hasOpenPlatformScopeAnnotation(Collection<? extends JavaAnnotation<?>> annotations) {
@@ -1557,6 +1702,66 @@ class ArchitectureGuardTest {
         @SuppressWarnings("unused")
         private Class<?> ownTaskCenterType() {
             return ArchGuardValidTaskCenterSample.class;
+        }
+    }
+
+    @RestController
+    @RequestMapping("/app/member")
+    private static final class ForbiddenExtMemberProtectedAnonymousController {
+        @Anonymous
+        @GetMapping("/profile")
+        public String leak() {
+            return "bad";
+        }
+    }
+
+    @RestController
+    @RequestMapping("/admin/ext/member/users")
+    private static final class ForbiddenExtMemberAdminAnonymousController {
+        @Anonymous
+        @GetMapping("/page")
+        public String leak() {
+            return "bad";
+        }
+    }
+
+    @RestController
+    @RequestMapping("/app/auth")
+    private static final class ForbiddenExtMemberAuthInvalidAnnotationController {
+        @SaCheckPermission("ext:member:auth")
+        @PostMapping("/logout")
+        public String invalid() {
+            return "bad";
+        }
+    }
+
+    @RestController
+    @RequestMapping("/app/auth")
+    private static final class ValidExtMemberAuthAnonymousController {
+        @Anonymous
+        @GetMapping("/boot-config")
+        public String ok() {
+            return "ok";
+        }
+    }
+
+    @RestController
+    @RequestMapping("/app/auth")
+    private static final class ValidExtMemberAuthLoginController {
+        @SaCheckLogin(type = "app")
+        @PostMapping("/logout")
+        public String ok() {
+            return "ok";
+        }
+    }
+
+    @RestController
+    @RequestMapping("/app/member")
+    private static final class ValidExtMemberProtectedController {
+        @SaCheckLogin(type = "app")
+        @GetMapping("/profile")
+        public String ok() {
+            return "ok";
         }
     }
 }

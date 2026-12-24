@@ -70,6 +70,7 @@ class GatewayYamlBaselineTest {
         assertThat(base.getProperty("sa-token.token-name")).isEqualTo("satoken");
         assertThat(base.getProperty("sa-token.active-timeout"))
                 .isEqualTo("${SOLID_GATEWAY_SATOKEN_ACTIVE_TIMEOUT_SECONDS:1800}");
+        assertThat(base.getProperty("sa-token.dynamic-active-timeout")).isEqualTo(true);
         assertThat(base.getProperty("ateng.cloud.gateway.security.trusted-proxy-count"))
                 .isEqualTo("${SOLID_GATEWAY_TRUSTED_PROXY_COUNT:1}");
         assertThat(base.getProperty("ateng.cloud.gateway.security.default-login-type")).isEqualTo("admin");

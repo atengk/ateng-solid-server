@@ -252,6 +252,10 @@ ateng:
           - apiKey
           - customHeaders
           - customHeadersJson
+          - jsCode
+          - phoneCode
+          - sessionKey
+          - secretConfigJson
       security-headers:
         enabled: true
         content-type-options: true
@@ -724,6 +728,9 @@ ateng:
           cleanup-cron: "0 0 4 * * ?"
           cleanup-batch-size: 1000
       # === EXT:AI_CFG:END ===
+
+sa-token:
+  dynamic-active-timeout: true
 
 logging:
   charset:

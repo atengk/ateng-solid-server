@@ -118,6 +118,39 @@ class SolidSecuritySpiTest {
     }
 
     @Test
+    @DisplayName("TenantHeaderSwitchValidatorImpl 匿名请求仅放行 app 体系并统一抛 101005，其余体系保持 100002 硬拒绝")
+    void shouldValidateAppAnonymousTenantHeaderAndRejectOtherAnonymousLoginTypes() {
+        RemoteTenantService tenantService = mock(RemoteTenantService.class);
+        when(tenantService.isTenantAvailable(0L)).thenReturn(true);
+        when(tenantService.isTenantAvailable(2001L)).thenReturn(true);
+        when(tenantService.isTenantAvailable(2002L)).thenReturn(false);
+
+        SolidTenantProperties singleProps = new SolidTenantProperties();
+        singleProps.setEnabled(false);
+        TenantHeaderSwitchValidatorImpl singleValidator = new TenantHeaderSwitchValidatorImpl(tenantService, singleProps);
+
+        assertThat(singleValidator.validate("0", null, SolidConstants.APP_LOGIN_TYPE, true)).isTrue();
+        assertAppAnonymousUnavailable(singleValidator, "2001");
+        assertAppAnonymousUnavailable(singleValidator, " ");
+        assertAppAnonymousUnavailable(singleValidator, "abc");
+        assertAppAnonymousUnavailable(singleValidator, "-1");
+
+        SolidTenantProperties multiProps = new SolidTenantProperties();
+        multiProps.setEnabled(true);
+        TenantHeaderSwitchValidatorImpl multiValidator = new TenantHeaderSwitchValidatorImpl(tenantService, multiProps);
+
+        assertThat(multiValidator.validate("2001", null, SolidConstants.APP_LOGIN_TYPE, true)).isTrue();
+        assertAppAnonymousUnavailable(multiValidator, "2002");
+
+        // 管理端与其它未授权体系的匿名请求仍须抛出 100002
+        assertInvalidSwitch(multiValidator, "2001", true);
+        assertThatThrownBy(() -> multiValidator.validate("2001", null, "portal", true))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(CommonBizResultCode.INVALID_TENANT_SWITCH.getCode());
+    }
+
+    @Test
     @DisplayName("TenantAvailabilityInterceptor 应当在普通租户不可用时立即注销会话并抛出 101005")
     void shouldLogoutOrdinaryTenantAndThrow101005WhenTenantUnavailable() {
         RemoteTenantService tenantService = mock(RemoteTenantService.class);
@@ -169,7 +202,7 @@ class SolidSecuritySpiTest {
             loginHelper.verify(() -> LoginHelper.logout(SolidConstants.ADMIN_LOGIN_TYPE), Mockito.times(2));
         }
 
-        // SolidSecurityWebMvcConfigurer 注册断言（/admin/**, order=10, 排除 login-config/captcha/login/logout）
+        // SolidSecurityWebMvcConfigurer 注册断言（/admin/** 与 /app/**, order=10）
         InterceptorRegistry registry = mock(InterceptorRegistry.class);
         InterceptorRegistration registration = mock(InterceptorRegistration.class);
         when(registry.addInterceptor(interceptor)).thenReturn(registration);
@@ -180,7 +213,7 @@ class SolidSecuritySpiTest {
         SolidSecurityWebMvcConfigurer configurer = new SolidSecurityWebMvcConfigurer(interceptor);
         configurer.addInterceptors(registry);
         verify(registry).addInterceptor(interceptor);
-        verify(registration).addPathPatterns("/admin/**");
+        verify(registration).addPathPatterns("/admin/**", "/app/**");
         verify(registration).excludePathPatterns(
                 "/admin/auth/login-config",
                 "/admin/auth/captcha",
@@ -190,9 +223,55 @@ class SolidSecuritySpiTest {
                 "/admin/ext/auth-social/authorize",
                 "/admin/ext/auth-social/callback",
                 "/admin/ext/auth-mfa/setup/**",
-                "/admin/ext/screen/ws"
+                "/admin/ext/screen/ws",
+                "/app/auth/boot-config",
+                "/app/auth/tenants",
+                "/app/auth/wx-mp/login",
+                "/app/auth/sms/send",
+                "/app/auth/sms/login",
+                "/app/auth/mock/login",
+                "/app/auth/logout"
         );
         verify(registration).order(10);
+    }
+
+    @Test
+    @DisplayName("TenantAvailabilityInterceptor 应当在 /app/** 路径下检查 app 体系并在租户失效时注销 app 会话抛 101005")
+    void shouldLogoutAppSessionAndThrow101005WhenAppTenantUnavailable() {
+        RemoteTenantService tenantService = mock(RemoteTenantService.class);
+        when(tenantService.isTenantAvailable(2001L)).thenReturn(true);
+        when(tenantService.isTenantAvailable(2002L)).thenReturn(false);
+
+        SolidTenantProperties props = new SolidTenantProperties();
+        props.setEnabled(true);
+        TenantAvailabilityInterceptor interceptor = new TenantAvailabilityInterceptor(tenantService, props);
+
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getServletPath()).thenReturn("/app/member/profile");
+        HttpServletResponse response = mock(HttpServletResponse.class);
+        Object handler = new Object();
+
+        try (MockedStatic<LoginHelper> loginHelper = Mockito.mockStatic(LoginHelper.class)) {
+            loginHelper.when(() -> LoginHelper.isLogin(SolidConstants.APP_LOGIN_TYPE)).thenReturn(false);
+            assertThat(interceptor.preHandle(request, response, handler)).isTrue();
+            verifyNoInteractions(tenantService);
+
+            loginHelper.when(() -> LoginHelper.isLogin(SolidConstants.APP_LOGIN_TYPE)).thenReturn(true);
+            loginHelper.when(() -> LoginHelper.getTenantId(SolidConstants.APP_LOGIN_TYPE)).thenReturn("0");
+            assertThat(interceptor.preHandle(request, response, handler)).isTrue();
+
+            loginHelper.when(() -> LoginHelper.getTenantId(SolidConstants.APP_LOGIN_TYPE)).thenReturn("2001");
+            assertThat(interceptor.preHandle(request, response, handler)).isTrue();
+            loginHelper.verify(() -> LoginHelper.logout(anyString()), never());
+
+            loginHelper.when(() -> LoginHelper.getTenantId(SolidConstants.APP_LOGIN_TYPE)).thenReturn("2002");
+            assertThatThrownBy(() -> interceptor.preHandle(request, response, handler))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(ex -> ((BusinessException) ex).getCode())
+                    .isEqualTo(SolidConstants.TENANT_UNAVAILABLE_CODE);
+            loginHelper.verify(() -> LoginHelper.logout(SolidConstants.APP_LOGIN_TYPE));
+            loginHelper.verify(() -> LoginHelper.logout(SolidConstants.ADMIN_LOGIN_TYPE), never());
+        }
     }
 
     @Test
@@ -284,5 +363,18 @@ class SolidSecuritySpiTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(ex -> ((BusinessException) ex).getCode())
                 .isEqualTo(CommonBizResultCode.INVALID_TENANT_SWITCH.getCode());
+    }
+
+    private static void assertAppAnonymousUnavailable(
+            TenantHeaderSwitchValidatorImpl validator,
+            String targetTenantId
+    ) {
+        assertThatThrownBy(() -> validator.validate(targetTenantId, null, SolidConstants.APP_LOGIN_TYPE, true))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException biz = (BusinessException) ex;
+                    assertThat(biz.getCode()).isEqualTo(SolidConstants.TENANT_UNAVAILABLE_CODE);
+                    assertThat(biz.getMsg()).isEqualTo(SolidConstants.TENANT_UNAVAILABLE_MSG);
+                });
     }
 }

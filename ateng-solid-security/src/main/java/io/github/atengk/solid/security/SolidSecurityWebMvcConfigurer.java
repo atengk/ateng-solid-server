@@ -20,7 +20,7 @@ public class SolidSecurityWebMvcConfigurer implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(tenantAvailabilityInterceptor)
-                .addPathPatterns("/admin/**")
+                .addPathPatterns("/admin/**", "/app/**")
                 .excludePathPatterns(
                         "/admin/auth/login-config",
                         "/admin/auth/captcha",
@@ -30,7 +30,14 @@ public class SolidSecurityWebMvcConfigurer implements WebMvcConfigurer {
                         "/admin/ext/auth-social/authorize",
                         "/admin/ext/auth-social/callback",
                         "/admin/ext/auth-mfa/setup/**",
-                        "/admin/ext/screen/ws"
+                        "/admin/ext/screen/ws",
+                        "/app/auth/boot-config",
+                        "/app/auth/tenants",
+                        "/app/auth/wx-mp/login",
+                        "/app/auth/sms/send",
+                        "/app/auth/sms/login",
+                        "/app/auth/mock/login",
+                        "/app/auth/logout"
                 )
                 .order(TENANT_AVAILABILITY_INTERCEPTOR_ORDER);
     }

@@ -7,6 +7,7 @@ import io.github.atengk.boot.flyway.enums.FlywayResultCode;
 import io.github.atengk.boot.storage.exception.StorageResultCode;
 import io.github.atengk.solid.auth.result.AuthResultCode;
 import io.github.atengk.solid.common.result.CommonBizResultCode;
+import io.github.atengk.solid.ext.member.api.result.ExtMemberResultCode;
 import io.github.atengk.solid.system.api.result.SystemResultCode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -212,6 +213,58 @@ class ResultCodeSegmentTest {
                     assertThat(conflictsWithAi)
                             .as("非 ext-ai 枚举 %s.%s 不得占用 AI 独占错误码段 %d~%d（实际码：%s）",
                                     clazz.getName(), item, aiMin, aiMax, code)
+                            .isFalse();
+                }
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("ext-member 独占错误码段 127000~127999 与底座 wechat-mp 错误码段 70001~70999 严禁跨模块占用且枚举不得越界")
+    void shouldReserveExtMemberResultCodeSegmentWithoutConflict() throws ClassNotFoundException {
+        int memberMin = 127_000;
+        int memberMax = 127_999;
+        int bootWechatMin = 70_001;
+        int bootWechatMax = 70_999;
+        assertThat(ExtMemberResultCode.values()).hasSize(23);
+        assertSegment(ExtMemberResultCode.values(), memberMin, memberMax);
+
+        ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false);
+        scanner.addIncludeFilter(new AssignableTypeFilter(IResultCode.class));
+        for (BeanDefinition candidate : scanner.findCandidateComponents("io.github.atengk")) {
+            Class<?> clazz = Class.forName(candidate.getBeanClassName());
+            if (!clazz.isEnum()) {
+                continue;
+            }
+            String pkg = clazz.getPackageName();
+            boolean belongsToExtMember = "io.github.atengk.solid.ext.member".equals(pkg)
+                    || pkg.startsWith("io.github.atengk.solid.ext.member.");
+            boolean belongsToBootWechat = "io.github.atengk.boot.wechat".equals(pkg)
+                    || pkg.startsWith("io.github.atengk.boot.wechat.");
+            IResultCode[] constants = Arrays.stream(clazz.getEnumConstants())
+                    .map(IResultCode.class::cast)
+                    .toArray(IResultCode[]::new);
+            if (belongsToExtMember) {
+                assertSegment(constants, memberMin, memberMax);
+            } else {
+                for (IResultCode item : constants) {
+                    Integer code = item.getCode();
+                    boolean conflictsWithExtMember = code != null && code >= memberMin && code <= memberMax;
+                    assertThat(conflictsWithExtMember)
+                            .as("非 ext-member 枚举 %s.%s 不得占用会员独占错误码段 %d~%d（实际码：%s）",
+                                    clazz.getName(), item, memberMin, memberMax, code)
+                            .isFalse();
+                }
+            }
+            if (belongsToBootWechat) {
+                assertSegment(constants, bootWechatMin, bootWechatMax);
+            } else {
+                for (IResultCode item : constants) {
+                    Integer code = item.getCode();
+                    boolean conflictsWithBootWechat = code != null && code >= bootWechatMin && code <= bootWechatMax;
+                    assertThat(conflictsWithBootWechat)
+                            .as("非 ateng-boot-wechat-mp 枚举 %s.%s 不得占用底座微信错误码段 %d~%d（实际码：%s）",
+                                    clazz.getName(), item, bootWechatMin, bootWechatMax, code)
                             .isFalse();
                 }
             }

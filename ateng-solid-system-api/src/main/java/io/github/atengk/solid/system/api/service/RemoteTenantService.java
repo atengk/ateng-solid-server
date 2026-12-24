@@ -1,6 +1,7 @@
 package io.github.atengk.solid.system.api.service;
 
 import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
+import io.github.atengk.solid.system.api.dto.TenantSummaryDTO;
 
 import java.util.List;
 
@@ -42,4 +43,11 @@ public interface RemoteTenantService {
      * @return 可用租户主键集合（无匹配时返回空集合，严禁返回 {@code null}）
      */
     List<Long> listAvailableTenantIds();
+
+    /**
+     * 查询当前所有有效可用租户的最小公开摘要列表（按主键升序排列，仅包含主键、编码与名称，无匹配时返回空列表）。
+     *
+     * @return 可用租户最小摘要集合（严禁返回 {@code null}）
+     */
+    List<TenantSummaryDTO> listAvailableTenants();
 }

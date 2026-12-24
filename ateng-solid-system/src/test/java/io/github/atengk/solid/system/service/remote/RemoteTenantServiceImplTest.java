@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
+import io.github.atengk.solid.system.api.dto.TenantSummaryDTO;
 import io.github.atengk.solid.system.entity.SysTenant;
 import io.github.atengk.solid.system.mapper.SysTenantMapper;
 import io.github.atengk.solid.system.support.TenantStatusCache;
@@ -50,6 +51,14 @@ class RemoteTenantServiceImplTest {
     private static SysTenant tenantWithId(Long id) {
         SysTenant tenant = new SysTenant();
         tenant.setId(id);
+        return tenant;
+    }
+
+    private static SysTenant tenantSummary(Long id, String code, String name) {
+        SysTenant tenant = new SysTenant();
+        tenant.setId(id);
+        tenant.setTenantCode(code);
+        tenant.setTenantName(name);
         return tenant;
     }
 
@@ -117,6 +126,60 @@ class RemoteTenantServiceImplTest {
         assertThat(service.listAvailableTenantIds()).containsExactly(0L);
 
         verify(mapper, times(2)).selectList(any());
+        verifyNoInteractions(statusCache);
+    }
+
+    @Test
+    @DisplayName("listAvailableTenants 应当忽略租户上下文仅投影主键/编码/名称并返回有序最小摘要列表")
+    @SuppressWarnings("unchecked")
+    void shouldListAvailableTenantsAsMinimalSummaries() {
+        SysTenantMapper mapper = mock(SysTenantMapper.class);
+        TenantStatusCache statusCache = mock(TenantStatusCache.class);
+        RemoteTenantServiceImpl service = new RemoteTenantServiceImpl(mapper, statusCache);
+
+        TenantContextHolder.setTenantId(2001L);
+        when(mapper.selectList(any())).thenAnswer(invocation -> {
+            assertThat(TenantContextHolder.isIgnoreTenant()).isTrue();
+            return List.of(
+                    tenantSummary(0L, "000000", "平台默认租户"),
+                    tenantSummary(2001L, "store-a", "门店 A")
+            );
+        });
+
+        List<TenantSummaryDTO> summaries = service.listAvailableTenants();
+
+        assertThat(summaries).containsExactly(
+                new TenantSummaryDTO(0L, "000000", "平台默认租户"),
+                new TenantSummaryDTO(2001L, "store-a", "门店 A")
+        );
+        assertThat(TenantContextHolder.getTenantIdAsLong()).isEqualTo(2001L);
+        assertThat(TenantContextHolder.isIgnoreTenant()).isFalse();
+        verifyNoInteractions(statusCache);
+
+        ArgumentCaptor<LambdaQueryWrapper<SysTenant>> wrapperCaptor =
+                ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(mapper).selectList(wrapperCaptor.capture());
+
+        LambdaQueryWrapper<SysTenant> wrapper = wrapperCaptor.getValue();
+        assertThat(wrapper.getSqlSelect()).contains("id", "tenant_code", "tenant_name");
+        assertThat(wrapper.getSqlSegment()).contains("status", "expire_time", "IS NULL", "ORDER BY", "ASC");
+    }
+
+    @Test
+    @DisplayName("listAvailableTenants 在无匹配记录或返回 null 时应当保底返回空列表")
+    void shouldReturnEmptySummariesWhenNoAvailableTenants() {
+        SysTenantMapper mapper = mock(SysTenantMapper.class);
+        TenantStatusCache statusCache = mock(TenantStatusCache.class);
+        RemoteTenantServiceImpl service = new RemoteTenantServiceImpl(mapper, statusCache);
+
+        when(mapper.selectList(any()))
+                .thenReturn(null)
+                .thenReturn(Collections.emptyList())
+                .thenReturn(List.of(tenantSummary(null, "bad", "空主键")));
+
+        assertThat(service.listAvailableTenants()).isNotNull().isEmpty();
+        assertThat(service.listAvailableTenants()).isNotNull().isEmpty();
+        assertThat(service.listAvailableTenants()).isNotNull().isEmpty();
         verifyNoInteractions(statusCache);
     }
 }

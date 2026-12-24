@@ -86,6 +86,10 @@ ateng:
           - rawSecret
           - refresh_token
           - access_token
+          - jsCode
+          - phoneCode
+          - sessionKey
+          - secretConfigJson
       shutdown:
         enabled: true
         drain-timeout: 5s
@@ -308,3 +312,6 @@ ateng:
     cloud:
       dubbo:
         consumer-enabled: true
+
+sa-token:
+  dynamic-active-timeout: true

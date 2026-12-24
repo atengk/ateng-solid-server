@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
+import io.github.atengk.solid.system.api.dto.TenantSummaryDTO;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import io.github.atengk.solid.system.entity.SysTenant;
 import io.github.atengk.solid.system.mapper.SysTenantMapper;
@@ -75,6 +76,27 @@ public class RemoteTenantServiceImpl implements RemoteTenantService {
                 .filter(Objects::nonNull)
                 .toList();
         return tenantIds.isEmpty() ? Collections.emptyList() : tenantIds;
+    }
+
+    @Override
+    public List<TenantSummaryDTO> listAvailableTenants() {
+        LocalDateTime now = LocalDateTime.now();
+        List<SysTenant> activeTenants = TenantContextHolder.runWithoutTenant(() -> sysTenantMapper.selectList(
+                Wrappers.<SysTenant>lambdaQuery()
+                        .select(SysTenant::getId, SysTenant::getTenantCode, SysTenant::getTenantName)
+                        .eq(SysTenant::getStatus, CommonStatusEnum.NORMAL.getCode())
+                        .and(w -> w.isNull(SysTenant::getExpireTime).or().gt(SysTenant::getExpireTime, now))
+                        .orderByAsc(SysTenant::getId)
+        ));
+        if (CollectionUtils.isEmpty(activeTenants)) {
+            return Collections.emptyList();
+        }
+        List<TenantSummaryDTO> summaries = activeTenants.stream()
+                .filter(Objects::nonNull)
+                .filter(tenant -> tenant.getId() != null)
+                .map(tenant -> new TenantSummaryDTO(tenant.getId(), tenant.getTenantCode(), tenant.getTenantName()))
+                .toList();
+        return summaries.isEmpty() ? Collections.emptyList() : summaries;
     }
 
     private TenantAuthDTO loadTenantByIdFromDb(Long tenantId) {

@@ -1,6 +1,7 @@
 package io.github.atengk.solid.cloud.system.facade;
 
 import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
+import io.github.atengk.solid.system.api.dto.TenantSummaryDTO;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import lombok.RequiredArgsConstructor;
 import org.apache.dubbo.config.annotation.DubboService;
@@ -37,5 +38,10 @@ public class RemoteTenantDubboFacade implements RemoteTenantService {
     @Override
     public List<Long> listAvailableTenantIds() {
         return remoteTenantService.listAvailableTenantIds();
+    }
+
+    @Override
+    public List<TenantSummaryDTO> listAvailableTenants() {
+        return remoteTenantService.listAvailableTenants();
     }
 }
