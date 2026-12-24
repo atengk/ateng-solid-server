@@ -75,6 +75,9 @@ class GatewayYamlBaselineTest {
                 .isEqualTo("${SOLID_GATEWAY_TRUSTED_PROXY_COUNT:1}");
         assertThat(base.getProperty("ateng.cloud.gateway.security.default-login-type")).isEqualTo("admin");
         assertThat(base.getProperty("ateng.cloud.gateway.security.login-type-mappings.admin[0]")).isEqualTo("/admin/**");
+        // === EXT:MEMBER_CFG:START ===
+        assertThat(base.getProperty("ateng.cloud.gateway.security.login-type-mappings.app[0]")).isEqualTo("/app/**");
+        // === EXT:MEMBER_CFG:END ===
         List<String> expectedExcludePaths = List.of(
                 "/admin/auth/login-config",
                 "/admin/auth/captcha",
@@ -84,7 +87,15 @@ class GatewayYamlBaselineTest {
                 "/admin/ext/auth-social/authorize",
                 "/admin/ext/auth-social/callback",
                 "/admin/ext/auth-mfa/setup/**",
-                "/public/ext/i18n/**"
+                "/public/ext/i18n/**",
+                // === EXT:MEMBER_CFG:START ===
+                "/app/auth/boot-config",
+                "/app/auth/tenants",
+                "/app/auth/wx-mp/login",
+                "/app/auth/sms/send",
+                "/app/auth/sms/login",
+                "/app/auth/mock/login"
+                // === EXT:MEMBER_CFG:END ===
         );
         for (int i = 0; i < expectedExcludePaths.size(); i++) {
             assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[" + i + "]"))
@@ -132,6 +143,10 @@ class GatewayYamlBaselineTest {
         assertThat(base.getProperty("ateng.cloud.gateway.security.sa-token-redis-dao-enabled")).isEqualTo(true);
 
         assertThat(base.getProperty("ateng.cloud.gateway.tenant.allow-header")).isEqualTo(false);
+        // === EXT:MEMBER_CFG:START ===
+        assertThat(base.getProperty("ateng.cloud.gateway.tenant.allow-header-paths[0]")).isEqualTo("/app/**");
+        assertThat(base.getProperty("ateng.cloud.gateway.tenant.allow-header-paths[1]")).isNull();
+        // === EXT:MEMBER_CFG:END ===
         assertThat(base.getProperty("ateng.cloud.gateway.tenant.allow-super-admin-switch")).isEqualTo(true);
         assertThat(base.getProperty("ateng.cloud.gateway.tenant.platform-tenant-ids[0]")).isEqualTo("0");
         assertThat(base.getProperty("ateng.cloud.gateway.tenant.super-admin-roles[0]")).isEqualTo("super_admin");

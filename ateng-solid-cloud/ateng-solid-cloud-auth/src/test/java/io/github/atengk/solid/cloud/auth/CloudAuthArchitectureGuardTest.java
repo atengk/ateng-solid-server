@@ -59,7 +59,9 @@ class CloudAuthArchitectureGuardTest {
                             "org.springframework.web.reactive..",
                             "io.github.atengk.cloud.gateway..",
                             "io.github.atengk.cloud.sentinel..",
-                            "io.github.atengk.cloud.seata.."
+                            "io.github.atengk.cloud.seata..",
+                            "io.github.atengk.boot.wechat..",
+                            "io.github.atengk.solid.ext.member.storage.."
                     ))
                     .allowEmptyShould(true))
             .and(noClasses().that().resideInAPackage(SHELL_PACKAGE)

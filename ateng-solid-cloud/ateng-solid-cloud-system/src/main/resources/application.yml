@@ -345,6 +345,10 @@ ateng:
       tenant:
         header-name: X-Tenant-Id
         allow-anonymous-header: false
+        # === EXT:MEMBER_CFG:START ===
+        allow-anonymous-header-paths:
+          - /app/**
+        # === EXT:MEMBER_CFG:END ===
         allow-super-admin-switch: true
         platform-tenant-ids:
           - "0"
@@ -354,6 +358,10 @@ ateng:
         login-type-routes:
           admin:
             - /admin/**
+          # === EXT:MEMBER_CFG:START ===
+          app:
+            - /app/**
+          # === EXT:MEMBER_CFG:END ===
     mybatis-plus:
       block-attack:
         enabled: true
@@ -728,6 +736,34 @@ ateng:
           cleanup-cron: "0 0 4 * * ?"
           cleanup-batch-size: 1000
       # === EXT:AI_CFG:END ===
+      # === EXT:MEMBER_CFG:START ===
+      member:
+        enabled: ${SOLID_EXT_MEMBER_ENABLED:false}
+        mock-login-enabled: ${SOLID_EXT_MEMBER_MOCK_LOGIN_ENABLED:false}
+        allow-mock-in-prod: ${SOLID_EXT_MEMBER_ALLOW_MOCK_IN_PROD:false}
+        allow-public-tenant-list: ${SOLID_EXT_MEMBER_ALLOW_PUBLIC_TENANT_LIST:false}
+        token-timeout: 7d
+        active-timeout: -1s
+        sms:
+          enabled: ${SOLID_EXT_MEMBER_SMS_ENABLED:false}
+          channel: ${SOLID_EXT_MEMBER_SMS_CHANNEL:}
+          template-id: ${SOLID_EXT_MEMBER_SMS_TEMPLATE_ID:}
+          code-param-name: code
+          expire-minutes-param-name: ""
+          code-length: 6
+          expire-seconds: 300
+          resend-cooldown-seconds: 60
+          max-verify-attempts: 5
+          dev-log-only: ${SOLID_EXT_MEMBER_SMS_DEV_LOG_ONLY:false}
+          in-memory-max-entries: 10000
+          rate-limit:
+            phone-hourly-limit: 5
+            phone-daily-limit: 10
+            ip-hourly-limit: 30
+            ip-daily-limit: 100
+        avatar:
+          max-size-bytes: 2097152
+      # === EXT:MEMBER_CFG:END ===
 
 sa-token:
   dynamic-active-timeout: true

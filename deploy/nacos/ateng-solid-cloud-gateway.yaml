@@ -246,6 +246,27 @@ spring:
           metadata:
             response-timeout: 60000
         # === EXT:AI_CFG:END ===
+        # === EXT:MEMBER_CFG:START ===
+        - id: solid-ext-member-app-auth
+          uri: lb://ateng-solid-cloud-auth
+          order: 0
+          predicates:
+            - Path=/app/auth/**
+        - id: solid-ext-member-app
+          uri: lb://ateng-solid-cloud-system
+          order: 0
+          predicates:
+            - Path=/app/member/**
+          metadata:
+            response-timeout: 30000
+        - id: solid-ext-member-admin
+          uri: lb://ateng-solid-cloud-system
+          order: 0
+          predicates:
+            - Path=/admin/ext/member/**
+          metadata:
+            response-timeout: 30000
+        # === EXT:MEMBER_CFG:END ===
         - id: solid-auth-online
           uri: lb://ateng-solid-cloud-auth
           order: -10
@@ -349,6 +370,10 @@ ateng:
         login-type-mappings:
           admin:
             - /admin/**
+          # === EXT:MEMBER_CFG:START ===
+          app:
+            - /app/**
+          # === EXT:MEMBER_CFG:END ===
         exclude-paths:
           - /admin/auth/login-config
           - /admin/auth/captcha
@@ -367,6 +392,14 @@ ateng:
           # === EXT:I18N_CFG:START ===
           - /public/ext/i18n/**
           # === EXT:I18N_CFG:END ===
+          # === EXT:MEMBER_CFG:START ===
+          - /app/auth/boot-config
+          - /app/auth/tenants
+          - /app/auth/wx-mp/login
+          - /app/auth/sms/send
+          - /app/auth/sms/login
+          - /app/auth/mock/login
+          # === EXT:MEMBER_CFG:END ===
         anonymous-only-paths:
           # === EXT:OPEN_PLATFORM_CFG:START ===
           - /open/**
@@ -414,6 +447,10 @@ ateng:
         enabled: true
         header-name: X-Tenant-Id
         allow-header: false
+        # === EXT:MEMBER_CFG:START ===
+        allow-header-paths:
+          - /app/**
+        # === EXT:MEMBER_CFG:END ===
         allow-super-admin-switch: true
         platform-tenant-ids:
           - "0"

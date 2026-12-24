@@ -65,6 +65,12 @@
             <artifactId>ateng-solid-ext-sso-server-auth</artifactId>
         </dependency>
         <!-- === EXT:SSO_SERVER_DEP:END === -->
+        <!-- === EXT:MEMBER_DEP:START === -->
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-solid-ext-member-auth</artifactId>
+        </dependency>
+        <!-- === EXT:MEMBER_DEP:END === -->
         <!-- === EXT:I18N_DEP:START === -->
         <dependency>
             <groupId>io.github.atengk</groupId>

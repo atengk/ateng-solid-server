@@ -400,6 +400,9 @@ class CloudConfigTemplatesContractTest {
         assertListEquals(gw, "spring.cloud.gateway.globalcors.cors-configurations[/**].exposed-headers",
                 "X-Trace-Id", "Content-Disposition");
         assertListEquals(gw, "ateng.cloud.gateway.security.login-type-mappings.admin", "/admin/**");
+        // === EXT:MEMBER_CFG:START ===
+        assertListEquals(gw, "ateng.cloud.gateway.security.login-type-mappings.app", "/app/**");
+        // === EXT:MEMBER_CFG:END ===
         assertListEquals(gw, "ateng.cloud.gateway.security.exclude-paths",
                 "/admin/auth/login-config",
                 "/admin/auth/captcha",
@@ -409,7 +412,15 @@ class CloudConfigTemplatesContractTest {
                 "/admin/ext/auth-social/authorize",
                 "/admin/ext/auth-social/callback",
                 "/admin/ext/auth-mfa/setup/**",
-                "/public/ext/i18n/**"
+                "/public/ext/i18n/**",
+                // === EXT:MEMBER_CFG:START ===
+                "/app/auth/boot-config",
+                "/app/auth/tenants",
+                "/app/auth/wx-mp/login",
+                "/app/auth/sms/send",
+                "/app/auth/sms/login",
+                "/app/auth/mock/login"
+                // === EXT:MEMBER_CFG:END ===
         );
         // === EXT:OPEN_PLATFORM_CFG:START ===
         // === EXT:SCREEN_CFG:START ===
@@ -427,6 +438,9 @@ class CloudConfigTemplatesContractTest {
         // === EXT:SCREEN_CFG:END ===
         // === EXT:OPEN_PLATFORM_CFG:END ===
         assertListEquals(gw, "ateng.cloud.gateway.tenant.platform-tenant-ids", "0");
+        // === EXT:MEMBER_CFG:START ===
+        assertListEquals(gw, "ateng.cloud.gateway.tenant.allow-header-paths", "/app/**");
+        // === EXT:MEMBER_CFG:END ===
         assertListEquals(gw, "ateng.cloud.gateway.tenant.super-admin-roles", "super_admin");
         assertForbiddenPrefixes(gw, "spring.datasource.", "ateng.boot.web.", "ateng.boot.satoken.");
     }
@@ -446,8 +460,14 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("sa-token.dynamic-active-timeout", true),
                 Map.entry("ateng.boot.satoken.same-token.enabled", true),
                 Map.entry("ateng.boot.satoken.same-token.global-check", "${SOLID_SAME_TOKEN_GLOBAL_CHECK:true}"),
-                Map.entry("sa-token.dynamic-active-timeout", true),
                 Map.entry("ateng.boot.satoken.login-defense.enabled", true),
+                // === EXT:MEMBER_CFG:START ===
+                Map.entry("ateng.solid.ext.member.enabled", "${SOLID_EXT_MEMBER_ENABLED:false}"),
+                Map.entry("ateng.solid.ext.member.mock-login-enabled", "${SOLID_EXT_MEMBER_MOCK_LOGIN_ENABLED:false}"),
+                Map.entry("ateng.solid.ext.member.allow-mock-in-prod", "${SOLID_EXT_MEMBER_ALLOW_MOCK_IN_PROD:false}"),
+                Map.entry("ateng.solid.ext.member.token-timeout", "7d"),
+                Map.entry("ateng.solid.ext.member.active-timeout", "-1s"),
+                // === EXT:MEMBER_CFG:END ===
                 Map.entry("ateng.solid.tenant.enabled", "${SOLID_TENANT_ENABLED:false}"),
                 Map.entry("ateng.solid.auth.captcha-enabled", "${SOLID_AUTH_CAPTCHA_ENABLED:true}"),
                 Map.entry("ateng.solid.auth.session-handle-secret", "${SOLID_AUTH_SESSION_HANDLE_SECRET}"),
@@ -456,6 +476,10 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,redis")
         ));
         assertListEquals(auth, "ateng.boot.satoken.super-admin-roles", "super_admin");
+        // === EXT:MEMBER_CFG:START ===
+        assertListEquals(auth, "ateng.boot.satoken.tenant.allow-anonymous-header-paths", "/app/**");
+        assertListEquals(auth, "ateng.boot.satoken.interceptor.login-type-routes.app", "/app/**");
+        // === EXT:MEMBER_CFG:END ===
         List<String> authExcludeParams = new ArrayList<>();
         for (int i = 0; i < 128; i++) {
             Object val = auth.getProperty("ateng.boot.web.operate-log.default-exclude-params[" + i + "]");
@@ -562,6 +586,13 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.solid.ext.ai.chat.stream-timeout-seconds", 300),
                 Map.entry("ateng.solid.ext.ai.audit.cleanup-cron", "0 0 4 * * ?"),
                 // === EXT:AI_CFG:END ===
+                // === EXT:MEMBER_CFG:START ===
+                Map.entry("ateng.solid.ext.member.enabled", "${SOLID_EXT_MEMBER_ENABLED:false}"),
+                Map.entry("ateng.solid.ext.member.mock-login-enabled", "${SOLID_EXT_MEMBER_MOCK_LOGIN_ENABLED:false}"),
+                Map.entry("ateng.solid.ext.member.allow-mock-in-prod", "${SOLID_EXT_MEMBER_ALLOW_MOCK_IN_PROD:false}"),
+                Map.entry("ateng.solid.ext.member.token-timeout", "7d"),
+                Map.entry("ateng.solid.ext.member.active-timeout", "-1s"),
+                // === EXT:MEMBER_CFG:END ===
                 Map.entry("management.server.port", "${SOLID_SYSTEM_MANAGEMENT_PORT:29102}"),
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,dynamicDatasource,redis")
         ));
@@ -569,6 +600,10 @@ class CloudConfigTemplatesContractTest {
         assertListEquals(system, "spring.flyway.locations",
                 "classpath:db/migration/system/{vendor}");
         assertListEquals(system, "ateng.boot.satoken.super-admin-roles", "super_admin");
+        // === EXT:MEMBER_CFG:START ===
+        assertListEquals(system, "ateng.boot.satoken.tenant.allow-anonymous-header-paths", "/app/**");
+        assertListEquals(system, "ateng.boot.satoken.interceptor.login-type-routes.app", "/app/**");
+        // === EXT:MEMBER_CFG:END ===
         assertListEquals(system, "ateng.boot.mybatis-plus.tenant.ignore-tables",
                 "sys_tenant", "sys_tenant_package", "sys_tenant_package_menu",
                 "sys_menu", "sys_dict_type", "sys_dict_data", "flyway_schema_history");

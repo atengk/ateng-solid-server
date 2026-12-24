@@ -570,6 +570,22 @@ ateng:
           cleanup-cron: "0 0 4 * * ?"
           cleanup-batch-size: 1000
       # === EXT:AI_CFG:END ===
+      # === EXT:MEMBER_CFG:START ===
+      member:
+        enabled: ${SOLID_EXT_MEMBER_ENABLED:false}
+        mock-login-enabled: ${SOLID_EXT_MEMBER_MOCK_LOGIN_ENABLED:false}
+        allow-mock-in-prod: ${SOLID_EXT_MEMBER_ALLOW_MOCK_IN_PROD:false}
+        allow-public-tenant-list: ${SOLID_EXT_MEMBER_ALLOW_PUBLIC_TENANT_LIST:false}
+        token-timeout: 7d
+        active-timeout: -1s
+        sms:
+          enabled: ${SOLID_EXT_MEMBER_SMS_ENABLED:false}
+          channel: ${SOLID_EXT_MEMBER_SMS_CHANNEL:}
+          template-id: ${SOLID_EXT_MEMBER_SMS_TEMPLATE_ID:}
+          dev-log-only: ${SOLID_EXT_MEMBER_SMS_DEV_LOG_ONLY:false}
+        avatar:
+          max-size-bytes: 2097152
+      # === EXT:MEMBER_CFG:END ===
     auth:
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}
       # 在线会话不透明句柄 AES-256-GCM 签名密钥（认证与系统壳集群部署必须固定一致）
