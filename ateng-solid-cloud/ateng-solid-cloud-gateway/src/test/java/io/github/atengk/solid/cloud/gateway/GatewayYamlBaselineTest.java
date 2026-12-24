@@ -93,7 +93,8 @@ class GatewayYamlBaselineTest {
                 "/app/auth/wx-mp/login",
                 "/app/auth/sms/send",
                 "/app/auth/sms/login",
-                "/app/auth/mock/login"
+                "/app/auth/mock/login",
+                "/app/mall/public/**"
         );
         for (int i = 0; i < expectedExcludePaths.size(); i++) {
             assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[" + i + "]"))
@@ -101,6 +102,10 @@ class GatewayYamlBaselineTest {
         }
         assertThat(base.getProperty("ateng.cloud.gateway.security.exclude-paths[" + expectedExcludePaths.size() + "]"))
                 .isNull();
+        // === EXT:MALL_CFG:START ===
+        assertThat(readPropertyList(base, "ateng.cloud.gateway.security.anonymous-only-paths"))
+                .doesNotContain("/app/mall/public/**");
+        // === EXT:MALL_CFG:END ===
         // === EXT:OPEN_PLATFORM_CFG:START ===
         assertThat(expectedExcludePaths).doesNotContain("/open/**");
         assertThat(readPropertyList(base, "ateng.cloud.gateway.security.anonymous-only-paths"))

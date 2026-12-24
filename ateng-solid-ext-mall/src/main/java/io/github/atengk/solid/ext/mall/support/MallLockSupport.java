@@ -23,6 +23,11 @@ public class MallLockSupport {
     public static final String ORDER_LOCK_PREFIX = "mall:lock:order:";
 
     /**
+     * 单售后单互斥锁键前缀
+     */
+    public static final String AFTER_SALE_LOCK_PREFIX = "mall:lock:after-sale:";
+
+    /**
      * 默认锁等待超时时长
      */
     public static final Duration DEFAULT_WAIT_TIMEOUT = Duration.ofSeconds(5);
@@ -46,6 +51,39 @@ public class MallLockSupport {
      */
     public <T> T executeWithOrderLock(String orderNo, Supplier<T> action) {
         return executeWithLock(ORDER_LOCK_PREFIX + orderNo, DEFAULT_WAIT_TIMEOUT, DEFAULT_LEASE_TIME, action);
+    }
+
+    /**
+     * 在单笔售后单互斥锁下执行临界操作。
+     *
+     * @param afterSaleNo 售后单号
+     * @param action      受保护业务动作
+     * @param <T>         返回值类型
+     * @return 动作执行结果
+     */
+    public <T> T executeWithAfterSaleLock(String afterSaleNo, Supplier<T> action) {
+        return executeWithLock(AFTER_SALE_LOCK_PREFIX + afterSaleNo, DEFAULT_WAIT_TIMEOUT, DEFAULT_LEASE_TIME, action);
+    }
+
+    /**
+     * 单次非阻塞抢占调度器互斥锁并在完成后释放（多节点定时扫表防重入）。
+     *
+     * @param lockKey 调度锁键
+     * @param ttl     锁自动租约时长
+     * @param action  调度执行动作
+     * @return 本节点抢锁成功并执行返回 {@code true}
+     */
+    public boolean tryExecuteWithSchedulerLock(String lockKey, Duration ttl, Runnable action) {
+        String token = UUID.randomUUID().toString();
+        if (!distributedLock.tryAcquire(lockKey, token, ttl)) {
+            return false;
+        }
+        try {
+            action.run();
+            return true;
+        } finally {
+            distributedLock.release(lockKey, token);
+        }
     }
 
     /**

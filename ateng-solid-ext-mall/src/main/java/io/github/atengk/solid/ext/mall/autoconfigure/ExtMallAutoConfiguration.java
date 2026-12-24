@@ -9,6 +9,8 @@ import io.github.atengk.solid.common.spi.extension.ExtensionFlywayConventions;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
 import io.github.atengk.solid.common.spi.pay.PayGatewayService;
 import io.github.atengk.solid.ext.mall.controller.MallAddressController;
+import io.github.atengk.solid.ext.mall.controller.MallAfterSaleAdminController;
+import io.github.atengk.solid.ext.mall.controller.MallAfterSaleController;
 import io.github.atengk.solid.ext.mall.controller.MallBannerAdminController;
 import io.github.atengk.solid.ext.mall.controller.MallCartController;
 import io.github.atengk.solid.ext.mall.controller.MallCategoryAdminController;
@@ -29,7 +31,11 @@ import io.github.atengk.solid.ext.mall.mapper.ExtMallOrderMapper;
 import io.github.atengk.solid.ext.mall.mapper.ExtMallSkuMapper;
 import io.github.atengk.solid.ext.mall.mapper.ExtMallSpuMapper;
 import io.github.atengk.solid.ext.mall.properties.SolidExtMallProperties;
+import io.github.atengk.solid.ext.mall.scheduler.MallOrderMaintenanceScheduler;
 import io.github.atengk.solid.ext.mall.service.MallAddressService;
+import io.github.atengk.solid.ext.mall.service.MallAfterSaleAdminService;
+import io.github.atengk.solid.ext.mall.service.MallAfterSaleLifecycleService;
+import io.github.atengk.solid.ext.mall.service.MallAfterSaleService;
 import io.github.atengk.solid.ext.mall.service.MallBannerAdminService;
 import io.github.atengk.solid.ext.mall.service.MallCartService;
 import io.github.atengk.solid.ext.mall.service.MallCategoryAdminService;
@@ -69,6 +75,8 @@ import org.springframework.core.env.Environment;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Clock;
+
 /**
  * 精简示范精品商城（{@code ext-mall}）核心自动装配入口。
  * <p>
@@ -98,7 +106,9 @@ import org.springframework.transaction.support.TransactionTemplate;
         MallCartController.class,
         MallAddressController.class,
         MallOrderController.class,
-        MallOrderAdminController.class
+        MallOrderAdminController.class,
+        MallAfterSaleController.class,
+        MallAfterSaleAdminController.class
 })
 public class ExtMallAutoConfiguration {
 
@@ -501,7 +511,106 @@ public class ExtMallAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public MallPayEventListener mallPayEventListener(MallOrderLifecycleService mallOrderLifecycleService) {
-        return new MallPayEventListener(mallOrderLifecycleService);
+    public MallAfterSaleLifecycleService mallAfterSaleLifecycleService(
+            ExtMallAfterSaleMapper afterSaleMapper,
+            ExtMallOrderMapper orderMapper,
+            ExtMallOrderItemMapper orderItemMapper,
+            ExtMallSkuMapper skuMapper,
+            ExtMallSpuMapper spuMapper,
+            ObjectProvider<PayGatewayService> payGatewayServiceProvider,
+            ObjectProvider<TransactionTemplate> transactionTemplateProvider
+    ) {
+        return new MallAfterSaleLifecycleService(
+                afterSaleMapper,
+                orderMapper,
+                orderItemMapper,
+                skuMapper,
+                spuMapper,
+                payGatewayServiceProvider,
+                transactionTemplateProvider.getIfAvailable()
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MallAfterSaleService mallAfterSaleService(
+            ExtMallAfterSaleMapper afterSaleMapper,
+            ExtMallOrderMapper orderMapper,
+            ExtMallOrderItemMapper orderItemMapper,
+            MallTenantGuardSupport mallTenantGuardSupport,
+            MallMediaStorageHelper mallMediaStorageHelper,
+            MallMediaUrlResolver mallMediaUrlResolver,
+            MallLockSupport mallLockSupport,
+            SolidExtMallProperties properties,
+            ObjectProvider<TransactionTemplate> transactionTemplateProvider
+    ) {
+        return new MallAfterSaleService(
+                afterSaleMapper,
+                orderMapper,
+                orderItemMapper,
+                mallTenantGuardSupport,
+                mallMediaStorageHelper,
+                mallMediaUrlResolver,
+                mallLockSupport,
+                properties,
+                transactionTemplateProvider.getIfAvailable(),
+                Clock.systemDefaultZone()
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MallAfterSaleAdminService mallAfterSaleAdminService(
+            ExtMallAfterSaleMapper afterSaleMapper,
+            ExtMallOrderMapper orderMapper,
+            ExtMallOrderItemMapper orderItemMapper,
+            MallTenantGuardSupport mallTenantGuardSupport,
+            MallMediaUrlResolver mallMediaUrlResolver,
+            MallLockSupport mallLockSupport,
+            MallAfterSaleLifecycleService mallAfterSaleLifecycleService,
+            ObjectProvider<RemoteMemberService> remoteMemberServiceProvider,
+            ObjectProvider<TransactionTemplate> transactionTemplateProvider
+    ) {
+        return new MallAfterSaleAdminService(
+                afterSaleMapper,
+                orderMapper,
+                orderItemMapper,
+                mallTenantGuardSupport,
+                mallMediaUrlResolver,
+                mallLockSupport,
+                mallAfterSaleLifecycleService,
+                remoteMemberServiceProvider,
+                transactionTemplateProvider.getIfAvailable()
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MallOrderMaintenanceScheduler mallOrderMaintenanceScheduler(
+            ExtMallOrderMapper orderMapper,
+            ExtMallAfterSaleMapper afterSaleMapper,
+            MallOrderLifecycleService mallOrderLifecycleService,
+            MallAfterSaleLifecycleService mallAfterSaleLifecycleService,
+            MallLockSupport mallLockSupport,
+            SolidExtMallProperties properties
+    ) {
+        return new MallOrderMaintenanceScheduler(
+                orderMapper,
+                afterSaleMapper,
+                mallOrderLifecycleService,
+                mallAfterSaleLifecycleService,
+                mallLockSupport,
+                properties,
+                Clock.systemDefaultZone()
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MallPayEventListener mallPayEventListener(
+            MallOrderLifecycleService mallOrderLifecycleService,
+            MallAfterSaleLifecycleService mallAfterSaleLifecycleService
+    ) {
+        return new MallPayEventListener(mallOrderLifecycleService, mallAfterSaleLifecycleService);
     }
 }

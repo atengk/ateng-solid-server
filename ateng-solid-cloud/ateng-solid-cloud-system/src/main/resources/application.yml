@@ -256,6 +256,10 @@ ateng:
           - phoneCode
           - sessionKey
           - secretConfigJson
+          # === EXT:MALL_CFG:START ===
+          - receiverPhone
+          - clientOrderToken
+          # === EXT:MALL_CFG:END ===
       security-headers:
         enabled: true
         content-type-options: true
@@ -764,6 +768,30 @@ ateng:
         avatar:
           max-size-bytes: 2097152
       # === EXT:MEMBER_CFG:END ===
+      # === EXT:MALL_CFG:START ===
+      mall:
+        enabled: ${SOLID_EXT_MALL_ENABLED:false}
+        mock-pay-enabled: ${SOLID_EXT_MALL_MOCK_PAY_ENABLED:false}
+        allow-mock-in-prod: ${SOLID_EXT_MALL_ALLOW_MOCK_IN_PROD:false}
+        pay-merchant-code: ""
+        public-base-url: ""
+        order-expire-minutes: 30
+        auto-receive-days: 7
+        after-sale-window-days: 7
+        scheduler:
+          enabled: true
+          fixed-delay-ms: 60000
+          batch-size: 200
+          refund-sync-grace-seconds: 120
+        limits:
+          max-cart-items: 50
+          max-item-qty: 99
+          max-addresses: 20
+          max-after-sale-evidence: 6
+          client-order-token-ttl-seconds: 300
+        media:
+          max-size-bytes: 5242880
+      # === EXT:MALL_CFG:END ===
 
 sa-token:
   dynamic-active-timeout: true

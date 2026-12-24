@@ -586,6 +586,19 @@ ateng:
         avatar:
           max-size-bytes: 2097152
       # === EXT:MEMBER_CFG:END ===
+      # === EXT:MALL_CFG:START ===
+      mall:
+        enabled: ${SOLID_EXT_MALL_ENABLED:false}
+        mock-pay-enabled: ${SOLID_EXT_MALL_MOCK_PAY_ENABLED:false}
+        allow-mock-in-prod: ${SOLID_EXT_MALL_ALLOW_MOCK_IN_PROD:false}
+        pay-merchant-code: ""
+        public-base-url: ""
+        order-expire-minutes: 30
+        auto-receive-days: 7
+        after-sale-window-days: 7
+        media:
+          max-size-bytes: 5242880
+      # === EXT:MALL_CFG:END ===
     auth:
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}
       # 在线会话不透明句柄 AES-256-GCM 签名密钥（认证与系统壳集群部署必须固定一致）

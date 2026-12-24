@@ -487,6 +487,33 @@ class ArchitectureGuardTest {
             .should(enforceExtMemberPathAuth())
             .allowEmptyShould(true);
 
+    private static final ArchRule EXT_MALL_CROSS_EXTENSION_RULE = noClasses()
+            .that().resideInAPackage("io.github.atengk.solid.ext.mall..")
+            .should().dependOnClassesThat(otherExtensionPackageExcluding(
+                    "io.github.atengk.solid.ext.mall",
+                    "io.github.atengk.solid.ext.member.api"
+            ))
+            .allowEmptyShould(true);
+
+    private static final ArchRule EXT_MALL_NO_SERVLET_RULE = noClasses()
+            .that().resideInAnyPackage(
+                    "io.github.atengk.solid.ext.mall.service..",
+                    "io.github.atengk.solid.ext.mall.support..",
+                    "io.github.atengk.solid.ext.mall.scheduler..",
+                    "io.github.atengk.solid.ext.mall.listener..",
+                    "io.github.atengk.solid.ext.mall.guard..",
+                    "io.github.atengk.solid.ext.mall.autoconfigure..",
+                    "io.github.atengk.solid.ext.mall.env.."
+            )
+            .should().dependOnClassesThat().resideInAPackage(SERVLET_PACKAGE_PREFIX)
+            .allowEmptyShould(true);
+
+    private static final ArchRule EXT_MALL_PATH_AUTH_RULE = methods()
+            .that().areDeclaredInClassesThat(CONTROLLER_TYPE)
+            .and(HTTP_MAPPING_METHOD)
+            .should(enforceExtMallPathAuth())
+            .allowEmptyShould(true);
+
     private static JavaClasses importedClasses;
 
     @BeforeAll
@@ -754,6 +781,46 @@ class ArchitectureGuardTest {
     @DisplayName("35. /app/member/** 与 /admin/ext/member/** 严禁标注 @Anonymous，/app/auth/** 须显式标注 @Anonymous 或 @SaCheckLogin")
     void extMemberControllersMustEnforcePathAuthAnnotations() {
         EXT_MEMBER_PATH_AUTH_RULE.check(importedClasses);
+    }
+
+    @Test
+    @DisplayName("36. ext-mall 跨扩展严禁耦合其他扩展（唯一白名单放行 ext.member.api）")
+    void extMallMustRespectCrossExtensionWhitelist() {
+        EXT_MALL_CROSS_EXTENSION_RULE.check(importedClasses);
+    }
+
+    @Test
+    @DisplayName("37. ext-mall 非 Web 核心包严禁依赖 jakarta.servlet")
+    void extMallCorePackagesMustNotDependOnServlet() {
+        EXT_MALL_NO_SERVLET_RULE.check(importedClasses);
+    }
+
+    @Test
+    @DisplayName("38. /app/mall/public/** 须方法级 @Anonymous，/app/mall/** 须 @SaCheckLogin(app) 且禁标 @Anonymous，/admin/ext/mall/** 须 @SaCheckPermission 且禁标 @Anonymous")
+    void extMallControllersMustEnforcePathAuthAnnotations() {
+        EXT_MALL_PATH_AUTH_RULE.check(importedClasses);
+
+        JavaClasses forbiddenPublicClassAnon = new ClassFileImporter()
+                .importClasses(ForbiddenMallPublicClassLevelAnonymousController.class);
+        assertThatThrownBy(() -> EXT_MALL_PATH_AUTH_RULE.check(forbiddenPublicClassAnon))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses forbiddenAppAnon = new ClassFileImporter()
+                .importClasses(ForbiddenMallAppAnonymousController.class);
+        assertThatThrownBy(() -> EXT_MALL_PATH_AUTH_RULE.check(forbiddenAppAnon))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses validPublicMethodAnon = new ClassFileImporter()
+                .importClasses(ValidMallPublicMethodAnonymousController.class);
+        EXT_MALL_PATH_AUTH_RULE.check(validPublicMethodAnon);
+
+        JavaClasses validAppLogin = new ClassFileImporter()
+                .importClasses(ValidMallAppProtectedController.class);
+        EXT_MALL_PATH_AUTH_RULE.check(validAppLogin);
+
+        JavaClasses validAdminPerm = new ClassFileImporter()
+                .importClasses(ValidMallAdminController.class);
+        EXT_MALL_PATH_AUTH_RULE.check(validAdminPerm);
     }
 
     @Test
@@ -1435,15 +1502,93 @@ class ArchitectureGuardTest {
                 .allowEmptyShould(true);
     }
 
+    private static ArchCondition<JavaMethod> enforceExtMallPathAuth() {
+        return new ArchCondition<>("强制约束 /app/mall/public/** 方法级 @Anonymous、/app/mall/** @SaCheckLogin(type=\"app\") 且禁 @Anonymous、/admin/ext/mall/** @SaCheckPermission 且禁 @Anonymous") {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                List<String> fullPaths = resolveMethodMappingPaths(method);
+                boolean targetsPublic = fullPaths.stream()
+                        .anyMatch(path -> "/app/mall/public".equals(path) || path.startsWith("/app/mall/public/"));
+                boolean targetsProtectedApp = fullPaths.stream()
+                        .anyMatch(path -> ("/app/mall".equals(path) || path.startsWith("/app/mall/"))
+                                && !"/app/mall/public".equals(path)
+                                && !path.startsWith("/app/mall/public/"));
+                boolean targetsAdmin = fullPaths.stream()
+                        .anyMatch(path -> "/admin/ext/mall".equals(path) || path.startsWith("/admin/ext/mall/"));
+
+                if (targetsPublic && !hasAnonymousAnnotation(method.getAnnotations())) {
+                    events.add(SimpleConditionEvent.violated(
+                            method,
+                            String.format("商城公开映射方法 %s（路径 %s）必须在方法上显式标注 @Anonymous",
+                                    method.getFullName(), fullPaths)
+                    ));
+                }
+                if (targetsProtectedApp) {
+                    boolean hasAnonymous = hasAnonymousAnnotation(method.getAnnotations())
+                            || hasAnonymousAnnotation(method.getOwner().getAnnotations());
+                    boolean hasAppLogin = hasSaCheckLoginApp(method.getAnnotations())
+                            || hasSaCheckLoginApp(method.getOwner().getAnnotations());
+                    if (hasAnonymous || !hasAppLogin) {
+                        events.add(SimpleConditionEvent.violated(
+                                method,
+                                String.format("商城 C 端受保护方法 %s（路径 %s）必须标注 @SaCheckLogin(type=\"app\") 且严禁标注 @Anonymous",
+                                        method.getFullName(), fullPaths)
+                        ));
+                    }
+                }
+                if (targetsAdmin) {
+                    boolean hasAnonymous = hasAnonymousAnnotation(method.getAnnotations())
+                            || hasAnonymousAnnotation(method.getOwner().getAnnotations());
+                    boolean hasPerm = hasAnnotationByName(method.getAnnotations(), SaCheckPermission.class.getName())
+                            || hasAnnotationByName(method.getOwner().getAnnotations(), SaCheckPermission.class.getName());
+                    if (hasAnonymous || !hasPerm) {
+                        events.add(SimpleConditionEvent.violated(
+                                method,
+                                String.format("商城后台管理方法 %s（路径 %s）必须标注 @SaCheckPermission 且严禁标注 @Anonymous",
+                                        method.getFullName(), fullPaths)
+                        ));
+                    }
+                }
+            }
+        };
+    }
+
+    private static boolean hasSaCheckLoginApp(Collection<? extends JavaAnnotation<?>> annotations) {
+        for (JavaAnnotation<?> annotation : annotations) {
+            if (SaCheckLogin.class.getName().equals(annotation.getRawType().getName())) {
+                Object typeProp = annotation.getProperties().get("type");
+                if (typeProp instanceof String type && "app".equals(type)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private static DescribedPredicate<JavaClass> otherExtensionPackageExcluding(String selfPackagePrefix) {
+        return otherExtensionPackageExcluding(selfPackagePrefix, null);
+    }
+
+    private static DescribedPredicate<JavaClass> otherExtensionPackageExcluding(
+            String selfPackagePrefix,
+            String allowedExternalApiPrefix
+    ) {
         return DescribedPredicate.describe(
-                "other ext-* extension packages excluding " + selfPackagePrefix,
+                "other ext-* extension packages excluding " + selfPackagePrefix
+                        + (allowedExternalApiPrefix != null ? " and whitelist " + allowedExternalApiPrefix : ""),
                 javaClass -> {
                     String pkg = javaClass.getPackageName();
-                    return pkg != null
-                            && pkg.startsWith("io.github.atengk.solid.ext.")
-                            && !pkg.equals(selfPackagePrefix)
-                            && !pkg.startsWith(selfPackagePrefix + ".");
+                    if (pkg == null || !pkg.startsWith("io.github.atengk.solid.ext.")) {
+                        return false;
+                    }
+                    if (pkg.equals(selfPackagePrefix) || pkg.startsWith(selfPackagePrefix + ".")) {
+                        return false;
+                    }
+                    if (allowedExternalApiPrefix != null
+                            && (pkg.equals(allowedExternalApiPrefix) || pkg.startsWith(allowedExternalApiPrefix + "."))) {
+                        return false;
+                    }
+                    return true;
                 }
         );
     }
@@ -1760,6 +1905,57 @@ class ArchitectureGuardTest {
     private static final class ValidExtMemberProtectedController {
         @SaCheckLogin(type = "app")
         @GetMapping("/profile")
+        public String ok() {
+            return "ok";
+        }
+    }
+
+    @Anonymous
+    @RestController
+    @RequestMapping("/app/mall/public")
+    private static final class ForbiddenMallPublicClassLevelAnonymousController {
+        @GetMapping("/home")
+        public String leak() {
+            return "bad";
+        }
+    }
+
+    @RestController
+    @RequestMapping("/app/mall/cart")
+    private static final class ForbiddenMallAppAnonymousController {
+        @Anonymous
+        @GetMapping
+        public String leak() {
+            return "bad";
+        }
+    }
+
+    @RestController
+    @RequestMapping("/app/mall/public")
+    private static final class ValidMallPublicMethodAnonymousController {
+        @Anonymous
+        @GetMapping("/home")
+        public String ok() {
+            return "ok";
+        }
+    }
+
+    @SaCheckLogin(type = "app")
+    @RestController
+    @RequestMapping("/app/mall/cart")
+    private static final class ValidMallAppProtectedController {
+        @GetMapping
+        public String ok() {
+            return "ok";
+        }
+    }
+
+    @SaCheckLogin
+    @RestController
+    @RequestMapping("/admin/ext/mall/orders")
+    private static final class ValidMallAdminController {
+        @SaCheckPermission("ext:mall:order:list")
+        @GetMapping("/page")
         public String ok() {
             return "ok";
         }

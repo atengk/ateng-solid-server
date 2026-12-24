@@ -271,6 +271,42 @@ class ResultCodeSegmentTest {
         }
     }
 
+    @Test
+    @DisplayName("ext-mall 独占错误码段 128000~128999 严禁被其他任何模块占用且 ExtMallResultCode 精确覆盖 34 项")
+    void shouldReserveExtMallResultCodeSegmentWithoutConflict() throws ClassNotFoundException {
+        int mallMin = 128_000;
+        int mallMax = 128_999;
+        ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false);
+        scanner.addIncludeFilter(new AssignableTypeFilter(IResultCode.class));
+        for (BeanDefinition candidate : scanner.findCandidateComponents("io.github.atengk")) {
+            Class<?> clazz = Class.forName(candidate.getBeanClassName());
+            if (!clazz.isEnum()) {
+                continue;
+            }
+            String pkg = clazz.getPackageName();
+            boolean belongsToExtMall = "io.github.atengk.solid.ext.mall".equals(pkg)
+                    || pkg.startsWith("io.github.atengk.solid.ext.mall.");
+            IResultCode[] constants = Arrays.stream(clazz.getEnumConstants())
+                    .map(IResultCode.class::cast)
+                    .toArray(IResultCode[]::new);
+            if (belongsToExtMall) {
+                assertSegment(constants, mallMin, mallMax);
+                if ("ExtMallResultCode".equals(clazz.getSimpleName())) {
+                    assertThat(constants).hasSize(34);
+                }
+            } else {
+                for (IResultCode item : constants) {
+                    Integer code = item.getCode();
+                    boolean conflictsWithExtMall = code != null && code >= mallMin && code <= mallMax;
+                    assertThat(conflictsWithExtMall)
+                            .as("非 ext-mall 枚举 %s.%s 不得占用商城独占错误码段 %d~%d（实际码：%s）",
+                                    clazz.getName(), item, mallMin, mallMax, code)
+                            .isFalse();
+                }
+            }
+        }
+    }
+
     private static void assertSegment(IResultCode[] codes, int minInclusive, int maxInclusive) {
         for (IResultCode item : codes) {
             assertThat(item.getCode())

@@ -280,6 +280,29 @@ spring:
           metadata:
             response-timeout: 30000
         # === EXT:MEMBER_CFG:END ===
+        # === EXT:MALL_CFG:START ===
+        - id: solid-ext-mall-public
+          uri: lb://ateng-solid-cloud-system
+          order: -10
+          predicates:
+            - Path=/app/mall/public/**
+          metadata:
+            response-timeout: 15000
+        - id: solid-ext-mall-app
+          uri: lb://ateng-solid-cloud-system
+          order: 0
+          predicates:
+            - Path=/app/mall/**
+          metadata:
+            response-timeout: 30000
+        - id: solid-ext-mall-admin
+          uri: lb://ateng-solid-cloud-system
+          order: 0
+          predicates:
+            - Path=/admin/ext/mall/**
+          metadata:
+            response-timeout: 30000
+        # === EXT:MALL_CFG:END ===
         - id: solid-auth-online
           uri: lb://ateng-solid-cloud-auth
           order: -10
@@ -408,6 +431,9 @@ ateng:
           - /app/auth/sms/login
           - /app/auth/mock/login
           # === EXT:MEMBER_CFG:END ===
+          # === EXT:MALL_CFG:START ===
+          - /app/mall/public/**
+          # === EXT:MALL_CFG:END ===
         anonymous-only-paths:
           # === EXT:OPEN_PLATFORM_CFG:START ===
           - /open/**

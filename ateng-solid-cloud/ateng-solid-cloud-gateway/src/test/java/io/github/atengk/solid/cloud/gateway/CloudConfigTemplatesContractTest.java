@@ -418,7 +418,8 @@ class CloudConfigTemplatesContractTest {
                 "/app/auth/wx-mp/login",
                 "/app/auth/sms/send",
                 "/app/auth/sms/login",
-                "/app/auth/mock/login"
+                "/app/auth/mock/login",
+                "/app/mall/public/**"
         );
         // === EXT:OPEN_PLATFORM_CFG:START ===
         // === EXT:SCREEN_CFG:START ===

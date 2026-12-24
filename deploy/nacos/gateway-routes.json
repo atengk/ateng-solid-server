@@ -556,6 +556,57 @@
     }
   },
   {
+    "id": "solid-ext-mall-public",
+    "uri": "lb://ateng-solid-cloud-system",
+    "order": -10,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/app/mall/public/**"
+        }
+      }
+    ],
+    "filters": [],
+    "metadata": {
+      "response-timeout": 15000
+    }
+  },
+  {
+    "id": "solid-ext-mall-app",
+    "uri": "lb://ateng-solid-cloud-system",
+    "order": 0,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/app/mall/**"
+        }
+      }
+    ],
+    "filters": [],
+    "metadata": {
+      "response-timeout": 30000
+    }
+  },
+  {
+    "id": "solid-ext-mall-admin",
+    "uri": "lb://ateng-solid-cloud-system",
+    "order": 0,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/admin/ext/mall/**"
+        }
+      }
+    ],
+    "filters": [],
+    "metadata": {
+      "response-timeout": 30000
+    }
+  },
+  {
     "id": "solid-auth-online",
     "uri": "lb://ateng-solid-cloud-auth",
     "order": -10,

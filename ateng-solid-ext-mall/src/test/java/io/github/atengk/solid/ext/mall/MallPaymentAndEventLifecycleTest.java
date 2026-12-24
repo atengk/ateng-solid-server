@@ -29,6 +29,7 @@ import io.github.atengk.solid.ext.mall.mapper.ExtMallSpuMapper;
 import io.github.atengk.solid.ext.mall.properties.SolidExtMallProperties;
 import io.github.atengk.solid.ext.mall.request.MallOrderMockPayRequest;
 import io.github.atengk.solid.ext.mall.request.MallOrderPayRequest;
+import io.github.atengk.solid.ext.mall.service.MallAfterSaleLifecycleService;
 import io.github.atengk.solid.ext.mall.service.MallOrderLifecycleService;
 import io.github.atengk.solid.ext.mall.service.MallOrderPayService;
 import io.github.atengk.solid.ext.mall.support.InMemoryMallDistributedLock;
@@ -248,7 +249,7 @@ class MallPaymentAndEventLifecycleTest {
                 orderMapper, itemMapper, skuMapper, spuMapper, singleProvider(gateway),
                 new MallLockSupport(new InMemoryMallDistributedLock()), new SolidExtMallProperties(), new MockEnvironment(), null
         );
-        MallPayEventListener listener = new MallPayEventListener(lifecycle);
+        MallPayEventListener listener = new MallPayEventListener(lifecycle, mock(MallAfterSaleLifecycleService.class));
 
         // 已 CLOSED 收到迟到支付 -> 仅置 pay_anomaly=1，绝不调 refund
         ExtMallOrder closedOrder = new ExtMallOrder();
