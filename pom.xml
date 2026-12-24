@@ -52,6 +52,7 @@
         <module>ateng-solid-ext-member-api</module>
         <module>ateng-solid-ext-member-auth</module>
         <module>ateng-solid-ext-member-storage</module>
+        <module>ateng-solid-ext-mall</module>
         <module>ateng-solid-ext-document</module>
         <module>ateng-solid-ext-i18n-runtime</module>
         <module>ateng-solid-ext-i18n</module>
@@ -260,6 +261,11 @@
             <dependency>
                 <groupId>io.github.atengk</groupId>
                 <artifactId>ateng-solid-ext-member-storage</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.atengk</groupId>
+                <artifactId>ateng-solid-ext-mall</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

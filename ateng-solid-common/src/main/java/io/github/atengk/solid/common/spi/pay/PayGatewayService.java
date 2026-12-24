@@ -60,4 +60,14 @@ public interface PayGatewayService {
      * @return 退款详情结果；扩展不可用时返回 {@link PayRefundResult#unavailable()}
      */
     PayRefundResult queryRefund(PayRefundQueryCommand command);
+
+    /**
+     * 仅限非生产环境（或显式放行测试）确认 {@code MOCK} 渠道支付单，内部经 HMAC 代签穿透真实回调验签与结算管道。
+     *
+     * @param command 模拟确认支付指令
+     * @return 确认结果；扩展不可用时返回 {@link PayMockConfirmResult#unavailable()}
+     */
+    default PayMockConfirmResult confirmMockPayment(PayMockConfirmCommand command) {
+        return PayMockConfirmResult.unavailable();
+    }
 }

@@ -40,6 +40,7 @@
 - **[Ext Member 纯契约](./ateng-solid-ext-member-api/CONTEXT.md)**（`ateng-solid-ext-member-api`）：第三阶段 `Spec 11A` C 端会员底座零密钥纯 Java 契约切片（错误码段 `127001~127023`，零 Web/ORM/Redis/Flyway/Dubbo/Servlet/`wechat-mp` 依赖），定义 `RemoteMemberAuthService`（5 方法）、`RemoteMemberService`（4 只读方法）、4 项 Command、4 项零密钥 DTO、`MemberSmsOtpStore` 抽象、`SolidExtMemberProperties` 与联动压制 `ateng.boot.wechat.mp.enabled` 及三方 `sms-mail` 对称推导的 `ExtMemberEnvironmentPostProcessor`。
 - **[Ext Member 无库认证切片](./ateng-solid-ext-member-auth/CONTEXT.md)**（`ateng-solid-ext-member-auth`）：绝对无库、零 ORM、零微信密钥的 C 端认证切片（`/app/auth/**` 7 端点含 6 项 `@Anonymous` 与需登录 `/logout`），承载 `satoken-app` 独立长会话（默认 `7d`/`-1s`）、短信验证码防刷与 Fail-Closed Lua 状态机、`ExtMemberAuthProdFailFastGuard`；单体挂 `bootstrap`、Cloud 挂 `cloud-auth`（`ExtMemberDubboReferenceConfiguration`）。
 - **[Ext Member 存储与治理切片](./ateng-solid-ext-member-storage/CONTEXT.md)**（`ateng-solid-ext-member-storage`）：持库与微信托管切片（`/app/member/**` 5 端点 + `/admin/ext/member/**` 14 端点，双库 Flyway `ext_member` 顺位 `260` 建 3 表 `ext_member_{user,identity,client}` 与 `66000~66205` 种子），唯一注册 `SolidExtensionDescriptor(id="member", isTenantPackageGated=true)`，承载 `DbWechatMpConfigProvider` 动态配置托管与热驱逐、独立/平台聚合租户路由、独立头像守卫与只读 Redis 短信核销；单体挂 `bootstrap`、Cloud 挂 `cloud-system`（双 `@DubboService` 门面）。
+- **[Ext Mall 精简示范精品商城](./ateng-solid-ext-mall/CONTEXT.md)**（`ateng-solid-ext-mall`）：第三阶段 `Spec 11B` 可独立裁剪精简示范商城单模块（错误码段 `128001~128034`，双库 Flyway `ext_mall` 顺位 `270` 建 9 表与 `67000~67504` 种子，注册 `SolidExtensionDescriptor(id="mall", isTenantPackageGated=true)` 与 `ExtMallStartupAndProdGuard` 前置 `ext-member` 及 `prod` 三项熔断），仅向内依赖 `common`、`system-api` 与 `ext-member-api`，经 `PayGatewayService` SPI 与支付领域事件弱耦合 `ext-pay`。
 - **[Bootstrap 单体装配中心](./ateng-solid-bootstrap/CONTEXT.md)**（`ateng-solid-bootstrap`）：单体聚合主启动宿主、五档配置文件（`application*.yml`）、本地事件桥接及 35 条共享核 ArchUnit 架构守卫集成点（含 `ext-member-api` 纯 Java、三切片隔离与 `/app/**` 鉴权注解规则 33~35），与同仓 `ateng-solid-cloud/*` 微服务启动壳长期并存。
 - **[Cloud 微服务启动壳群](./ateng-solid-cloud/CONTEXT.md)**（`ateng-solid-cloud/{gateway,auth,system}`）：基于 `ateng-cloud` 极简三件套（`gateway` + `nacos` + `dubbo`）的分布式启动壳群，仅承载边缘网关鉴权/路由、薄 `@DubboService` 门面（`autowireCandidate=false`）、跨服异步审计桥接、3 套壳边界 ArchUnit 守卫、`dubbo.application.register-mode: interface` 多协议注册隔离与停机/双端口隐身装配。
 
@@ -84,6 +85,7 @@ flowchart TD
     EXT_MEMBER_API["ateng-solid-ext-member-api<br/>(RemoteMember*Service · 127xxx · 零密钥纯契约)"]
     EXT_MEMBER_AUTH["ateng-solid-ext-member-auth<br/>(/app/auth/** · 无库 · satoken-app)"]
     EXT_MEMBER_STORAGE["ateng-solid-ext-member-storage<br/>(/app/member & /admin/ext/member · ext_member_*)"]
+    EXT_MALL["ateng-solid-ext-mall<br/>(ext_mall 顺位270九表 · 128xxx · 弱耦合支付 SPI)"]
     SYS["ateng-solid-system<br/>(/admin/system/** · sys_*)"]
     SEC["ateng-solid-security<br/>(跨壳安全护栏 · 零持久层)"]
     SYS_API["ateng-solid-system-api<br/>(Remote*Service · DTO/Command · 102xxx)"]
@@ -183,6 +185,9 @@ flowchart TD
     EXT_MEMBER_STORAGE -->|仅依赖纯契约| SYS_API
     EXT_MEMBER_STORAGE --> COMMON
     EXT_MEMBER_API --> COMMON
+    EXT_MALL -->|消费纯契约| EXT_MEMBER_API
+    EXT_MALL -->|仅依赖纯契约| SYS_API
+    EXT_MALL -->|消费 PayGatewayService SPI 与 Pay*Event| COMMON
     SYS -->|实现契约| SYS_API
     SEC -->|仅依赖纯契约| SYS_API
     EXT_SOCIAL_AUTH -->|消费契约| EXT_SOCIAL_API

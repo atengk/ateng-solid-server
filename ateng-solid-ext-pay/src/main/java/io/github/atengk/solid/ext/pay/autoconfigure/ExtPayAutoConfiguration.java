@@ -284,6 +284,7 @@ public class ExtPayAutoConfiguration {
             PlatformTransactionManager transactionManager,
             ObjectProvider<PayTemplate> payTemplateProvider,
             ObjectProvider<SolidTenantProperties> tenantPropertiesProvider,
+            ObjectProvider<PayNotifyService> payNotifyServiceProvider,
             ObjectProvider<Clock> clockProvider
     ) {
         return new PayGatewayServiceImpl(
@@ -299,6 +300,7 @@ public class ExtPayAutoConfiguration {
                 transactionManager,
                 payTemplateProvider,
                 tenantPropertiesProvider,
+                payNotifyServiceProvider,
                 clockProvider.getIfAvailable(Clock::systemDefaultZone)
         );
     }

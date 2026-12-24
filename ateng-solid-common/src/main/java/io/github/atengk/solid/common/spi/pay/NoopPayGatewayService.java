@@ -41,4 +41,9 @@ public class NoopPayGatewayService implements PayGatewayService {
     public PayRefundResult queryRefund(PayRefundQueryCommand command) {
         return PayRefundResult.unavailable();
     }
+
+    @Override
+    public PayMockConfirmResult confirmMockPayment(PayMockConfirmCommand command) {
+        return PayMockConfirmResult.unavailable();
+    }
 }

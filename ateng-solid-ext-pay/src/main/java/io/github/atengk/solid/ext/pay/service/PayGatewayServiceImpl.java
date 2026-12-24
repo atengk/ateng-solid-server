@@ -21,6 +21,8 @@ import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
 import io.github.atengk.solid.common.spi.pay.PayChannelType;
 import io.github.atengk.solid.common.spi.pay.PayGatewayService;
+import io.github.atengk.solid.common.spi.pay.PayMockConfirmCommand;
+import io.github.atengk.solid.common.spi.pay.PayMockConfirmResult;
 import io.github.atengk.solid.common.spi.pay.PayOrderCloseCommand;
 import io.github.atengk.solid.common.spi.pay.PayOrderCloseResult;
 import io.github.atengk.solid.common.spi.pay.PayOrderDetailResult;
@@ -41,7 +43,10 @@ import io.github.atengk.solid.ext.pay.enums.ExtPayResultCode;
 import io.github.atengk.solid.ext.pay.mapper.ExtPayMerchantMapper;
 import io.github.atengk.solid.ext.pay.mapper.ExtPayOrderMapper;
 import io.github.atengk.solid.ext.pay.mapper.ExtPayRefundMapper;
+import io.github.atengk.solid.ext.pay.model.MockNotifyPayload;
 import io.github.atengk.solid.ext.pay.model.PayMerchantPublicConfig;
+import io.github.atengk.solid.ext.pay.model.PayMerchantSecretConfig;
+import io.github.atengk.solid.ext.pay.model.PayNotifyInboundRequest;
 import io.github.atengk.solid.ext.pay.model.PayOrderCredentialSnapshot;
 import io.github.atengk.solid.ext.pay.properties.SolidExtPayProperties;
 import io.github.atengk.solid.ext.pay.support.MockPayChannelExecutor;
@@ -58,11 +63,16 @@ import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 统一商业支付网关核心实现（严格遵循三段式无长事务架构与单订单互斥防超退机制）。
@@ -91,6 +101,7 @@ public class PayGatewayServiceImpl implements PayGatewayService {
     private final TransactionTemplate txTemplate;
     private final ObjectProvider<PayTemplate> payTemplateProvider;
     private final ObjectProvider<SolidTenantProperties> tenantPropertiesProvider;
+    private final ObjectProvider<PayNotifyService> payNotifyServiceProvider;
     private final Clock clock;
 
     public PayGatewayServiceImpl(
@@ -108,6 +119,40 @@ public class PayGatewayServiceImpl implements PayGatewayService {
             ObjectProvider<SolidTenantProperties> tenantPropertiesProvider,
             Clock clock
     ) {
+        this(
+                merchantMapper,
+                orderMapper,
+                refundMapper,
+                merchantCodec,
+                mockExecutor,
+                settlementService,
+                lockSupport,
+                properties,
+                environment,
+                transactionManager,
+                payTemplateProvider,
+                tenantPropertiesProvider,
+                null,
+                clock
+        );
+    }
+
+    public PayGatewayServiceImpl(
+            ExtPayMerchantMapper merchantMapper,
+            ExtPayOrderMapper orderMapper,
+            ExtPayRefundMapper refundMapper,
+            PayMerchantCodec merchantCodec,
+            MockPayChannelExecutor mockExecutor,
+            PayTradeSettlementService settlementService,
+            PayLockSupport lockSupport,
+            SolidExtPayProperties properties,
+            Environment environment,
+            PlatformTransactionManager transactionManager,
+            ObjectProvider<PayTemplate> payTemplateProvider,
+            ObjectProvider<SolidTenantProperties> tenantPropertiesProvider,
+            ObjectProvider<PayNotifyService> payNotifyServiceProvider,
+            Clock clock
+    ) {
         this.merchantMapper = merchantMapper;
         this.orderMapper = orderMapper;
         this.refundMapper = refundMapper;
@@ -120,6 +165,7 @@ public class PayGatewayServiceImpl implements PayGatewayService {
         this.txTemplate = new TransactionTemplate(transactionManager);
         this.payTemplateProvider = payTemplateProvider;
         this.tenantPropertiesProvider = tenantPropertiesProvider;
+        this.payNotifyServiceProvider = payNotifyServiceProvider;
         this.clock = clock != null ? clock : Clock.systemDefaultZone();
     }
 
@@ -386,6 +432,81 @@ public class PayGatewayServiceImpl implements PayGatewayService {
                 refund = requireRefundByNo(tenantId, refundNo);
             }
             return toRefundResult(refund);
+        });
+    }
+
+    @Override
+    public PayMockConfirmResult confirmMockPayment(PayMockConfirmCommand command) {
+        if (command == null || !StringUtils.hasText(command.payOrderNo())) {
+            throw new BusinessException(ExtPayResultCode.PAY_ORDER_NOT_FOUND);
+        }
+        assertMockAllowedIfNeeded(PayChannelType.MOCK);
+
+        Long tenantId = resolveEffectiveTenantId(command.tenantId());
+        String payOrderNo = command.payOrderNo().trim();
+
+        return TenantContextHolder.runWithTenant(tenantId, () -> {
+            ExtPayOrder order = requireOrderByNo(tenantId, payOrderNo);
+            PayChannelType channelType = PayLogicalKeySupport.parseChannelTypeStrict(order.getChannelType());
+            if (channelType != PayChannelType.MOCK) {
+                throw new BusinessException(ExtPayResultCode.PAY_ORDER_STATE_NOT_ALLOWED,
+                        "仅限 MOCK 渠道支付单支持模拟确认支付");
+            }
+            if (PayOrderState.SUCCESS.name().equals(order.getStatus())) {
+                return new PayMockConfirmResult(true, false, PayOrderState.SUCCESS, "支付订单已支付成功");
+            }
+            if (!PayOrderState.WAITING.name().equals(order.getStatus())) {
+                return new PayMockConfirmResult(true, false, PayOrderState.valueOf(order.getStatus()),
+                        "当前支付订单状态不支持确认支付");
+            }
+
+            ExtPayMerchant merchant = merchantMapper.selectById(order.getMerchantId());
+            if (merchant == null) {
+                throw new BusinessException(ExtPayResultCode.PAY_MERCHANT_NOT_FOUND);
+            }
+            PayNotifyService notifyService = payNotifyServiceProvider != null
+                    ? payNotifyServiceProvider.getIfAvailable()
+                    : null;
+            if (notifyService == null) {
+                throw new BusinessException(ExtPayResultCode.PAY_CHANNEL_CALL_FAILED, "支付回调服务尚未装配");
+            }
+
+            // 事务外复用 HMAC-SHA256 代签穿透真实防伪回调验签、结算与领域事件释放管道
+            PayMerchantSecretConfig secret = merchantCodec.decodeSecret(merchant.getSecretConfigJson());
+            MockNotifyPayload payload = MockNotifyPayload.builder()
+                    .eventType("PAYMENT")
+                    .payOrderNo(order.getPayOrderNo())
+                    .amount(order.getTotalAmount())
+                    .channelTradeNo("MOCK_TX_" + order.getPayOrderNo())
+                    .payerIdentity("mock_c_payer")
+                    .occurredTime(LocalDateTime.now(clock).toString())
+                    .build();
+            String rawBody = JsonUtil.toJsonString(payload);
+            String timestamp = String.valueOf(Instant.now(clock).getEpochSecond());
+            String signature = mockExecutor.signMockNotify(secret.getMockSecret(), timestamp, rawBody);
+
+            Map<String, String> headers = new LinkedHashMap<>();
+            headers.put("Content-Type", "application/json;charset=utf-8");
+            headers.put("X-Mock-Pay-Timestamp", timestamp);
+            headers.put("X-Mock-Pay-Signature", signature);
+
+            PayNotifyInboundRequest inbound = new PayNotifyInboundRequest(
+                    "mock",
+                    merchant.getNotifyToken(),
+                    rawBody,
+                    rawBody.getBytes(StandardCharsets.UTF_8).length,
+                    "application/json;charset=utf-8",
+                    headers,
+                    Collections.emptyMap(),
+                    "127.0.0.1"
+            );
+            notifyService.handleInboundNotify(inbound);
+
+            ExtPayOrder refreshed = requireOrderByNo(tenantId, payOrderNo);
+            PayOrderState latestState = PayOrderState.valueOf(refreshed.getStatus());
+            boolean confirmed = latestState == PayOrderState.SUCCESS;
+            return new PayMockConfirmResult(true, confirmed, latestState,
+                    confirmed ? "MOCK 支付确认完成" : "MOCK 支付回调处理未达成成功终态");
         });
     }
 
