@@ -413,14 +413,12 @@ class CloudConfigTemplatesContractTest {
                 "/admin/ext/auth-social/callback",
                 "/admin/ext/auth-mfa/setup/**",
                 "/public/ext/i18n/**",
-                // === EXT:MEMBER_CFG:START ===
                 "/app/auth/boot-config",
                 "/app/auth/tenants",
                 "/app/auth/wx-mp/login",
                 "/app/auth/sms/send",
                 "/app/auth/sms/login",
                 "/app/auth/mock/login"
-                // === EXT:MEMBER_CFG:END ===
         );
         // === EXT:OPEN_PLATFORM_CFG:START ===
         // === EXT:SCREEN_CFG:START ===

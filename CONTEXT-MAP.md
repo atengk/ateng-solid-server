@@ -7,8 +7,8 @@
 ## Contexts
 
 - **[Common 公共基础底座](./ateng-solid-common/CONTEXT.md)**（`ateng-solid-common`）：全局常量、公共错误码（`100000~100999` 及跨壳共享 `101005`）、基础通用枚举（`IBaseEnum`）、上下文辅助工具与领域事件端口，零业务逻辑与持久层依赖。
-- **[System API 系统域契约层](./ateng-solid-system-api/CONTEXT.md)**（`ateng-solid-system-api`）：系统管理域对外纯 Java 契约接口（`RemoteUserService`、`RemoteTenantService`、`RemotePermissionService`、`RemoteAuditLogService`、`RemoteExtensionService`、`RemoteRecipientService`，共 29 方法）、跨模块 DTO/Command 与系统域错误码（`102000~102999`）；严禁引入 Web/MyBatis/Entity/RPC 注解。
-- **[Security 共享安全护栏](./ateng-solid-security/CONTEXT.md)**（`ateng-solid-security`）：跨启动壳共用的零持久层 MVC 运行时安全装配上下文，单源承载权限回源加载器、超管切租户权威校验器、租户运行时可用性守卫与 `@OperateLog` 跨壳审计桥接；仅由 MVC 启动壳引入。
+- **[System API 系统域契约层](./ateng-solid-system-api/CONTEXT.md)**（`ateng-solid-system-api`）：系统管理域对外纯 Java 契约接口（`RemoteUserService`、`RemoteTenantService` 含 `listAvailableTenants`、`RemotePermissionService`、`RemoteAuditLogService`、`RemoteExtensionService`、`RemoteRecipientService`），跨模块 DTO/Command 与系统域错误码（`102000~102999`）；严禁引入 Web/MyBatis/Entity/RPC 注解。
+- **[Security 共享安全护栏](./ateng-solid-security/CONTEXT.md)**（`ateng-solid-security`）：跨启动壳共用的零持久层 MVC 运行时安全装配上下文，单源承载权限回源加载器、多端租户请求头校验器（含 `/app/**` 匿名租户放行与超管切租户）、`/admin/**` + `/app/**` 租户运行时可用性守卫与 `@OperateLog` 跨壳审计桥接；仅由 MVC 启动壳引入。
 - **[System 系统管理域](./ateng-solid-system/CONTEXT.md)**（`ateng-solid-system`）：租户与套餐、用户、角色、菜单、部门、岗位、动态字典、系统参数、枚举管控与登录/操作日志的完整后端实现，挂载 `/admin/system/**` 接口、持有 `db/migration/system/` 迁移脚本并实现 `system-api` 全部 17 个契约方法。
 - **[Auth 认证与会话中心](./ateng-solid-auth/CONTEXT.md)**（`ateng-solid-auth`）：管理端认证登录、图形验证码、防爆破锁定、密码校验、个人中心与在线会话强退（`/admin/auth/**`、`loginType="admin"`、`satoken-admin`），错误码段 `101000~101999`；只消费 `system-api` 与 `common`。
 - **[Ext File 文件与附件中心](./ateng-solid-ext-file/CONTEXT.md)**（`ateng-solid-ext-file`）：Wave 1 标杆可插拔业务扩展（`/admin/ext/file/**`、错误码段 `110000~110999`、独立 Flyway `ext_file` 与种子 `51000~51004`），承载不可变附件台账、三态自适应上传、四步闭环安全闸与公开直链降级；受 `ArchitectureGuardTest` 规则 18 强制仅依赖 `common` 与 `system-api`。
@@ -37,7 +37,10 @@
 - **[Ext SSO Server 纯契约](./ateng-solid-ext-sso-server-api/CONTEXT.md)**（`ateng-solid-ext-sso-server-api`）：Wave 3 P1 企业统一身份源纯契约切片（错误码段 `122001~122020`，零 Web/ORM/Dubbo/私钥依赖），定义 `RemoteSsoServerRuntimeService` 9 方法零私钥契约、`SolidExtSsoServerProperties`、`SsoRuntimeSyncEvent` 与 `ExtSsoServerEnvironmentPostProcessor`。
 - **[Ext SSO Server 协议引擎](./ateng-solid-ext-sso-server-auth/CONTEXT.md)**（`ateng-solid-ext-sso-server-auth`）：绝对无库、零 ORM、零私钥的 OAuth 2.0 / OIDC 1.0 Core 协议切片，挂载 7 个标准 RFC/OIDC 端点与 `/admin/ext/sso-server/authorize/{inspect,confirm}` 两阶段同意桥接、方案 A 声明裁剪、运行期 Fail-Closed 复核、登出联动、Pub/Sub 热同步与单体路径级动态 CORS；单体挂 `bootstrap`、Cloud 挂 `cloud-auth`（网关 4 路由 + `anonymous-only-paths` + `C21` 动态 CORS）。
 - **[Ext SSO Server 存储与治理台](./ateng-solid-ext-sso-server-storage/CONTEXT.md)**（`ateng-solid-ext-sso-server-storage`）：持独立双库 Flyway `ext_sso_server`（顺位 `210`）与三表（`ext_sso_client`、`ext_sso_jwk_key`、`ext_sso_user_consent` + 种子 `61000~61007`），托管 RSA-2048 JWK（`StrictEncrypt` 私钥零外泄）、主副双密钥宽限轮换、Redis CORS Set 投影、治理台与个人自助撤权接口；单体挂 `bootstrap`、Cloud 挂 `cloud-system`（暴露 `RemoteSsoServerRuntimeDubboFacade`）。
-- **[Bootstrap 单体装配中心](./ateng-solid-bootstrap/CONTEXT.md)**（`ateng-solid-bootstrap`）：单体聚合主启动宿主、五档配置文件（`application*.yml`）、本地事件桥接及 22 条共享核 ArchUnit 架构守卫集成点（含 `/open/**` 必标 `@OpenPlatformScope`、`/public/ext/screen/**` 必标 `@Anonymous` 及任务中心非控制器与扩展独立守卫），与同仓 `ateng-solid-cloud/*` 微服务启动壳长期并存。
+- **[Ext Member 纯契约](./ateng-solid-ext-member-api/CONTEXT.md)**（`ateng-solid-ext-member-api`）：第三阶段 `Spec 11A` C 端会员底座零密钥纯 Java 契约切片（错误码段 `127001~127023`，零 Web/ORM/Redis/Flyway/Dubbo/Servlet/`wechat-mp` 依赖），定义 `RemoteMemberAuthService`（5 方法）、`RemoteMemberService`（4 只读方法）、4 项 Command、4 项零密钥 DTO、`MemberSmsOtpStore` 抽象、`SolidExtMemberProperties` 与联动压制 `ateng.boot.wechat.mp.enabled` 及三方 `sms-mail` 对称推导的 `ExtMemberEnvironmentPostProcessor`。
+- **[Ext Member 无库认证切片](./ateng-solid-ext-member-auth/CONTEXT.md)**（`ateng-solid-ext-member-auth`）：绝对无库、零 ORM、零微信密钥的 C 端认证切片（`/app/auth/**` 7 端点含 6 项 `@Anonymous` 与需登录 `/logout`），承载 `satoken-app` 独立长会话（默认 `7d`/`-1s`）、短信验证码防刷与 Fail-Closed Lua 状态机、`ExtMemberAuthProdFailFastGuard`；单体挂 `bootstrap`、Cloud 挂 `cloud-auth`（`ExtMemberDubboReferenceConfiguration`）。
+- **[Ext Member 存储与治理切片](./ateng-solid-ext-member-storage/CONTEXT.md)**（`ateng-solid-ext-member-storage`）：持库与微信托管切片（`/app/member/**` 5 端点 + `/admin/ext/member/**` 14 端点，双库 Flyway `ext_member` 顺位 `260` 建 3 表 `ext_member_{user,identity,client}` 与 `66000~66205` 种子），唯一注册 `SolidExtensionDescriptor(id="member", isTenantPackageGated=true)`，承载 `DbWechatMpConfigProvider` 动态配置托管与热驱逐、独立/平台聚合租户路由、独立头像守卫与只读 Redis 短信核销；单体挂 `bootstrap`、Cloud 挂 `cloud-system`（双 `@DubboService` 门面）。
+- **[Bootstrap 单体装配中心](./ateng-solid-bootstrap/CONTEXT.md)**（`ateng-solid-bootstrap`）：单体聚合主启动宿主、五档配置文件（`application*.yml`）、本地事件桥接及 35 条共享核 ArchUnit 架构守卫集成点（含 `ext-member-api` 纯 Java、三切片隔离与 `/app/**` 鉴权注解规则 33~35），与同仓 `ateng-solid-cloud/*` 微服务启动壳长期并存。
 - **[Cloud 微服务启动壳群](./ateng-solid-cloud/CONTEXT.md)**（`ateng-solid-cloud/{gateway,auth,system}`）：基于 `ateng-cloud` 极简三件套（`gateway` + `nacos` + `dubbo`）的分布式启动壳群，仅承载边缘网关鉴权/路由、薄 `@DubboService` 门面（`autowireCandidate=false`）、跨服异步审计桥接、3 套壳边界 ArchUnit 守卫、`dubbo.application.register-mode: interface` 多协议注册隔离与停机/双端口隐身装配。
 
 ---
@@ -78,6 +81,9 @@ flowchart TD
     EXT_DOCUMENT["ateng-solid-ext-document<br/>(/admin/ext/document/** · 124xxx · ext_doc_*)"]
     EXT_I18N_RUNTIME["ateng-solid-ext-i18n-runtime<br/>(无库运行时 · 只读L2 · 作用域解析)"]
     EXT_I18N["ateng-solid-ext-i18n<br/>(/public&admin/ext/i18n/** · 125xxx · ext_i18n_*)"]
+    EXT_MEMBER_API["ateng-solid-ext-member-api<br/>(RemoteMember*Service · 127xxx · 零密钥纯契约)"]
+    EXT_MEMBER_AUTH["ateng-solid-ext-member-auth<br/>(/app/auth/** · 无库 · satoken-app)"]
+    EXT_MEMBER_STORAGE["ateng-solid-ext-member-storage<br/>(/app/member & /admin/ext/member · ext_member_*)"]
     SYS["ateng-solid-system<br/>(/admin/system/** · sys_*)"]
     SEC["ateng-solid-security<br/>(跨壳安全护栏 · 零持久层)"]
     SYS_API["ateng-solid-system-api<br/>(Remote*Service · DTO/Command · 102xxx)"]
@@ -105,6 +111,9 @@ flowchart TD
     BOOT --> EXT_AI
     BOOT --> EXT_DOCUMENT
     BOOT --> EXT_I18N
+    BOOT --> EXT_MEMBER_API
+    BOOT --> EXT_MEMBER_AUTH
+    BOOT --> EXT_MEMBER_STORAGE
     BOOT --> SYS
     BOOT --> SEC
 
@@ -115,6 +124,7 @@ flowchart TD
     CAUTH --> EXT_MFA_AUTH
     CAUTH --> EXT_SSO_AUTH
     CAUTH --> EXT_I18N_RUNTIME
+    CAUTH --> EXT_MEMBER_AUTH
     CAUTH --> SEC
     CSYS --> EXT_FILE
     CSYS --> EXT_NOTICE
@@ -133,6 +143,7 @@ flowchart TD
     CSYS --> EXT_AI
     CSYS --> EXT_DOCUMENT
     CSYS --> EXT_I18N
+    CSYS --> EXT_MEMBER_STORAGE
     CSYS --> SYS
     CSYS --> SEC
 
@@ -165,6 +176,13 @@ flowchart TD
     EXT_I18N -->|仅依赖纯契约| SYS_API
     EXT_I18N --> COMMON
     EXT_I18N_RUNTIME --> COMMON
+    EXT_MEMBER_AUTH -->|消费契约| EXT_MEMBER_API
+    EXT_MEMBER_AUTH -->|仅依赖纯契约| SYS_API
+    EXT_MEMBER_AUTH --> COMMON
+    EXT_MEMBER_STORAGE -->|实现双契约| EXT_MEMBER_API
+    EXT_MEMBER_STORAGE -->|仅依赖纯契约| SYS_API
+    EXT_MEMBER_STORAGE --> COMMON
+    EXT_MEMBER_API --> COMMON
     SYS -->|实现契约| SYS_API
     SEC -->|仅依赖纯契约| SYS_API
     EXT_SOCIAL_AUTH -->|消费契约| EXT_SOCIAL_API
@@ -197,9 +215,9 @@ flowchart TD
     SEC --> COMMON
     SYS_API --> COMMON
 
-    GW -.->|"HTTP /.well-known/* & /oauth2/* & /admin/{auth,ext/auth-otp,ext/auth-social/{authorize,callback},ext/auth-mfa/setup,ext/sso-server/authorize}/** + SA-SAME-TOKEN"| CAUTH
-    GW -.->|"HTTP /admin/{system,ext}/** & ext/auth-social/bindings/** (-10) & ext/auth-mfa/{personal,admin}/** (-10) & ext/task-center/** (60s) & ext/workflow/** (60s) & ext/pay/** & /public/ext/pay/notify/** (C22/C23匿名清洗与围栏解耦) & ext/ai/chat/stream (-10 · 300s · C25 SSE防缓冲透传) & ext/ai/** (60s) & ext/document/** (60s · C24栅格穿透) & /public&admin/ext/i18n/** (exclude-paths+crypto/sign排除, 非anonymous-only-paths, C22/C23透传与304跳过) & ext/audit-diff/** & /open/** & /admin/ext/screen/ws & /public/ext/screen/** (C14匿名清洗) & /storage/local/download (60s)"| CSYS
-    CAUTH -.->|"Dubbo 3 Triple + 异步审计 + RemoteSocialBindingService / RemoteMfaCredentialService / RemoteSsoServerRuntimeService"| CSYS
+    GW -.->|"HTTP /.well-known/* & /oauth2/* & /app/auth/** (C26 匿名X-Tenant-Id & 6项白名单) & /admin/{auth,ext/auth-otp,ext/auth-social/{authorize,callback},ext/auth-mfa/setup,ext/sso-server/authorize}/** + SA-SAME-TOKEN"| CAUTH
+    GW -.->|"HTTP /admin/{system,ext}/** & /app/member/** (30s) & /admin/ext/member/** (30s) & ext/auth-social/bindings/** (-10) & ext/auth-mfa/{personal,admin}/** (-10) & ext/task-center/** (60s) & ext/workflow/** (60s) & ext/pay/** & /public/ext/pay/notify/** (C22/C23匿名清洗与围栏解耦) & ext/ai/chat/stream (-10 · 300s · C25 SSE防缓冲透传) & ext/ai/** (60s) & ext/document/** (60s · C24栅格穿透) & /public&admin/ext/i18n/** (exclude-paths+crypto/sign排除, 非anonymous-only-paths, C22/C23透传与304跳过) & ext/audit-diff/** & /open/** & /admin/ext/screen/ws & /public/ext/screen/** (C14匿名清洗) & /storage/local/download (60s)"| CSYS
+    CAUTH -.->|"Dubbo 3 Triple + 异步审计 + RemoteSocialBindingService / RemoteMfaCredentialService / RemoteSsoServerRuntimeService / RemoteMemberAuthService"| CSYS
 ```
 
 ### 模块边界与演进铁律

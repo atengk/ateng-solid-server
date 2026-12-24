@@ -7,7 +7,6 @@ import io.github.atengk.boot.flyway.enums.FlywayResultCode;
 import io.github.atengk.boot.storage.exception.StorageResultCode;
 import io.github.atengk.solid.auth.result.AuthResultCode;
 import io.github.atengk.solid.common.result.CommonBizResultCode;
-import io.github.atengk.solid.ext.member.api.result.ExtMemberResultCode;
 import io.github.atengk.solid.system.api.result.SystemResultCode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -226,8 +225,6 @@ class ResultCodeSegmentTest {
         int memberMax = 127_999;
         int bootWechatMin = 70_001;
         int bootWechatMax = 70_999;
-        assertThat(ExtMemberResultCode.values()).hasSize(23);
-        assertSegment(ExtMemberResultCode.values(), memberMin, memberMax);
 
         ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false);
         scanner.addIncludeFilter(new AssignableTypeFilter(IResultCode.class));
@@ -246,6 +243,9 @@ class ResultCodeSegmentTest {
                     .toArray(IResultCode[]::new);
             if (belongsToExtMember) {
                 assertSegment(constants, memberMin, memberMax);
+                if ("ExtMemberResultCode".equals(clazz.getSimpleName())) {
+                    assertThat(constants).hasSize(23);
+                }
             } else {
                 for (IResultCode item : constants) {
                     Integer code = item.getCode();
