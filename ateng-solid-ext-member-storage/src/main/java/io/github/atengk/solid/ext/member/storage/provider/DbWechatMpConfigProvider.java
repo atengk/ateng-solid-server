@@ -18,7 +18,7 @@ import java.util.Optional;
 /**
  * 基于数据库加密托管的微信小程序动态配置供给器（实现底座 {@link WechatMpConfigProvider}）。
  * <p>
- * 仅解析规范逻辑应用键 {@code extmember:t{tenantId}:{appId}}，并只加载 {@code channel_type = 'WECHAT_MP'}
+ * 仅解析规范逻辑应用键 {@code extmember_t{tenantId}_{appId}}，并只加载 {@code channel_type = 'WECHAT_MP'}
  * 且未逻辑删除的终端应用配置；停用应用仍返回 {@code enabled = false} 对象以使底座精确返回 {@code APP_DISABLED}。
  * </p>
  *

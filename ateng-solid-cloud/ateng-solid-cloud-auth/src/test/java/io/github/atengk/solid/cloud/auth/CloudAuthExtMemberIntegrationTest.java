@@ -117,6 +117,10 @@ class CloudAuthExtMemberIntegrationTest {
                         "--ateng.solid.ext.member.enabled=true",
                         "--ateng.solid.ext.member.mock-login-enabled=true"
                 )) {
+            RemoteTenantService remoteTenantService = ctx.getBean(RemoteTenantService.class);
+            when(remoteTenantService.isTenantAvailable(2001L)).thenReturn(true);
+            when(remoteTenantService.isTenantAvailable(9999L)).thenReturn(false);
+
             RemoteMemberAuthService remoteAuth = ctx.getBean(RemoteMemberAuthService.class);
             when(remoteAuth.resolveBootConfig(any())).thenReturn(
                     MemberBootConfigDTO.builder()
@@ -142,12 +146,16 @@ class CloudAuthExtMemberIntegrationTest {
             MockMvc mockMvc = buildMockMvc(ctx);
             ObjectMapper mapper = ctx.getBean(ObjectMapper.class);
 
-            // B91：/app/auth/boot-config 允许匿名 X-Tenant-Id
+            // B91：/app/auth/boot-config 允许匿名 X-Tenant-Id（可用放行，不可用返回 101005）
             mockMvc.perform(get("/app/auth/boot-config")
                             .header(SolidConstants.TENANT_HEADER_NAME, "2001"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
                     .andExpect(jsonPath("$.data.effectiveTenantId").value(2001));
+            mockMvc.perform(get("/app/auth/boot-config")
+                            .header(SolidConstants.TENANT_HEADER_NAME, "9999"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(101005));
 
             // Mock 登录签发 satoken-app，校验 7d / -1
             MvcResult loginRes = mockMvc.perform(post("/app/auth/mock/login")

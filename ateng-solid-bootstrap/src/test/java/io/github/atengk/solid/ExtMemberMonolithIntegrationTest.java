@@ -7,7 +7,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.boot.core.context.UserContextHolder;
+import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.mybatisplus.context.DataPermissionContextHolder;
+import io.github.atengk.boot.satoken.interceptor.AtengSaTokenInterceptor;
+import io.github.atengk.boot.satoken.spi.TenantHeaderSwitchValidator;
 import io.github.atengk.boot.satoken.util.LoginHelper;
 import io.github.atengk.boot.sms.model.SmsRequest;
 import io.github.atengk.boot.sms.model.SmsResult;
@@ -29,6 +32,7 @@ import io.github.atengk.solid.system.mapper.SysTenantPackageMapper;
 import io.github.atengk.solid.system.mapper.SysTenantPackageMenuMapper;
 import io.github.atengk.solid.system.mapper.SysUserMapper;
 import io.github.atengk.solid.system.mapper.SysUserRoleMapper;
+import io.github.atengk.solid.system.support.TenantStatusCache;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -53,6 +57,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -148,9 +153,10 @@ class ExtMemberMonolithIntegrationTest {
                         "--ateng.solid.auth.captcha-enabled=false",
                         "--ateng.solid.tenant.enabled=true",
                         "--ateng.boot.mybatis-plus.tenant.enabled=true",
-                        "--ateng.boot.mybatis-plus.encrypt.secret-key=AtengTestKey2026",
+                        "--ateng.boot.storage.enabled=true",
                         "--ateng.boot.storage.type=local",
                         "--ateng.boot.storage.local.base-path=" + tempDir.toString().replace("\\", "/"),
+                        "--ateng.boot.storage.local.secret-key=solid-member-test-storage-secret-key",
                         "--ateng.solid.ext.member.enabled=true",
                         "--ateng.solid.ext.member.mock-login-enabled=true",
                         "--ateng.solid.ext.member.allow-public-tenant-list=false",
@@ -233,11 +239,23 @@ class ExtMemberMonolithIntegrationTest {
                 memberProps.setAllowPublicTenantList(false);
             }
 
-            // /admin/** 仍保持匿名 X-Tenant-Id 拒绝语义
+            // B91：路径级匿名租户头白名单校验，不可用租户在 /app/** 返 101005，/admin/** 忽略匿名租户头且直接调用校验器抛 100002
+            AtengSaTokenInterceptor saInterceptor = ctx.getBean(AtengSaTokenInterceptor.class);
+            assertThat(saInterceptor.isAllowAnonymousHeaderPath("/app/auth/boot-config")).isTrue();
+            assertThat(saInterceptor.isAllowAnonymousHeaderPath("/admin/auth/login-config")).isFalse();
+            mockMvc.perform(get("/app/auth/boot-config")
+                            .header(SolidConstants.TENANT_HEADER_NAME, "9999"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(101005));
             mockMvc.perform(get("/admin/auth/login-config")
                             .header(SolidConstants.TENANT_HEADER_NAME, "2001"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value(100002));
+                    .andExpect(jsonPath("$.code").value(200));
+            TenantHeaderSwitchValidator switchValidator = ctx.getBean(TenantHeaderSwitchValidator.class);
+            assertThatThrownBy(() -> switchValidator.validate("2001", null, SolidConstants.ADMIN_LOGIN_TYPE, true))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(ex -> ((BusinessException) ex).getCode())
+                    .isEqualTo(100002);
 
             // 登录管理端令牌作为对比基线，记录 C 端登录前的 sys_login_log 条数
             String adminToken = Spec4TestFixtures.loginAsSuperAdmin(mockMvc, mapper);
@@ -360,6 +378,7 @@ class ExtMemberMonolithIntegrationTest {
                             .eq(SysTenant::getId, 2001L)
                             .set(SysTenant::getStatus, CommonStatusEnum.DISABLED.getCode())
             );
+            ctx.getBean(TenantStatusCache.class).evict(2001L);
             mockMvc.perform(get("/app/member/profile").header("satoken-app", wxToken))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(101005));

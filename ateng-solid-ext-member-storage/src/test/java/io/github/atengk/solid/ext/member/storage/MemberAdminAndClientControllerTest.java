@@ -158,7 +158,7 @@ class MemberAdminAndClientControllerTest {
         updateReq.setAppSecret("   ");
         MemberClientVO updated = clientService.updateClient(55L, updateReq);
         assertThat(updated.getSecretMasked()).isEqualTo("old-****8888");
-        verify(template).evictConfig("extmember:t2001:wx2001", true);
+        verify(template).evictConfig("extmember_t2001_wx2001", true);
 
         // 3. 存在绑定身份禁止删除 -> 127010
         when(identityMapper.selectCount(any())).thenReturn(3L);
@@ -168,14 +168,14 @@ class MemberAdminAndClientControllerTest {
                 .isEqualTo(ExtMemberResultCode.CLIENT_HAS_IDENTITIES.getCode());
 
         // 4. 探活成功不暴露 accessToken
-        when(template.forceRefreshAccessToken("extmember:t2001:wx2001")).thenReturn("super-secret-access-token");
+        when(template.forceRefreshAccessToken("extmember_t2001_wx2001")).thenReturn("super-secret-access-token");
         MemberClientProbeVO probe = clientService.probeClient(55L);
         assertThat(probe.isSuccess()).isTrue();
         assertThat(probe.getMessage()).doesNotContain("super-secret-access-token");
 
         // 5. 小程序码接口返回 image/png 字节流
         byte[] png = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47};
-        when(template.getUnlimitedQrCode(Mockito.eq("extmember:t2001:wx2001"), any()))
+        when(template.getUnlimitedQrCode(Mockito.eq("extmember_t2001_wx2001"), any()))
                 .thenReturn(new WechatMpQrCodeResult(png, "image/png"));
         MemberClientAdminController controller = new MemberClientAdminController(clientService);
         MemberClientQrCodeRequest qrReq = new MemberClientQrCodeRequest();

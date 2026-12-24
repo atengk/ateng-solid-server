@@ -39,6 +39,7 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -61,6 +62,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @AutoConfiguration(
         beforeName = "io.github.atengk.boot.wechat.mp.autoconfigure.AtengWechatMpAutoConfiguration",
         afterName = {
+                "org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration",
                 "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration",
                 "io.github.atengk.solid.ext.member.auth.autoconfigure.ExtMemberAuthAutoConfiguration"
         }
@@ -167,6 +169,7 @@ public class ExtMemberStorageAutoConfiguration {
      */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(StringRedisTemplate.class)
+    @ConditionalOnMissingClass("io.github.atengk.solid.ext.member.auth.autoconfigure.ExtMemberAuthAutoConfiguration")
     static class ReadOnlySmsOtpStoreConfiguration {
 
         @Bean

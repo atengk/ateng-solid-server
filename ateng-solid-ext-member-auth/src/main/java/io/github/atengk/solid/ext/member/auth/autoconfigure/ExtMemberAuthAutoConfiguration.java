@@ -12,10 +12,10 @@ import io.github.atengk.solid.ext.member.auth.service.MemberSessionService;
 import io.github.atengk.solid.ext.member.auth.service.MemberSmsAuthService;
 import io.github.atengk.solid.ext.member.auth.store.InMemoryMemberSmsOtpStore;
 import io.github.atengk.solid.ext.member.auth.store.RedisMemberSmsOtpStore;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -24,7 +24,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
-import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.util.ClassUtils;
 
 /**
  * {@code ext-member-auth} 无库无密钥认证切片自动装配入口：
@@ -34,28 +34,52 @@ import org.springframework.data.redis.core.StringRedisTemplate;
  * @author Ateng
  * @since 2026-12-24
  */
-@AutoConfiguration
+@Slf4j
+@AutoConfiguration(afterName = {
+        "org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration",
+        "io.github.atengk.boot.sms.config.AtengSmsAutoConfiguration"
+})
 @ConditionalOnProperty(prefix = "ateng.solid.ext.member", name = "enabled", havingValue = "true")
 @EnableConfigurationProperties(SolidExtMemberProperties.class)
 @Import(MemberAuthController.class)
 public class ExtMemberAuthAutoConfiguration {
 
-    @Configuration(proxyBeanMethods = false)
-    @ConditionalOnClass(StringRedisTemplate.class)
-    static class RedisOtpStoreConfiguration {
+    private static final String STRING_REDIS_TEMPLATE_CLASS =
+            "org.springframework.data.redis.core.StringRedisTemplate";
 
-        @Bean
-        @ConditionalOnBean(StringRedisTemplate.class)
-        @ConditionalOnMissingBean(MemberSmsOtpStore.class)
-        public MemberSmsOtpStore redisMemberSmsOtpStore(StringRedisTemplate stringRedisTemplate) {
-            return new RedisMemberSmsOtpStore(stringRedisTemplate);
-        }
-    }
-
+    /**
+     * 在 Bean 实例化阶段延迟探测 {@code StringRedisTemplate}，
+     * 避免单体 {@code @ComponentScan} 提前解析 {@code @ConditionalOnBean} 导致误降级内存存储。
+     *
+     * @param beanFactory 容器 Bean 工厂
+     * @param properties  会员扩展配置属性
+     * @return Redis 分布式验证码存储或单机有界内存降级存储
+     */
     @Bean
     @ConditionalOnMissingBean(MemberSmsOtpStore.class)
-    public MemberSmsOtpStore inMemoryMemberSmsOtpStore(SolidExtMemberProperties properties) {
+    public MemberSmsOtpStore memberSmsOtpStore(
+            ListableBeanFactory beanFactory,
+            SolidExtMemberProperties properties
+    ) {
+        if (ClassUtils.isPresent(STRING_REDIS_TEMPLATE_CLASS, ExtMemberAuthAutoConfiguration.class.getClassLoader())) {
+            MemberSmsOtpStore redisStore = RedisOtpStoreFactory.createIfAvailable(beanFactory);
+            if (redisStore != null) {
+                log.info("ext-member-auth 检测到 StringRedisTemplate，已激活分布式 Redis 验证码存储 (RedisMemberSmsOtpStore)");
+                return redisStore;
+            }
+        }
+        log.warn("ext-member-auth 未检测到 StringRedisTemplate，已降级为单机有界内存存储 (InMemoryMemberSmsOtpStore)");
         return new InMemoryMemberSmsOtpStore(properties.getSms().getInMemoryMaxEntries());
+    }
+
+    private static final class RedisOtpStoreFactory {
+
+        private static MemberSmsOtpStore createIfAvailable(ListableBeanFactory beanFactory) {
+            org.springframework.data.redis.core.StringRedisTemplate template =
+                    beanFactory.getBeanProvider(org.springframework.data.redis.core.StringRedisTemplate.class)
+                            .getIfAvailable();
+            return template != null ? new RedisMemberSmsOtpStore(template) : null;
+        }
     }
 
     @Configuration(proxyBeanMethods = false)
@@ -63,10 +87,9 @@ public class ExtMemberAuthAutoConfiguration {
     static class SmsTemplateSenderConfiguration {
 
         @Bean
-        @ConditionalOnBean(SmsTemplate.class)
         @ConditionalOnMissingBean(MemberSmsSender.class)
-        public MemberSmsSender atengSmsTemplateMemberSmsSender(SmsTemplate smsTemplate) {
-            return new AtengSmsTemplateMemberSmsSender(smsTemplate);
+        public MemberSmsSender atengSmsTemplateMemberSmsSender(ObjectProvider<SmsTemplate> smsTemplateProvider) {
+            return new AtengSmsTemplateMemberSmsSender(smsTemplateProvider);
         }
     }
 

@@ -118,7 +118,7 @@ ateng:
     # === EXT:REALTIME_SHARED_CFG:END ===
     # === EXT:SMS_MAIL_SHARED_CFG:START ===
     sms:
-      # enabled 由 ExtAuthOtp / ExtMessage EnvironmentPostProcessor 自动推导（向下兼容显式 SOLID_SMS_ENABLED=true 与显式 YAML 配置）
+      # enabled 由 ExtAuthOtp / ExtMessage / ExtMember EnvironmentPostProcessor 自动推导（向下兼容显式 SOLID_SMS_ENABLED=true 与显式 YAML 配置）
       default-channel: ${SOLID_SMS_DEFAULT_CHANNEL:}
       # channels:
       #   aliyun:
@@ -557,6 +557,23 @@ ateng:
           cleanup-cron: "0 0 4 * * ?"
           cleanup-batch-size: 1000
       # === EXT:AI_CFG:END ===
+      # === EXT:MEMBER_CFG:START ===
+      member:
+        # C 端会员底座与多端认证扩展总开关（默认关闭；本地开发启用时改为 true 或注入 SOLID_EXT_MEMBER_ENABLED=true）
+        enabled: ${SOLID_EXT_MEMBER_ENABLED:false}
+        mock-login-enabled: ${SOLID_EXT_MEMBER_MOCK_LOGIN_ENABLED:false}
+        allow-mock-in-prod: ${SOLID_EXT_MEMBER_ALLOW_MOCK_IN_PROD:false}
+        allow-public-tenant-list: ${SOLID_EXT_MEMBER_ALLOW_PUBLIC_TENANT_LIST:false}
+        token-timeout: 7d
+        active-timeout: -1s
+        sms:
+          enabled: ${SOLID_EXT_MEMBER_SMS_ENABLED:false}
+          channel: ${SOLID_EXT_MEMBER_SMS_CHANNEL:}
+          template-id: ${SOLID_EXT_MEMBER_SMS_TEMPLATE_ID:}
+          dev-log-only: ${SOLID_EXT_MEMBER_SMS_DEV_LOG_ONLY:false}
+        avatar:
+          max-size-bytes: 2097152
+      # === EXT:MEMBER_CFG:END ===
     auth:
       # 是否开启登录图形验证码（本地调试可设为 false 免输验证码）
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}

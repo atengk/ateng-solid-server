@@ -9,6 +9,7 @@ import io.github.atengk.solid.ext.member.api.properties.SolidExtMemberProperties
 import io.github.atengk.solid.ext.member.api.result.ExtMemberResultCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.util.StringUtils;
 
 /**
@@ -21,10 +22,15 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class AtengSmsTemplateMemberSmsSender implements MemberSmsSender {
 
-    private final SmsTemplate smsTemplate;
+    private final ObjectProvider<SmsTemplate> smsTemplateProvider;
 
     @Override
     public void send(String phone, String code, SolidExtMemberProperties.Sms smsProps) {
+        SmsTemplate smsTemplate = smsTemplateProvider != null ? smsTemplateProvider.getIfAvailable() : null;
+        if (smsTemplate == null) {
+            log.warn("未装配可用的 SmsTemplate Bean，无法发送 C 端短信验证码: channel={}", smsProps.getChannel());
+            throw new BusinessException(ExtMemberResultCode.SMS_SEND_FAILED);
+        }
         String codeParamName = StringUtils.hasText(smsProps.getCodeParamName())
                 ? smsProps.getCodeParamName().trim()
                 : "code";

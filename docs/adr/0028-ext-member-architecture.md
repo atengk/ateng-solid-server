@@ -25,7 +25,7 @@
 
 - **决策**：
   1. **三切片物理分层**：拆分为 `ateng-solid-ext-member-api`（纯 Java 契约与配置）、`ateng-solid-ext-member-auth`（无 DB、无 ORM、无 `ateng-boot-wechat-mp`、无私钥，装配至 `bootstrap` + `cloud-auth`）与 `ateng-solid-ext-member-storage`（持库、托管私钥、装配至 `bootstrap` + `cloud-system` 并唯一注册 `SolidExtensionDescriptor`）。`app_secret` 与微信 `session_key` 永不离开 `cloud-system` 进程边界（`session_key` 永久禁止入库、入缓存、入响应体或入日志）。
-  2. **全局 `(channel_type, app_id)` 唯一与平台受控共享**：`ext_member_client` 的 `channel_type` 与 `app_id` 创建后锁定不可变，并施加全局未删唯一索引 `uk_ext_mem_cli_ch_app_del(channel_type, app_id, deleted)` 消除路由歧义；默认严禁跨租户共享（`platform_shared = 0`），仅允许平台租户 `tenant_id = 0` 显式开启 `platform_shared = 1`。运行期独立小程序态强锁定归属租户（携带不一致 `X-Tenant-Id` 抛 `127008`）；平台聚合态采纳有效 `X-Tenant-Id` 并以平台凭证代为换码，但会员与身份绑定严格落入目标商家租户。逻辑应用键统一为 `extmember:t{tenantId}:{appId}`。
+  2. **全局 `(channel_type, app_id)` 唯一与平台受控共享**：`ext_member_client` 的 `channel_type` 与 `app_id` 创建后锁定不可变，并施加全局未删唯一索引 `uk_ext_mem_cli_ch_app_del(channel_type, app_id, deleted)` 消除路由歧义；默认严禁跨租户共享（`platform_shared = 0`），仅允许平台租户 `tenant_id = 0` 显式开启 `platform_shared = 1`。运行期独立小程序态强锁定归属租户（携带不一致 `X-Tenant-Id` 抛 `127008`）；平台聚合态采纳有效 `X-Tenant-Id` 并以平台凭证代为换码，但会员与身份绑定严格落入目标商家租户。逻辑应用键统一为 `extmember_t{tenantId}_{appId}`（因 `ateng-boot-wechat-mp` 禁止 `appKey` 含冒号 `:` 而采用下划线分隔）。
   3. **显式关闭自动装配默认启用风险**：因 `ateng-boot-wechat-mp` 的 `@ConfigurationProperties` 前缀为点分 `ateng.boot.wechat.mp` 且 `AtengWechatMpAutoConfiguration` 声明 `matchIfMissing = true`，由 `ExtMemberEnvironmentPostProcessor` 强制写入最低优先级默认值 `ateng.boot.wechat.mp.enabled = <ext.member.enabled>`（默认 `false`）、`fallback-to-default = false` 及环境隔离的 `token.key-prefix`。
 
 ### 2.2 会员物理隔离、无软删身份表、冲突拒绝不合并与确定性手机号加密

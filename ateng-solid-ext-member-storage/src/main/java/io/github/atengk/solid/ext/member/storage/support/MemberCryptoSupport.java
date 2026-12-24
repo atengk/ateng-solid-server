@@ -35,7 +35,7 @@ public final class MemberCryptoSupport {
      */
     public static final String CLIENT_MODE_PLATFORM_AGGREGATED = "PLATFORM_AGGREGATED";
 
-    private static final String LOGICAL_KEY_PREFIX = "extmember:t";
+    private static final String LOGICAL_KEY_PREFIX = "extmember_t";
     private static final Pattern PHONE_PATTERN = Pattern.compile("^1[3-9]\\d{9}$");
 
     private MemberCryptoSupport() {
@@ -118,7 +118,11 @@ public final class MemberCryptoSupport {
     }
 
     /**
-     * 构造底座 {@code WechatMpTemplate} 使用的租户隔离逻辑应用键：{@code extmember:t{tenantId}:{appId}}。
+     * 构造底座 {@code WechatMpTemplate} 使用的租户隔离逻辑应用键：{@code extmember_t{tenantId}_{appId}}。
+     * <p>
+     * 底座 {@code WechatMpAppConfig} 禁止 {@code appKey} 含空白、控制字符或冒号 {@code ':'}，
+     * 故采用下划线分隔；{@code tenantId} 为纯非负数字，解析时取首个下划线即可无歧义还原。
+     * </p>
      *
      * @param tenantId 所属租户主键
      * @param appId    微信小程序 AppID
@@ -131,11 +135,18 @@ public final class MemberCryptoSupport {
         if (!StringUtils.hasText(appId)) {
             throw new IllegalArgumentException("appId 不能为空");
         }
-        return LOGICAL_KEY_PREFIX + tenantId + ":" + appId.trim();
+        String trimmedAppId = appId.trim();
+        for (int i = 0; i < trimmedAppId.length(); i++) {
+            char ch = trimmedAppId.charAt(i);
+            if (Character.isWhitespace(ch) || Character.isISOControl(ch) || ch == ':') {
+                throw new IllegalArgumentException("appId 禁止包含空白、控制字符或冒号 ':'");
+            }
+        }
+        return LOGICAL_KEY_PREFIX + tenantId + "_" + trimmedAppId;
     }
 
     /**
-     * 解析逻辑应用键 {@code extmember:t{tenantId}:{appId}}。
+     * 解析逻辑应用键 {@code extmember_t{tenantId}_{appId}}。
      *
      * @param logicalKey 待解析键
      * @return 解析结果；格式不合法时返回 {@link Optional#empty()}
@@ -149,7 +160,7 @@ public final class MemberCryptoSupport {
             return Optional.empty();
         }
         String remainder = trimmed.substring(LOGICAL_KEY_PREFIX.length());
-        int sepIdx = remainder.indexOf(':');
+        int sepIdx = remainder.indexOf('_');
         if (sepIdx <= 0 || sepIdx >= remainder.length() - 1) {
             return Optional.empty();
         }
