@@ -1,0 +1,180 @@
+package io.github.atengk.solid.ext.member.storage.support;
+
+import io.github.atengk.boot.core.exception.BusinessException;
+import io.github.atengk.boot.mybatisplus.handler.EncryptTypeHandler;
+import io.github.atengk.solid.ext.member.api.result.ExtMemberResultCode;
+import org.springframework.util.StringUtils;
+
+import java.util.Optional;
+import java.util.regex.Pattern;
+
+/**
+ * 会员手机号归一化与确定性加密、终端密钥不可逆脱敏及微信逻辑应用键编解码工具。
+ * <p>
+ * MyBatis-Plus 默认条件构造器不触发字段 TypeHandler，所有 {@code eq(ExtMemberUser::getPhone, ...)}
+ * 与 {@code set(ExtMemberUser::getPhone, ...)} 必须显式传入 {@link #encryptPhoneForQuery(String)} 返回值。
+ * </p>
+ *
+ * @author Ateng
+ * @since 2026-12-24
+ */
+public final class MemberCryptoSupport {
+
+    /**
+     * 首期支持的终端应用渠道类型常量：微信小程序
+     */
+    public static final String CHANNEL_WECHAT_MP = "WECHAT_MP";
+
+    /**
+     * 独立小程序模式标识
+     */
+    public static final String CLIENT_MODE_STANDALONE = "STANDALONE";
+
+    /**
+     * 平台聚合共享模式标识
+     */
+    public static final String CLIENT_MODE_PLATFORM_AGGREGATED = "PLATFORM_AGGREGATED";
+
+    private static final String LOGICAL_KEY_PREFIX = "extmember:t";
+    private static final Pattern PHONE_PATTERN = Pattern.compile("^1[3-9]\\d{9}$");
+
+    private MemberCryptoSupport() {
+    }
+
+    /**
+     * 去除首尾空白并校验中国大陆 11 位手机号格式；合法返回归一化明文，非法抛出 {@code 127004}。
+     *
+     * @param rawPhone 原始手机号文本
+     * @return 归一化后的 11 位手机号
+     */
+    public static String requireValidPhone(String rawPhone) {
+        if (!StringUtils.hasText(rawPhone)) {
+            throw new BusinessException(ExtMemberResultCode.PHONE_INVALID);
+        }
+        String normalized = rawPhone.trim();
+        if (!PHONE_PATTERN.matcher(normalized).matches()) {
+            throw new BusinessException(ExtMemberResultCode.PHONE_INVALID);
+        }
+        return normalized;
+    }
+
+    /**
+     * 空白归一化手机号（纯空白转 {@code null}，避免空串撞唯一键）。
+     *
+     * @param rawPhone 原始手机号
+     * @return 归一化手机号或 {@code null}
+     */
+    public static String normalizePhoneOrNull(String rawPhone) {
+        if (!StringUtils.hasText(rawPhone)) {
+            return null;
+        }
+        String trimmed = rawPhone.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    /**
+     * 生成用于确定性加密列等值查询与 {@code LambdaUpdateWrapper#set} 的密文。
+     *
+     * @param rawPhone 原始或归一化手机号
+     * @return 确定性密文；输入为空或空白时返回 {@code null}
+     */
+    public static String encryptPhoneForQuery(String rawPhone) {
+        String normalized = normalizePhoneOrNull(rawPhone);
+        return normalized == null ? null : EncryptTypeHandler.encryptDeterministic(normalized);
+    }
+
+    /**
+     * 对敏感密钥生成不可逆掩码快照（长度大于等于 8 保留前 4 后 4，否则统一返回 {@code ****}）。
+     *
+     * @param secret 原始密钥
+     * @return 不可逆脱敏快照
+     */
+    public static String maskSecret(String secret) {
+        if (!StringUtils.hasText(secret)) {
+            return null;
+        }
+        String trimmed = secret.trim();
+        if (trimmed.length() < 8) {
+            return "****";
+        }
+        return trimmed.substring(0, 4) + "****" + trimmed.substring(trimmed.length() - 4);
+    }
+
+    /**
+     * 对手机号进行展示级脱敏（如 {@code 138****1234}）。
+     *
+     * @param phone 原始明文手机号
+     * @return 脱敏文本；空值返回 {@code null}
+     */
+    public static String maskPhone(String phone) {
+        String normalized = normalizePhoneOrNull(phone);
+        if (normalized == null) {
+            return null;
+        }
+        if (normalized.length() < 7) {
+            return "****";
+        }
+        return normalized.substring(0, 3) + "****" + normalized.substring(normalized.length() - 4);
+    }
+
+    /**
+     * 构造底座 {@code WechatMpTemplate} 使用的租户隔离逻辑应用键：{@code extmember:t{tenantId}:{appId}}。
+     *
+     * @param tenantId 所属租户主键
+     * @param appId    微信小程序 AppID
+     * @return 逻辑应用键
+     */
+    public static String buildLogicalAppKey(Long tenantId, String appId) {
+        if (tenantId == null || tenantId < 0) {
+            throw new IllegalArgumentException("tenantId 必须为非负整数");
+        }
+        if (!StringUtils.hasText(appId)) {
+            throw new IllegalArgumentException("appId 不能为空");
+        }
+        return LOGICAL_KEY_PREFIX + tenantId + ":" + appId.trim();
+    }
+
+    /**
+     * 解析逻辑应用键 {@code extmember:t{tenantId}:{appId}}。
+     *
+     * @param logicalKey 待解析键
+     * @return 解析结果；格式不合法时返回 {@link Optional#empty()}
+     */
+    public static Optional<ParsedAppKey> parseLogicalAppKey(String logicalKey) {
+        if (!StringUtils.hasText(logicalKey)) {
+            return Optional.empty();
+        }
+        String trimmed = logicalKey.trim();
+        if (!trimmed.startsWith(LOGICAL_KEY_PREFIX)) {
+            return Optional.empty();
+        }
+        String remainder = trimmed.substring(LOGICAL_KEY_PREFIX.length());
+        int sepIdx = remainder.indexOf(':');
+        if (sepIdx <= 0 || sepIdx >= remainder.length() - 1) {
+            return Optional.empty();
+        }
+        String tenantPart = remainder.substring(0, sepIdx);
+        String appIdPart = remainder.substring(sepIdx + 1).trim();
+        if (!StringUtils.hasText(appIdPart)) {
+            return Optional.empty();
+        }
+        try {
+            long tenantId = Long.parseLong(tenantPart);
+            if (tenantId < 0) {
+                return Optional.empty();
+            }
+            return Optional.of(new ParsedAppKey(tenantId, appIdPart));
+        } catch (NumberFormatException ex) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * 解析后的逻辑应用键载体。
+     *
+     * @param tenantId 归属租户主键
+     * @param appId    外部客户端 AppID
+     */
+    public record ParsedAppKey(Long tenantId, String appId) {
+    }
+}

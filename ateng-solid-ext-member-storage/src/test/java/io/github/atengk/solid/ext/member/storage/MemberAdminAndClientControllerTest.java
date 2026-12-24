@@ -1,0 +1,187 @@
+package io.github.atengk.solid.ext.member.storage;
+
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import io.github.atengk.boot.satoken.annotation.Anonymous;
+import io.github.atengk.boot.core.context.TenantContextHolder;
+import io.github.atengk.boot.core.exception.BusinessException;
+import io.github.atengk.boot.satoken.util.LoginHelper;
+import io.github.atengk.boot.wechat.mp.model.WechatMpQrCodeResult;
+import io.github.atengk.boot.wechat.mp.template.WechatMpTemplate;
+import io.github.atengk.solid.common.constant.SolidConstants;
+import io.github.atengk.solid.ext.member.api.result.ExtMemberResultCode;
+import io.github.atengk.solid.ext.member.storage.controller.MemberAdminController;
+import io.github.atengk.solid.ext.member.storage.controller.MemberClientAdminController;
+import io.github.atengk.solid.ext.member.storage.entity.ExtMemberClient;
+import io.github.atengk.solid.ext.member.storage.entity.ExtMemberIdentity;
+import io.github.atengk.solid.ext.member.storage.entity.ExtMemberUser;
+import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberClientMapper;
+import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberIdentityMapper;
+import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberUserMapper;
+import io.github.atengk.solid.ext.member.storage.request.MemberClientCreateRequest;
+import io.github.atengk.solid.ext.member.storage.request.MemberClientQrCodeRequest;
+import io.github.atengk.solid.ext.member.storage.request.MemberClientUpdateRequest;
+import io.github.atengk.solid.ext.member.storage.request.MemberStatusUpdateRequest;
+import io.github.atengk.solid.ext.member.storage.service.MemberAdminService;
+import io.github.atengk.solid.ext.member.storage.service.MemberClientAdminService;
+import io.github.atengk.solid.ext.member.storage.support.MemberWechatEvictSupport;
+import io.github.atengk.solid.ext.member.storage.vo.MemberClientProbeVO;
+import io.github.atengk.solid.ext.member.storage.vo.MemberClientVO;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+
+import java.lang.reflect.Method;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * 后台 14 个会员与终端应用治理端点鉴权注解、全端强退、只写掩码留空不覆盖、有绑定禁删与实时小程序码流单元测试。
+ *
+ * @author Ateng
+ * @since 2026-12-24
+ */
+class MemberAdminAndClientControllerTest {
+
+    @BeforeAll
+    static void initTableInfos() {
+        MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
+        for (Class<?> entity : List.of(ExtMemberUser.class, ExtMemberIdentity.class, ExtMemberClient.class)) {
+            if (TableInfoHelper.getTableInfo(entity) == null) {
+                TableInfoHelper.initTableInfo(assistant, entity);
+            }
+        }
+    }
+
+    @AfterEach
+    void tearDown() {
+        TenantContextHolder.clear();
+    }
+
+    @Test
+    @DisplayName("14 个后台端点必须零 @Anonymous 且全部声明 @SaCheckPermission")
+    void shouldProtectAll14AdminEndpointsWithPermissionsAndZeroAnonymous() {
+        int totalEndpoints = 0;
+        for (Class<?> controller : List.of(MemberAdminController.class, MemberClientAdminController.class)) {
+            assertThat(controller.isAnnotationPresent(Anonymous.class)).isFalse();
+            for (Method method : controller.getDeclaredMethods()) {
+                assertThat(method.isAnnotationPresent(Anonymous.class)).isFalse();
+                assertThat(method.isAnnotationPresent(SaCheckPermission.class))
+                        .as("端点 %s.%s 必须标注 @SaCheckPermission", controller.getSimpleName(), method.getName())
+                        .isTrue();
+                totalEndpoints++;
+            }
+        }
+        assertThat(totalEndpoints).isEqualTo(14);
+    }
+
+    @Test
+    @DisplayName("停用或强退会员应当立即调用 LoginHelper.kickoutByLoginType 踢除全部 app 设备会话")
+    void shouldKickoutAllAppSessionsOnDisableOrKickout() {
+        ExtMemberUserMapper userMapper = mock(ExtMemberUserMapper.class);
+        ExtMemberIdentityMapper identityMapper = mock(ExtMemberIdentityMapper.class);
+        ExtMemberUser member = new ExtMemberUser();
+        member.setId(9001L);
+        member.setTenantId(2001L);
+        member.setStatus(0);
+        when(userMapper.selectOne(any())).thenReturn(member);
+        when(identityMapper.selectList(any())).thenReturn(List.of());
+
+        TenantContextHolder.setTenantId(2001L);
+        MemberAdminService adminService = new MemberAdminService(userMapper, identityMapper, null);
+        MemberStatusUpdateRequest disableReq = new MemberStatusUpdateRequest();
+        disableReq.setStatus(1);
+
+        try (MockedStatic<LoginHelper> helper = Mockito.mockStatic(LoginHelper.class)) {
+            helper.when(() -> LoginHelper.buildCompositeLoginId("2001", "9001")).thenReturn("2001:9001");
+            adminService.updateMemberStatus(9001L, disableReq);
+            helper.verify(() -> LoginHelper.kickoutByLoginType(SolidConstants.APP_LOGIN_TYPE, "2001:9001"));
+        }
+    }
+
+    @Test
+    @DisplayName("终端应用管理应当拦截非平台共享(127009)、保留空密钥原密文、有绑定禁删(127010)、脱敏探活与实时 PNG 流")
+    void shouldEnforceClientGovernanceRulesProbeAndQrCodeStream() {
+        ExtMemberClientMapper clientMapper = mock(ExtMemberClientMapper.class);
+        ExtMemberIdentityMapper identityMapper = mock(ExtMemberIdentityMapper.class);
+        WechatMpTemplate template = mock(WechatMpTemplate.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<WechatMpTemplate> templateProvider = mock(ObjectProvider.class);
+        when(templateProvider.getIfAvailable()).thenReturn(template);
+        MemberWechatEvictSupport evictSupport = new MemberWechatEvictSupport(templateProvider);
+        MemberClientAdminService clientService =
+                new MemberClientAdminService(clientMapper, identityMapper, evictSupport, templateProvider, null);
+
+        // 1. 非平台租户禁止设 platformShared=1
+        TenantContextHolder.setTenantId(2001L);
+        MemberClientCreateRequest sharedReq = new MemberClientCreateRequest();
+        sharedReq.setChannelType("WECHAT_MP");
+        sharedReq.setClientName("非法共享");
+        sharedReq.setAppId("wx2001");
+        sharedReq.setAppSecret("secret123456");
+        sharedReq.setPlatformShared(1);
+        assertThatThrownBy(() -> clientService.createClient(sharedReq))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(ExtMemberResultCode.CLIENT_PLATFORM_SHARED_FORBIDDEN.getCode());
+
+        // 2. 编辑留空 appSecret 不覆盖原密文与掩码
+        ExtMemberClient existing = new ExtMemberClient();
+        existing.setId(55L);
+        existing.setTenantId(2001L);
+        existing.setChannelType("WECHAT_MP");
+        existing.setAppId("wx2001");
+        existing.setClientName("门店A小程序");
+        existing.setSecretConfigJson("{\"appSecret\":\"old-secret-8888\"}");
+        existing.setSecretMasked("old-****8888");
+        existing.setPlatformShared(0);
+        existing.setIsDefault(0);
+        existing.setStatus(0);
+        when(clientMapper.selectOne(any())).thenReturn(existing);
+
+        MemberClientUpdateRequest updateReq = new MemberClientUpdateRequest();
+        updateReq.setClientName("门店A新名");
+        updateReq.setAppSecret("   ");
+        MemberClientVO updated = clientService.updateClient(55L, updateReq);
+        assertThat(updated.getSecretMasked()).isEqualTo("old-****8888");
+        verify(template).evictConfig("extmember:t2001:wx2001", true);
+
+        // 3. 存在绑定身份禁止删除 -> 127010
+        when(identityMapper.selectCount(any())).thenReturn(3L);
+        assertThatThrownBy(() -> clientService.deleteClient(55L))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(ExtMemberResultCode.CLIENT_HAS_IDENTITIES.getCode());
+
+        // 4. 探活成功不暴露 accessToken
+        when(template.forceRefreshAccessToken("extmember:t2001:wx2001")).thenReturn("super-secret-access-token");
+        MemberClientProbeVO probe = clientService.probeClient(55L);
+        assertThat(probe.isSuccess()).isTrue();
+        assertThat(probe.getMessage()).doesNotContain("super-secret-access-token");
+
+        // 5. 小程序码接口返回 image/png 字节流
+        byte[] png = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47};
+        when(template.getUnlimitedQrCode(Mockito.eq("extmember:t2001:wx2001"), any()))
+                .thenReturn(new WechatMpQrCodeResult(png, "image/png"));
+        MemberClientAdminController controller = new MemberClientAdminController(clientService);
+        MemberClientQrCodeRequest qrReq = new MemberClientQrCodeRequest();
+        qrReq.setScene("m=1");
+        ResponseEntity<byte[]> response = controller.qrcode(55L, qrReq);
+        assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.IMAGE_PNG);
+        assertThat(response.getBody()).isEqualTo(png);
+    }
+}
