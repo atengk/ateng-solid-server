@@ -397,13 +397,13 @@ class MallCatalogAndPublicBrowseUnitTest {
 
         mockMvc.perform(get("/app/mall/public/home").header(SolidConstants.TENANT_HEADER_NAME, "2002"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(0));
+                .andExpect(jsonPath("$.code").value(200));
 
         mockMvc.perform(post("/admin/ext/mall/banners")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"主图\",\"imageUrl\":\"public/0/mall/banner/a.png\",\"linkType\":\"NONE\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(0));
+                .andExpect(jsonPath("$.code").value(200));
     }
 
     private static MallProductSaveRequest buildSingleProductRequest(String coverKey, BigDecimal price) {
