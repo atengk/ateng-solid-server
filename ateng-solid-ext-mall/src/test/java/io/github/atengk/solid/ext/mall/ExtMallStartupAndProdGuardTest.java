@@ -20,7 +20,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * {@link ExtMallStartupAndProdGuard} 全环境前置 {@code ext-member} 与生产环境三项硬熔断单元测试。
+ * {@link ExtMallStartupAndProdGuard} 全环境前置 {@code ext-member} 与生产环境四项硬熔断单元测试。
  *
  * @author Ateng
  * @since 2026-12-25
@@ -78,10 +78,18 @@ class ExtMallStartupAndProdGuardTest {
                 memberDescriptorProvider("member"),
                 emptyMpPropsProvider()
         ).validate()).doesNotThrowAnyException();
+
+        props.setOrderExpireSecondsOverride(25);
+        assertThatCode(() -> new ExtMallStartupAndProdGuard(
+                props, devEnv, new DefaultListableBeanFactory(),
+                memberServiceProvider(mock(RemoteMemberService.class)),
+                memberDescriptorProvider("member"),
+                emptyMpPropsProvider()
+        ).validate()).doesNotThrowAnyException();
     }
 
     @Test
-    @DisplayName("生产环境启用 ext-mall 须强校加密主密钥合法、模拟支付双锁死与 StringRedisTemplate 可用")
+    @DisplayName("生产环境启用 ext-mall 须强校加密主密钥合法、模拟支付双锁死、禁用秒级超时覆写与 StringRedisTemplate 可用")
     void shouldEnforceProdCircuitBreakers() {
         SolidExtMallProperties props = new SolidExtMallProperties();
         props.setEnabled(true);
@@ -125,8 +133,17 @@ class ExtMallStartupAndProdGuardTest {
                 props, prodEnv, factoryWithRedis, memberSvc, memberDesc, emptyMpPropsProvider()
         ).validate()).isInstanceOf(IllegalStateException.class);
 
-        // 双锁死但缺失 StringRedisTemplate
+        // 双锁死但启用秒级超时覆写
         props.setAllowMockInProd(false);
+        props.setOrderExpireSecondsOverride(25);
+        assertThatThrownBy(() -> new ExtMallStartupAndProdGuard(
+                props, prodEnv, factoryWithRedis, memberSvc, memberDesc, emptyMpPropsProvider()
+        ).validate())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("order-expire-seconds-override");
+
+        // 恢复默认关闭但缺失 StringRedisTemplate
+        props.setOrderExpireSecondsOverride(0);
         assertThatThrownBy(() -> new ExtMallStartupAndProdGuard(
                 props, prodEnv, new DefaultListableBeanFactory(), memberSvc, memberDesc, emptyMpPropsProvider()
         ).validate()).isInstanceOf(IllegalStateException.class);

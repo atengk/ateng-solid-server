@@ -66,6 +66,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -382,6 +383,70 @@ class MallCartAddressAndOrderFlowUnitTest {
             }
         }
         assertThat(adminEndpoints).isEqualTo(5);
+    }
+
+    @Test
+    @DisplayName("非生产下单应在秒级超时覆写为 0 时按分钟计算，大于 0 时按秒级覆写计算过期时间")
+    void shouldUseSecondOverrideWhenCreatingOrderInNonProd() {
+        ExtMallOrderMapper orderMapper = mock(ExtMallOrderMapper.class);
+        ExtMallOrderItemMapper orderItemMapper = mock(ExtMallOrderItemMapper.class);
+        ExtMallSpuMapper spuMapper = mock(ExtMallSpuMapper.class);
+        ExtMallSkuMapper skuMapper = mock(ExtMallSkuMapper.class);
+        ExtMallCartItemMapper cartMapper = mock(ExtMallCartItemMapper.class);
+        ExtMallAddressMapper addressMapper = mock(ExtMallAddressMapper.class);
+        ExtMallAfterSaleMapper afterSaleMapper = mock(ExtMallAfterSaleMapper.class);
+
+        SolidExtMallProperties props = new SolidExtMallProperties();
+        MallMediaUrlResolver urlResolver = new MallMediaUrlResolver(emptyProvider(), emptyProvider(), props);
+        InMemoryMallOrderTokenStore tokenStore = new InMemoryMallOrderTokenStore();
+        MallOrderLifecycleService lifecycleService = new MallOrderLifecycleService(
+                orderMapper, orderItemMapper, skuMapper, spuMapper, emptyProvider(),
+                new MallLockSupport(new InMemoryMallDistributedLock()), props, new MockEnvironment(), null
+        );
+        MallOrderService orderService = new MallOrderService(
+                orderMapper, orderItemMapper, spuMapper, skuMapper, cartMapper, addressMapper, afterSaleMapper,
+                singleTenantGuard(), urlResolver, tokenStore, lifecycleService, props, null
+        );
+
+        ExtMallAddress addr = new ExtMallAddress();
+        addr.setId(10L);
+        addr.setReceiverName("张三");
+        addr.setReceiverPhone("13900139001");
+        addr.setProvinceName("浙江省");
+        addr.setCityName("杭州市");
+        addr.setDistrictName("西湖区");
+        addr.setDetailAddress("文三路 99 号");
+        when(addressMapper.selectOne(any())).thenReturn(addr);
+        when(spuMapper.selectOne(any())).thenReturn(onSaleSpu(30L));
+        when(skuMapper.selectOne(any())).thenReturn(activeSku(301L, 30L, new BigDecimal("50.00"), 10));
+        when(skuMapper.deductStockAtomically(anyLong(), anyLong(), anyInt())).thenReturn(1);
+
+        MallOrderCreateRequest minuteReq = new MallOrderCreateRequest();
+        minuteReq.setSource("DIRECT_BUY");
+        minuteReq.setSkuId(301L);
+        minuteReq.setQty(1);
+        minuteReq.setAddressId(10L);
+        minuteReq.setClientOrderToken("TOKEN-EXPIRE-MIN");
+        LocalDateTime beforeMin = LocalDateTime.now();
+        MallOrderVO minuteOrder = orderService.createOrder(0L, 100L, minuteReq);
+        LocalDateTime afterMin = LocalDateTime.now();
+        assertThat(minuteOrder.getExpireTime())
+                .isAfterOrEqualTo(beforeMin.plusMinutes(30))
+                .isBeforeOrEqualTo(afterMin.plusMinutes(30));
+
+        props.setOrderExpireSecondsOverride(25);
+        MallOrderCreateRequest secondReq = new MallOrderCreateRequest();
+        secondReq.setSource("DIRECT_BUY");
+        secondReq.setSkuId(301L);
+        secondReq.setQty(1);
+        secondReq.setAddressId(10L);
+        secondReq.setClientOrderToken("TOKEN-EXPIRE-SEC");
+        LocalDateTime beforeSec = LocalDateTime.now();
+        MallOrderVO secondOrder = orderService.createOrder(0L, 100L, secondReq);
+        LocalDateTime afterSec = LocalDateTime.now();
+        assertThat(secondOrder.getExpireTime())
+                .isAfterOrEqualTo(beforeSec.plusSeconds(25))
+                .isBeforeOrEqualTo(afterSec.plusSeconds(25));
     }
 
     private static ExtMallSpu onSaleSpu(Long id) {

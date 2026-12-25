@@ -5,6 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.util.StringUtils;
 
 import java.net.URI;
+import java.time.LocalDateTime;
 
 /**
  * 精简示范精品商城（{@code ext-mall}）强类型配置属性（前缀 {@code ateng.solid.ext.mall}，默认全关）。
@@ -20,6 +21,16 @@ public class SolidExtMallProperties {
      * 默认未支付订单超时关闭分钟数
      */
     public static final int DEFAULT_ORDER_EXPIRE_MINUTES = 30;
+
+    /**
+     * 非生产秒级超时覆写允许的最小值（秒）
+     */
+    public static final int MIN_ORDER_EXPIRE_SECONDS_OVERRIDE = 5;
+
+    /**
+     * 非生产秒级超时覆写允许的最大值（秒）
+     */
+    public static final int MAX_ORDER_EXPIRE_SECONDS_OVERRIDE = 3600;
 
     /**
      * 默认发货后自动确认收货天数
@@ -65,6 +76,11 @@ public class SolidExtMallProperties {
      * 未支付订单超时关闭分钟数（有效范围 [5, 1440]）
      */
     private int orderExpireMinutes = DEFAULT_ORDER_EXPIRE_MINUTES;
+
+    /**
+     * 非生产秒级超时覆写（0 表示关闭并沿用 orderExpireMinutes；正数夹紧 [5, 3600] 秒；生产启动期硬熔断）
+     */
+    private int orderExpireSecondsOverride = 0;
 
     /**
      * 发货后无在途售后自动确认收货天数（0 表示关闭，有效范围 [0, 90]）
@@ -127,6 +143,35 @@ public class SolidExtMallProperties {
      */
     public void setOrderExpireMinutes(int orderExpireMinutes) {
         this.orderExpireMinutes = Math.min(1440, Math.max(5, orderExpireMinutes));
+    }
+
+    /**
+     * 设置非生产秒级超时覆写值：负数与 0 归一化为 0（关闭），正数夹紧至 {@code [5, 3600]} 秒。
+     *
+     * @param orderExpireSecondsOverride 原始秒级覆写值
+     */
+    public void setOrderExpireSecondsOverride(int orderExpireSecondsOverride) {
+        if (orderExpireSecondsOverride <= 0) {
+            this.orderExpireSecondsOverride = 0;
+            return;
+        }
+        this.orderExpireSecondsOverride = Math.min(
+                MAX_ORDER_EXPIRE_SECONDS_OVERRIDE,
+                Math.max(MIN_ORDER_EXPIRE_SECONDS_OVERRIDE, orderExpireSecondsOverride)
+        );
+    }
+
+    /**
+     * 计算订单支付超时截止时间：仅在非生产显式配置秒级覆写（&gt; 0）时按秒累加，否则沿用分钟配置。
+     *
+     * @param createdAt 下单基准时间
+     * @return 过期截止时间
+     */
+    public LocalDateTime resolveOrderExpireTime(LocalDateTime createdAt) {
+        if (orderExpireSecondsOverride > 0) {
+            return createdAt.plusSeconds(orderExpireSecondsOverride);
+        }
+        return createdAt.plusMinutes(orderExpireMinutes);
     }
 
     /**

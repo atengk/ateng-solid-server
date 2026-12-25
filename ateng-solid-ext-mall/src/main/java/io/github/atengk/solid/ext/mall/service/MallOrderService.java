@@ -190,7 +190,9 @@ public class MallOrderService {
                 }
 
                 LocalDateTime now = LocalDateTime.now();
-                int expireMinutes = properties != null ? properties.getOrderExpireMinutes() : 30;
+                LocalDateTime expireTime = properties != null
+                        ? properties.resolveOrderExpireTime(now)
+                        : now.plusMinutes(SolidExtMallProperties.DEFAULT_ORDER_EXPIRE_MINUTES);
                 String orderNo = "MO" + IdWorker.getIdStr();
                 ExtMallOrder order = new ExtMallOrder();
                 order.setTenantId(tenantId);
@@ -207,7 +209,7 @@ public class MallOrderService {
                 order.setReceiverAddress(address.getDetailAddress());
                 order.setBuyerRemark(trimToNull(request.getBuyerRemark()));
                 order.setPayAnomaly(0);
-                order.setExpireTime(now.plusMinutes(expireMinutes));
+                order.setExpireTime(expireTime);
                 orderMapper.insert(order);
 
                 List<ExtMallOrderItem> orderItems = new ArrayList<>(sortedLines.size());

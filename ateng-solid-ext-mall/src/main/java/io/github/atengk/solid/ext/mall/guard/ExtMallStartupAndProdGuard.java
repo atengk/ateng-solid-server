@@ -20,7 +20,7 @@ import java.util.Locale;
 /**
  * 精简示范精品商城（{@code ext-mall}）启动期 Fail-Fast 安全守卫：
  * 全环境强校验前置 {@code ext-member} 与 {@link RemoteMemberService} 已就绪，
- * 生产环境额外强制校验字段加密主密钥、模拟支付双锁死与 {@code StringRedisTemplate} 已装配。
+ * 生产环境额外强制校验字段加密主密钥、模拟支付双锁死、禁用秒级超时覆写与 {@code StringRedisTemplate} 已装配。
  *
  * @author Ateng
  * @since 2026-12-25
@@ -47,7 +47,7 @@ public class ExtMallStartupAndProdGuard implements SmartInitializingSingleton {
     }
 
     /**
-     * 在扩展启用态执行全环境前置依赖强校验与生产环境三项硬熔断校验，失败立即阻断启动。
+     * 在扩展启用态执行全环境前置依赖强校验与生产环境四项硬熔断校验，失败立即阻断启动。
      */
     public void validate() {
         if (properties == null || !properties.isEnabled()) {
@@ -61,6 +61,11 @@ public class ExtMallStartupAndProdGuard implements SmartInitializingSingleton {
         if (properties.isMockPayEnabled() || properties.isAllowMockInProd()) {
             throw new IllegalStateException(
                     "生产环境启用 ext-mall 严禁开启 mock-pay-enabled 或 allow-mock-in-prod"
+            );
+        }
+        if (properties.getOrderExpireSecondsOverride() > 0) {
+            throw new IllegalStateException(
+                    "生产环境启用 ext-mall 严禁配置 order-expire-seconds-override"
             );
         }
         if (!hasBeanOfType(STRING_REDIS_TEMPLATE_CLASS)) {
