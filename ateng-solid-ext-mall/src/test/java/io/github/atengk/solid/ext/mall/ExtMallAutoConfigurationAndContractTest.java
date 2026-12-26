@@ -5,10 +5,19 @@ import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
 import io.github.atengk.solid.ext.mall.autoconfigure.ExtMallAutoConfiguration;
 import io.github.atengk.solid.ext.mall.enums.ExtMallResultCode;
 import io.github.atengk.solid.ext.mall.properties.SolidExtMallProperties;
+import io.github.atengk.solid.ext.mall.support.InMemoryMallDistributedLock;
+import io.github.atengk.solid.ext.mall.support.InMemoryMallOrderTokenStore;
+import io.github.atengk.solid.ext.mall.support.MallDistributedLock;
+import io.github.atengk.solid.ext.mall.support.MallOrderTokenStore;
+import io.github.atengk.solid.ext.mall.support.RedisMallDistributedLock;
+import io.github.atengk.solid.ext.mall.support.RedisMallOrderTokenStore;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
 import java.time.LocalDateTime;
 import java.util.Arrays;
@@ -17,6 +26,7 @@ import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 /**
  * {@link ExtMallAutoConfiguration} 条件装配、{@link ExtMallResultCode} 号段与 {@link SolidExtMallProperties} 默认值测试。
@@ -122,5 +132,28 @@ class ExtMallAutoConfigurationAndContractTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> props.setPublicBaseUrl("ftp://cdn.example.com"))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("延迟探测 StringRedisTemplate 应在有 Redis 时装配分布式实现，无 Redis 时降级内存且不含嵌套 @Configuration")
+    void shouldSelectRedisOrInMemoryMallInfraLazilyWithoutNestedConfiguration() {
+        boolean hasNestedConfig = Arrays.stream(ExtMallAutoConfiguration.class.getDeclaredClasses())
+                .anyMatch(cls -> cls.isAnnotationPresent(Configuration.class));
+        assertThat(hasNestedConfig).isFalse();
+
+        ExtMallAutoConfiguration config = new ExtMallAutoConfiguration();
+
+        DefaultListableBeanFactory factoryWithRedis = new DefaultListableBeanFactory();
+        factoryWithRedis.registerSingleton("stringRedisTemplate", mock(StringRedisTemplate.class));
+        MallDistributedLock redisLock = config.mallDistributedLock(factoryWithRedis);
+        MallOrderTokenStore redisTokenStore = config.mallOrderTokenStore(factoryWithRedis);
+        assertThat(redisLock).isInstanceOf(RedisMallDistributedLock.class);
+        assertThat(redisTokenStore).isInstanceOf(RedisMallOrderTokenStore.class);
+
+        DefaultListableBeanFactory factoryWithoutRedis = new DefaultListableBeanFactory();
+        MallDistributedLock memLock = config.mallDistributedLock(factoryWithoutRedis);
+        MallOrderTokenStore memTokenStore = config.mallOrderTokenStore(factoryWithoutRedis);
+        assertThat(memLock).isInstanceOf(InMemoryMallDistributedLock.class);
+        assertThat(memTokenStore).isInstanceOf(InMemoryMallOrderTokenStore.class);
     }
 }

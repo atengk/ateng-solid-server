@@ -59,21 +59,20 @@ import io.github.atengk.solid.ext.mall.support.RedisMallOrderTokenStore;
 import io.github.atengk.solid.ext.member.api.service.RemoteMemberService;
 import io.github.atengk.solid.system.api.service.RemoteExtensionService;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
+import lombok.extern.slf4j.Slf4j;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.util.ClassUtils;
 
 import java.time.Clock;
 
@@ -87,9 +86,11 @@ import java.time.Clock;
  * @author Ateng
  * @since 2026-12-25
  */
+@Slf4j
 @AutoConfiguration(
         afterName = {
                 "org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration",
+                "io.github.atengk.boot.redis.autoconfigure.AtengRedisAutoConfiguration",
                 "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration",
                 "io.github.atengk.solid.ext.member.storage.autoconfigure.ExtMemberStorageAutoConfiguration"
         }
@@ -116,6 +117,9 @@ public class ExtMallAutoConfiguration {
      * 扩展唯一标识
      */
     public static final String EXTENSION_ID = "mall";
+
+    private static final String STRING_REDIS_TEMPLATE_CLASS =
+            "org.springframework.data.redis.core.StringRedisTemplate";
 
     /**
      * 商城扩展独立 Flyway 迁移执行顺位（270）
@@ -332,37 +336,62 @@ public class ExtMallAutoConfiguration {
     }
 
     /**
-     * Redis 存在时优先装配分布式锁与订单防重令牌存储（隔离可选依赖防无 Redis 类加载异常）。
+     * 在 Bean 实例化阶段延迟探测 {@code StringRedisTemplate}，
+     * 避免宿主全包 {@code @ComponentScan} 提前解析嵌套 {@code @Configuration} 导致误降级内存锁。
+     *
+     * @param beanFactory 容器 Bean 工厂
+     * @return Redis 分布式锁或单机内存锁降级实现
      */
-    @Configuration(proxyBeanMethods = false)
-    @ConditionalOnClass(StringRedisTemplate.class)
-    static class RedisMallInfraConfiguration {
-
-        @Bean
-        @ConditionalOnBean(StringRedisTemplate.class)
-        @ConditionalOnMissingBean(MallDistributedLock.class)
-        public MallDistributedLock redisMallDistributedLock(StringRedisTemplate stringRedisTemplate) {
-            return new RedisMallDistributedLock(stringRedisTemplate);
-        }
-
-        @Bean
-        @ConditionalOnBean(StringRedisTemplate.class)
-        @ConditionalOnMissingBean(MallOrderTokenStore.class)
-        public MallOrderTokenStore redisMallOrderTokenStore(StringRedisTemplate stringRedisTemplate) {
-            return new RedisMallOrderTokenStore(stringRedisTemplate);
-        }
-    }
-
     @Bean
     @ConditionalOnMissingBean(MallDistributedLock.class)
-    public MallDistributedLock inMemoryMallDistributedLock() {
+    public MallDistributedLock mallDistributedLock(ListableBeanFactory beanFactory) {
+        if (ClassUtils.isPresent(STRING_REDIS_TEMPLATE_CLASS, ExtMallAutoConfiguration.class.getClassLoader())) {
+            MallDistributedLock redisLock = RedisMallInfraFactory.createLockIfAvailable(beanFactory);
+            if (redisLock != null) {
+                log.info("ext-mall 检测到 StringRedisTemplate，已激活分布式 Redis 锁 (RedisMallDistributedLock)");
+                return redisLock;
+            }
+        }
+        log.warn("ext-mall 未检测到 StringRedisTemplate，已降级为单机内存锁 (InMemoryMallDistributedLock)");
         return new InMemoryMallDistributedLock();
     }
 
+    /**
+     * 在 Bean 实例化阶段延迟探测 {@code StringRedisTemplate}，
+     * 避免宿主全包 {@code @ComponentScan} 提前解析嵌套 {@code @Configuration} 导致误降级内存防重令牌存储。
+     *
+     * @param beanFactory 容器 Bean 工厂
+     * @return Redis 分布式防重令牌存储或单机内存降级实现
+     */
     @Bean
     @ConditionalOnMissingBean(MallOrderTokenStore.class)
-    public MallOrderTokenStore inMemoryMallOrderTokenStore() {
+    public MallOrderTokenStore mallOrderTokenStore(ListableBeanFactory beanFactory) {
+        if (ClassUtils.isPresent(STRING_REDIS_TEMPLATE_CLASS, ExtMallAutoConfiguration.class.getClassLoader())) {
+            MallOrderTokenStore redisStore = RedisMallInfraFactory.createTokenStoreIfAvailable(beanFactory);
+            if (redisStore != null) {
+                log.info("ext-mall 检测到 StringRedisTemplate，已激活分布式 Redis 订单防重令牌存储 (RedisMallOrderTokenStore)");
+                return redisStore;
+            }
+        }
+        log.warn("ext-mall 未检测到 StringRedisTemplate，已降级为单机内存订单防重令牌存储 (InMemoryMallOrderTokenStore)");
         return new InMemoryMallOrderTokenStore();
+    }
+
+    private static final class RedisMallInfraFactory {
+
+        private static MallDistributedLock createLockIfAvailable(ListableBeanFactory beanFactory) {
+            org.springframework.data.redis.core.StringRedisTemplate template =
+                    beanFactory.getBeanProvider(org.springframework.data.redis.core.StringRedisTemplate.class)
+                            .getIfAvailable();
+            return template != null ? new RedisMallDistributedLock(template) : null;
+        }
+
+        private static MallOrderTokenStore createTokenStoreIfAvailable(ListableBeanFactory beanFactory) {
+            org.springframework.data.redis.core.StringRedisTemplate template =
+                    beanFactory.getBeanProvider(org.springframework.data.redis.core.StringRedisTemplate.class)
+                            .getIfAvailable();
+            return template != null ? new RedisMallOrderTokenStore(template) : null;
+        }
     }
 
     @Bean

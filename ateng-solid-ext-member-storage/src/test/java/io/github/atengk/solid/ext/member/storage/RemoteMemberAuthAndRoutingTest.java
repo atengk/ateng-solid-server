@@ -7,6 +7,7 @@ import io.github.atengk.boot.mybatisplus.handler.EncryptTypeHandler;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.ext.member.api.command.MockMemberLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.ResolveMemberBootConfigCommand;
 import io.github.atengk.solid.ext.member.api.dto.MemberBootConfigDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberSummaryDTO;
@@ -29,6 +30,7 @@ import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.mock.env.MockEnvironment;
 
@@ -39,6 +41,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -188,6 +192,65 @@ class RemoteMemberAuthAndRoutingTest {
         assertThat(list).hasSize(1);
         assertThat(list.getFirst().getMemberNo()).isEqualTo("M1");
         assertThat(service.findMemberOpenId(2001L, 1L, "WECHAT_MP", "wx1")).isEqualTo("o-1");
+    }
+
+    @Test
+    @DisplayName("同租户不同自定义手机号未显式传 openId 调用 loginByMock 应当派生互异脱敏 openId 避免唯一键冲突")
+    void shouldDeriveDistinctHashedOpenIdsForCustomMockPhones() {
+        ExtMemberUserMapper userMapper = mock(ExtMemberUserMapper.class);
+        ExtMemberIdentityMapper identityMapper = mock(ExtMemberIdentityMapper.class);
+        MemberTenantRouteResolver routeResolver = mock(MemberTenantRouteResolver.class);
+        SolidExtMemberProperties memberProps = new SolidExtMemberProperties();
+        memberProps.setMockLoginEnabled(true);
+
+        when(routeResolver.resolve(any(), any(), any(Boolean.class)))
+                .thenReturn(new MemberTenantRouteResolver.ResolvedRoute(
+                        true,
+                        2001L,
+                        "测试门店",
+                        null,
+                        MemberCryptoSupport.CLIENT_MODE_PLATFORM_AGGREGATED
+                ));
+        when(userMapper.selectOne(any())).thenReturn(null);
+        when(userMapper.insert(any(ExtMemberUser.class))).thenAnswer(inv -> {
+            ExtMemberUser entity = inv.getArgument(0);
+            entity.setId(entity.getNickname().contains("甲") ? 101L : 102L);
+            return 1;
+        });
+
+        RemoteMemberAuthServiceImpl authService = new RemoteMemberAuthServiceImpl(
+                userMapper,
+                identityMapper,
+                routeResolver,
+                null,
+                null,
+                memberProps,
+                new MockEnvironment(),
+                null
+        );
+
+        String phone1 = "13600001111";
+        String phone2 = "13600002222";
+        authService.loginByMock(MockMemberLoginCommand.builder()
+                .requestedTenantId("2001")
+                .phone(phone1)
+                .nickname("买家甲")
+                .build());
+        authService.loginByMock(MockMemberLoginCommand.builder()
+                .requestedTenantId("2001")
+                .phone(phone2)
+                .nickname("买家乙")
+                .build());
+
+        ArgumentCaptor<ExtMemberIdentity> captor = ArgumentCaptor.forClass(ExtMemberIdentity.class);
+        verify(identityMapper, times(2)).insert(captor.capture());
+        List<ExtMemberIdentity> inserted = captor.getAllValues();
+        String openId1 = inserted.get(0).getOpenId();
+        String openId2 = inserted.get(1).getOpenId();
+
+        assertThat(openId1).startsWith("mock-open-id-").doesNotContain(phone1);
+        assertThat(openId2).startsWith("mock-open-id-").doesNotContain(phone2);
+        assertThat(openId1).isNotEqualTo(openId2);
     }
 
     private static ExtMemberClient buildClient(Long tenantId, String appId, int shared, int status) {

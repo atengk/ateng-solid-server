@@ -27,6 +27,7 @@ import io.github.atengk.solid.system.api.dto.RecipientRoleOptionDTO;
 import io.github.atengk.solid.system.api.dto.RecipientUserDTO;
 import io.github.atengk.solid.system.api.dto.RouteMenuDTO;
 import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
+import io.github.atengk.solid.system.api.dto.TenantSummaryDTO;
 import io.github.atengk.solid.system.api.dto.UserContactAddressDTO;
 import io.github.atengk.solid.system.api.enums.ConfigTypeEnum;
 import io.github.atengk.solid.system.api.enums.DataScopeType;
@@ -101,7 +102,8 @@ class SystemApiContractTest {
                 "getTenantByCode",
                 "getTenantById",
                 "isTenantAvailable",
-                "listAvailableTenantIds"
+                "listAvailableTenantIds",
+                "listAvailableTenants"
         );
 
         assertThat(declaredMethodNames(RemotePermissionService.class)).containsExactlyInAnyOrder(
@@ -207,6 +209,7 @@ class SystemApiContractTest {
                 RecipientUserDTO.class.getName(),
                 RouteMenuDTO.class.getName(),
                 TenantAuthDTO.class.getName(),
+                TenantSummaryDTO.class.getName(),
                 UserContactAddressDTO.class.getName(),
                 LoginAuditCommand.class.getName(),
                 OperateAuditCommand.class.getName(),
@@ -408,6 +411,9 @@ class SystemApiContractTest {
         TenantAuthDTO deserializedExpiredTenant = roundTrip(expiredTenant);
         assertThat(deserializedExpiredTenant).isEqualTo(expiredTenant);
         assertThat(deserializedExpiredTenant.isAvailableAt(baseTime)).isFalse();
+
+        TenantSummaryDTO tenantSummary = new TenantSummaryDTO(2003L, "T2003", "公开门店摘要");
+        assertThat(roundTrip(tenantSummary)).isEqualTo(tenantSummary);
 
         LoginAuditCommand auditCmd = LoginAuditCommand.builder()
                 .eventId("evt-1")

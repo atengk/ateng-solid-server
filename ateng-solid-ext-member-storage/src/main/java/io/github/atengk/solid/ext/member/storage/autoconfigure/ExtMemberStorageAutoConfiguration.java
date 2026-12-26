@@ -29,24 +29,19 @@ import io.github.atengk.solid.ext.member.storage.support.MemberAvatarStorageHelp
 import io.github.atengk.solid.ext.member.storage.support.MemberAvatarUrlResolver;
 import io.github.atengk.solid.ext.member.storage.support.MemberTenantRouteResolver;
 import io.github.atengk.solid.ext.member.storage.support.MemberWechatEvictSupport;
-import io.github.atengk.solid.ext.member.storage.support.RedisReadOnlyMemberSmsOtpStore;
 import io.github.atengk.solid.system.api.service.RemoteExtensionService;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -161,23 +156,6 @@ public class ExtMemberStorageAutoConfiguration {
             SolidExtMemberProperties properties
     ) {
         return new MemberAvatarStorageHelper(storageOperationsProvider, memberAvatarUrlResolver, properties);
-    }
-
-    /**
-     * Cloud 微服务态（无 {@code ext-member-auth}）自动装配只读共享 Redis 短信核销存储；
-     * 单体态因 {@code afterName} 排在 {@code ExtMemberAuthAutoConfiguration} 之后，直接共享认证切片注册的 Bean。
-     */
-    @Configuration(proxyBeanMethods = false)
-    @ConditionalOnClass(StringRedisTemplate.class)
-    @ConditionalOnMissingClass("io.github.atengk.solid.ext.member.auth.autoconfigure.ExtMemberAuthAutoConfiguration")
-    static class ReadOnlySmsOtpStoreConfiguration {
-
-        @Bean
-        @ConditionalOnBean(StringRedisTemplate.class)
-        @ConditionalOnMissingBean(MemberSmsOtpStore.class)
-        public MemberSmsOtpStore redisReadOnlyMemberSmsOtpStore(StringRedisTemplate stringRedisTemplate) {
-            return new RedisReadOnlyMemberSmsOtpStore(stringRedisTemplate);
-        }
     }
 
     @Bean

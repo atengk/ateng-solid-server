@@ -34,7 +34,11 @@ import org.springframework.core.env.Environment;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
+import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -201,7 +205,7 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
                 : DEFAULT_MOCK_NICKNAME;
         String openId = command != null && StringUtils.hasText(command.getOpenId())
                 ? command.getOpenId().trim()
-                : DEFAULT_MOCK_OPEN_ID;
+                : (DEFAULT_MOCK_PHONE.equals(rawPhone) ? DEFAULT_MOCK_OPEN_ID : deriveMockOpenId(rawPhone));
         String clientIp = command != null ? trimToNull(command.getClientIp()) : null;
 
         return executeInTenantTx(tenantId, () -> {
@@ -517,6 +521,20 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
             }
             return transactionTemplate.execute(status -> action.get());
         });
+    }
+
+    /**
+     * 基于手机号 SHA-256 截断派生确定性脱敏 MOCK openId：
+     * 避免同租户多自定义演示手机号共用固定 openId 撞唯一键 {@code uk_ext_mem_id_open}，同时杜绝明文手机号进入索引列。
+     */
+    private static String deriveMockOpenId(String rawPhone) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(rawPhone.getBytes(StandardCharsets.UTF_8));
+            return "mock-open-id-" + HexFormat.of().formatHex(hash).substring(0, 16);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("JDK 缺少 SHA-256 摘要算法", ex);
+        }
     }
 
     private static String tail4(String value) {

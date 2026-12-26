@@ -9,7 +9,9 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -77,33 +79,39 @@ class ExtMemberFlywayDualDbMigrationTest {
             """;
 
     @Test
-    @DisplayName("H2 MODE=MySQL 下 V1.0.0 脚本须幂等执行、种子完整且允许多条 NULL 手机号")
+    @DisplayName("H2 MODE=MySQL 下 V1.0.0 与 V1.0.1 脚本须幂等执行、种子完整、图标对齐且允许多条 NULL 手机号")
     void shouldMigrateIdempotentlyOnH2MysqlMode() throws Exception {
         String url = "jdbc:h2:mem:ext_member_mysql;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
         verifyMigrationAndNullPhoneUniqueness(url, MINIMAL_SYS_MENU_MYSQL,
-                "db/migration/ext_member/mysql/V1.0.0__ext_member_init.sql");
+                "db/migration/ext_member/mysql/V1.0.0__ext_member_init.sql",
+                "db/migration/ext_member/mysql/V1.0.1__ext_member_menu_icons.sql");
     }
 
     @Test
-    @DisplayName("H2 MODE=PostgreSQL 下 V1.0.0 脚本须幂等执行、种子完整且允许多条 NULL 手机号")
+    @DisplayName("H2 MODE=PostgreSQL 下 V1.0.0 与 V1.0.1 脚本须幂等执行、种子完整、图标对齐且允许多条 NULL 手机号")
     void shouldMigrateIdempotentlyOnH2PostgresqlMode() throws Exception {
         String url = "jdbc:h2:mem:ext_member_pg;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
         verifyMigrationAndNullPhoneUniqueness(url, MINIMAL_SYS_MENU_PG,
-                "db/migration/ext_member/postgresql/V1.0.0__ext_member_init.sql");
+                "db/migration/ext_member/postgresql/V1.0.0__ext_member_init.sql",
+                "db/migration/ext_member/postgresql/V1.0.1__ext_member_menu_icons.sql");
     }
 
     private static void verifyMigrationAndNullPhoneUniqueness(
             String jdbcUrl,
             String sysMenuDdl,
-            String scriptPath
+            String initScriptPath,
+            String iconFixScriptPath
     ) throws Exception {
-        String migrationSql = new ClassPathResource(scriptPath).getContentAsString(StandardCharsets.UTF_8);
+        String migrationSql = new ClassPathResource(initScriptPath).getContentAsString(StandardCharsets.UTF_8);
+        String iconFixSql = new ClassPathResource(iconFixScriptPath).getContentAsString(StandardCharsets.UTF_8);
         try (Connection conn = DriverManager.getConnection(jdbcUrl, "sa", "");
              Statement stmt = conn.createStatement()) {
             stmt.execute(sysMenuDdl);
             // 连续执行两次校验幂等性
             executeSqlScript(stmt, migrationSql);
             executeSqlScript(stmt, migrationSql);
+            executeSqlScript(stmt, iconFixSql);
+            executeSqlScript(stmt, iconFixSql);
 
             Set<Long> menuIds = new HashSet<>();
             try (ResultSet rs = stmt.executeQuery("SELECT id, platform_only FROM sys_menu WHERE id BETWEEN 66000 AND 66999")) {
@@ -116,6 +124,18 @@ class ExtMemberFlywayDualDbMigrationTest {
                     66000L, 66100L, 66101L, 66102L, 66103L,
                     66200L, 66201L, 66202L, 66203L, 66204L, 66205L
             );
+
+            Map<Long, String> menuIcons = new HashMap<>();
+            try (ResultSet rs = stmt.executeQuery("SELECT id, icon FROM sys_menu WHERE id IN (66000, 66100, 66200)")) {
+                while (rs.next()) {
+                    menuIcons.put(rs.getLong("id"), rs.getString("icon"));
+                }
+            }
+            assertThat(menuIcons).containsExactlyInAnyOrderEntriesOf(Map.of(
+                    66000L, "Avatar",
+                    66100L, "UserFilled",
+                    66200L, "Cellphone"
+            ));
 
             // 验证多条 phone IS NULL 会员并发/连续插入不撞联合唯一索引
             stmt.executeUpdate("""

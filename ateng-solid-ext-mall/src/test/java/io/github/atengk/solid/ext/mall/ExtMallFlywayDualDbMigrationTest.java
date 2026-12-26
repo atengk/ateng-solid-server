@@ -9,7 +9,9 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -100,27 +102,34 @@ class ExtMallFlywayDualDbMigrationTest {
     );
 
     @Test
-    @DisplayName("H2 MODE=MySQL 下 V1.0.0 脚本须幂等执行、9 表齐全且无 locked_stock、24 条种子完整")
+    @DisplayName("H2 MODE=MySQL 下 V1.0.0 与 V1.0.1 脚本须幂等执行、9 表齐全且无 locked_stock、24 条种子完整且图标对齐")
     void shouldMigrateIdempotentlyOnH2MysqlMode() throws Exception {
         String url = "jdbc:h2:mem:ext_mall_mysql;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
-        verifyMigration(url, MINIMAL_SYS_MENU_MYSQL, "db/migration/ext_mall/mysql/V1.0.0__ext_mall_init.sql");
+        verifyMigration(url, MINIMAL_SYS_MENU_MYSQL,
+                "db/migration/ext_mall/mysql/V1.0.0__ext_mall_init.sql",
+                "db/migration/ext_mall/mysql/V1.0.1__ext_mall_menu_icons.sql");
     }
 
     @Test
-    @DisplayName("H2 MODE=PostgreSQL 下 V1.0.0 脚本须幂等执行、9 表齐全且无 locked_stock、24 条种子完整")
+    @DisplayName("H2 MODE=PostgreSQL 下 V1.0.0 与 V1.0.1 脚本须幂等执行、9 表齐全且无 locked_stock、24 条种子完整且图标对齐")
     void shouldMigrateIdempotentlyOnH2PostgresqlMode() throws Exception {
         String url = "jdbc:h2:mem:ext_mall_pg;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
-        verifyMigration(url, MINIMAL_SYS_MENU_PG, "db/migration/ext_mall/postgresql/V1.0.0__ext_mall_init.sql");
+        verifyMigration(url, MINIMAL_SYS_MENU_PG,
+                "db/migration/ext_mall/postgresql/V1.0.0__ext_mall_init.sql",
+                "db/migration/ext_mall/postgresql/V1.0.1__ext_mall_menu_icons.sql");
     }
 
-    private static void verifyMigration(String jdbcUrl, String sysMenuDdl, String scriptPath) throws Exception {
-        String migrationSql = new ClassPathResource(scriptPath).getContentAsString(StandardCharsets.UTF_8);
+    private static void verifyMigration(String jdbcUrl, String sysMenuDdl, String initScriptPath, String iconFixScriptPath) throws Exception {
+        String migrationSql = new ClassPathResource(initScriptPath).getContentAsString(StandardCharsets.UTF_8);
+        String iconFixSql = new ClassPathResource(iconFixScriptPath).getContentAsString(StandardCharsets.UTF_8);
         try (Connection conn = DriverManager.getConnection(jdbcUrl, "sa", "");
              Statement stmt = conn.createStatement()) {
             stmt.execute(sysMenuDdl);
             // 连续执行两次验证幂等性
             executeSqlScript(stmt, migrationSql);
             executeSqlScript(stmt, migrationSql);
+            executeSqlScript(stmt, iconFixSql);
+            executeSqlScript(stmt, iconFixSql);
 
             Set<String> tables = new HashSet<>();
             try (ResultSet rs = conn.getMetaData().getTables(null, null, "%", new String[]{"TABLE"})) {
@@ -146,6 +155,21 @@ class ExtMallFlywayDualDbMigrationTest {
                 }
             }
             assertThat(menuIds).containsExactlyInAnyOrderElementsOf(EXPECTED_MENU_IDS);
+
+            Map<Long, String> menuIcons = new HashMap<>();
+            try (ResultSet rs = stmt.executeQuery("SELECT id, icon FROM sys_menu WHERE id IN (67000, 67100, 67200, 67300, 67400, 67500)")) {
+                while (rs.next()) {
+                    menuIcons.put(rs.getLong("id"), rs.getString("icon"));
+                }
+            }
+            assertThat(menuIcons).containsExactlyInAnyOrderEntriesOf(Map.of(
+                    67000L, "ShoppingBag",
+                    67100L, "Picture",
+                    67200L, "Grid",
+                    67300L, "Goods",
+                    67400L, "Tickets",
+                    67500L, "RefreshLeft"
+            ));
 
             // 验证购物车 (tenant_id, member_id, sku_id) 联合唯一索引生效
             stmt.executeUpdate("""

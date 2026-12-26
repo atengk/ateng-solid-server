@@ -1,1 +1,2 @@
 io.github.atengk.solid.ext.member.storage.autoconfigure.ExtMemberStorageAutoConfiguration
+io.github.atengk.solid.ext.member.storage.autoconfigure.ExtMemberStorageReadOnlyOtpAutoConfiguration
