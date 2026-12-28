@@ -201,6 +201,67 @@ class PayMerchantConfigValidatorAndEvictTest {
         assertThat(new NamedMerchantRegistry(new PayProperties()).isFallbackToDefault()).isTrue();
     }
 
+    @Test
+    @DisplayName("WECHAT_PAY appPayAppId 应去空白保存、拦截非法格式，非微信渠道自动置空")
+    void shouldValidateWechatAppPayAppIdAndClearForNonWechatChannels() throws Exception {
+        KeyPair kp = generateRsaKeyPair();
+        PayMerchantConfigValidator validator = new PayMerchantConfigValidator(
+                new SolidExtPayProperties(), new MockEnvironment());
+
+        PayMerchantPublicConfig wechatPub = new PayMerchantPublicConfig();
+        wechatPub.setAppId("wxMain001");
+        wechatPub.setAppPayAppId("  wxAppPay_01.a-2  ");
+        wechatPub.setMchId("1900000001");
+        wechatPub.setMerchantSerialNumber("SERIAL001");
+        wechatPub.setVerifyMode("AUTO_CERT");
+
+        PayMerchantSecretConfig wechatSec = new PayMerchantSecretConfig();
+        wechatSec.setPrivateKeyPem(toPkcs8Pem(kp));
+        wechatSec.setApiV3Key(VALID_API_V3_KEY);
+
+        PayMerchantConfigValidator.ValidatedConfigs validWechat = validator.validateAndMerge(
+                PayChannelType.WECHAT_PAY, wechatPub, wechatSec, null, null, true);
+        assertThat(validWechat.publicConfig().getAppPayAppId()).isEqualTo("wxAppPay_01.a-2");
+
+        // 留空归 null
+        wechatPub.setAppPayAppId("   ");
+        PayMerchantConfigValidator.ValidatedConfigs blankWechat = validator.validateAndMerge(
+                PayChannelType.WECHAT_PAY, wechatPub, wechatSec, null, null, true);
+        assertThat(blankWechat.publicConfig().getAppPayAppId()).isNull();
+
+        // 非法字符与超长（>64）均抛出 126005
+        wechatPub.setAppPayAppId("_invalid_start");
+        assertThatThrownBy(() -> validator.validateAndMerge(
+                PayChannelType.WECHAT_PAY, wechatPub, wechatSec, null, null, true))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("code", ExtPayResultCode.PAY_CREDENTIAL_FORMAT_INVALID.getCode());
+
+        wechatPub.setAppPayAppId("w" + "a".repeat(64));
+        assertThatThrownBy(() -> validator.validateAndMerge(
+                PayChannelType.WECHAT_PAY, wechatPub, wechatSec, null, null, true))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("code", ExtPayResultCode.PAY_CREDENTIAL_FORMAT_INVALID.getCode());
+
+        // ALIPAY 自动置空
+        PayMerchantPublicConfig alipayPub = new PayMerchantPublicConfig();
+        alipayPub.setAppId("2021000000000001");
+        alipayPub.setAppPayAppId("wxShouldBeCleared");
+        alipayPub.setCertMode(false);
+        PayMerchantSecretConfig alipaySec = new PayMerchantSecretConfig();
+        alipaySec.setPrivateKey(toPkcs8Pem(kp));
+        alipaySec.setAlipayPublicKey(toX509PublicKeyPem(kp));
+        PayMerchantConfigValidator.ValidatedConfigs validAlipay = validator.validateAndMerge(
+                PayChannelType.ALIPAY, alipayPub, alipaySec, null, null, true);
+        assertThat(validAlipay.publicConfig().getAppPayAppId()).isNull();
+
+        // MOCK 自动置空
+        PayMerchantPublicConfig mockPub = new PayMerchantPublicConfig();
+        mockPub.setAppPayAppId("wxShouldBeCleared");
+        PayMerchantConfigValidator.ValidatedConfigs validMock = validator.validateAndMerge(
+                PayChannelType.MOCK, mockPub, new PayMerchantSecretConfig(), null, null, true);
+        assertThat(validMock.publicConfig().getAppPayAppId()).isNull();
+    }
+
     private static KeyPair generateRsaKeyPair() throws Exception {
         KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(2048);

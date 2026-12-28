@@ -2,8 +2,12 @@ package io.github.atengk.solid.ext.mall;
 
 import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.common.spi.member.MemberAccountDeletionGuard;
 import io.github.atengk.solid.ext.mall.autoconfigure.ExtMallAutoConfiguration;
 import io.github.atengk.solid.ext.mall.enums.ExtMallResultCode;
+import io.github.atengk.solid.ext.mall.guard.MallMemberAccountDeletionGuard;
+import io.github.atengk.solid.ext.mall.mapper.ExtMallAfterSaleMapper;
+import io.github.atengk.solid.ext.mall.mapper.ExtMallOrderMapper;
 import io.github.atengk.solid.ext.mall.properties.SolidExtMallProperties;
 import io.github.atengk.solid.ext.mall.support.InMemoryMallDistributedLock;
 import io.github.atengk.solid.ext.mall.support.InMemoryMallOrderTokenStore;
@@ -46,6 +50,7 @@ class ExtMallAutoConfigurationAndContractTest {
             assertThat(context).doesNotHaveBean(SolidExtensionDescriptor.class);
             assertThat(context).doesNotHaveBean(FlywayModuleRegistration.class);
             assertThat(context).doesNotHaveBean(ExtMallAutoConfiguration.class);
+            assertThat(context).doesNotHaveBean(MemberAccountDeletionGuard.class);
         });
     }
 
@@ -155,5 +160,16 @@ class ExtMallAutoConfigurationAndContractTest {
         MallOrderTokenStore memTokenStore = config.mallOrderTokenStore(factoryWithoutRedis);
         assertThat(memLock).isInstanceOf(InMemoryMallDistributedLock.class);
         assertThat(memTokenStore).isInstanceOf(InMemoryMallOrderTokenStore.class);
+    }
+
+    @Test
+    @DisplayName("ExtMallAutoConfiguration 应注册实现 MemberAccountDeletionGuard 的 MallMemberAccountDeletionGuard")
+    void shouldProvideMallMemberAccountDeletionGuard() {
+        ExtMallAutoConfiguration config = new ExtMallAutoConfiguration();
+        MallMemberAccountDeletionGuard guard = config.mallMemberAccountDeletionGuard(
+                mock(ExtMallOrderMapper.class),
+                mock(ExtMallAfterSaleMapper.class)
+        );
+        assertThat(guard).isInstanceOf(MemberAccountDeletionGuard.class);
     }
 }

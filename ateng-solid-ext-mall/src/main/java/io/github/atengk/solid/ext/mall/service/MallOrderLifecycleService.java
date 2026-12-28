@@ -29,11 +29,14 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -89,6 +92,38 @@ public class MallOrderLifecycleService {
             return false;
         }
         return !ExtMallStartupAndProdGuard.isProdProfileActive(environment) || properties.isAllowMockInProd();
+    }
+
+    /**
+     * 查询目标租户当前可用且已启用的支付渠道编码集合（与实际下单 {@code payMerchantCode} 路由同源）。
+     *
+     * @param tenantId 目标租户主键
+     * @return 可用支付渠道编码列表（无可用渠道时返回空不可变列表）
+     */
+    public List<String> listAvailablePayChannels(long tenantId) {
+        PayGatewayService gateway = payGatewayServiceProvider != null
+                ? payGatewayServiceProvider.getIfAvailable()
+                : null;
+        if (gateway == null || !gateway.isAvailable()) {
+            return List.of();
+        }
+        String merchantCode = properties != null && StringUtils.hasText(properties.getPayMerchantCode())
+                ? properties.getPayMerchantCode().trim()
+                : null;
+        List<PayChannelType> channels = gateway.listAvailableChannels(tenantId, merchantCode);
+        if (CollectionUtils.isEmpty(channels)) {
+            return List.of();
+        }
+        boolean forbidMock = ExtMallStartupAndProdGuard.isProdProfileActive(environment)
+                && (properties == null || !properties.isAllowMockInProd());
+        Set<String> deduplicated = new LinkedHashSet<>(channels.size());
+        for (PayChannelType channel : channels) {
+            if (channel == null || (forbidMock && channel == PayChannelType.MOCK)) {
+                continue;
+            }
+            deduplicated.add(channel.name());
+        }
+        return deduplicated.isEmpty() ? List.of() : List.copyOf(new ArrayList<>(deduplicated));
     }
 
     /**

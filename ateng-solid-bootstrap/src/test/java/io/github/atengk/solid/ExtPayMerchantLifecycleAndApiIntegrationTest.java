@@ -7,6 +7,7 @@ import io.github.atengk.boot.core.context.UserContextHolder;
 import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
 import io.github.atengk.boot.mybatisplus.context.DataPermissionContextHolder;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.common.spi.pay.PayChannelType;
 import io.github.atengk.solid.common.spi.pay.PayGatewayService;
 import io.github.atengk.solid.ext.pay.enums.ExtPayResultCode;
 import org.junit.jupiter.api.AfterEach;
@@ -109,11 +110,12 @@ class ExtPayMerchantLifecycleAndApiIntegrationTest {
             ObjectMapper mapper = ctx.getBean(ObjectMapper.class);
             String token = Spec4TestFixtures.loginAsSuperAdmin(mockMvc, mapper);
 
-            // 1. 新增 MOCK 商户并确认自动生成高熵密钥与 24 位令牌且不回传明文
+            // 1. 新增 MOCK 商户（携带无关 appPayAppId 应自动置空）并确认自动生成高熵密钥与 24 位令牌且不回传明文
             String createMockBody = mapper.writeValueAsString(Map.of(
                     "merchantName", "离线测试模拟商户",
                     "merchantCode", "mock-main",
                     "channelType", "MOCK",
+                    "publicConfig", Map.of("appPayAppId", "wxIgnoredOnMock"),
                     "isDefault", true,
                     "enabled", true
             ));
@@ -126,6 +128,8 @@ class ExtPayMerchantLifecycleAndApiIntegrationTest {
                     .andExpect(jsonPath("$.data.secretStatus.mockSecretConfigured").value(true))
                     .andReturn();
             JsonNode mockData = mapper.readTree(mockRes.getResponse().getContentAsString()).path("data");
+            JsonNode mockAppPayNode = mockData.path("publicConfig").path("appPayAppId");
+            assertThat(mockAppPayNode.isMissingNode() || mockAppPayNode.isNull()).isTrue();
             String mockId = mockData.path("id").asText();
             String firstNotifyUrl = mockData.path("notifyUrl").asText();
             assertThat(mockRes.getResponse().getContentAsString()).doesNotContain("mockSecret\":");
@@ -177,8 +181,10 @@ class ExtPayMerchantLifecycleAndApiIntegrationTest {
                     "merchantName", "微信直连测试",
                     "merchantCode", "wx-main",
                     "channelType", "WECHAT_PAY",
+                    "isDefault", true,
                     "publicConfig", Map.of(
                             "appId", "wx123",
+                            "appPayAppId", "wxAppPay001",
                             "mchId", "1900001",
                             "merchantSerialNumber", "SN1",
                             "verifyMode", "PUBLIC_KEY",
@@ -196,14 +202,28 @@ class ExtPayMerchantLifecycleAndApiIntegrationTest {
                             .content(wxBody))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.publicConfig.appPayAppId").value("wxAppPay001"))
                     .andExpect(jsonPath("$.data.secretStatus.wechatPayPublicKeyConfigured").value(true))
                     .andReturn();
             String wxId = mapper.readTree(wxRes.getResponse().getContentAsString()).path("data").path("id").asText();
+
+            mockMvc.perform(get("/admin/ext/pay/merchants/{id}", wxId)
+                            .header(ADMIN_TOKEN_HEADER, token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.publicConfig.appPayAppId").value("wxAppPay001"));
+
+            PayGatewayService gatewayService = ctx.getBean(PayGatewayService.class);
+            assertThat(gatewayService.listAvailableChannels(0L))
+                    .containsExactly(PayChannelType.WECHAT_PAY, PayChannelType.MOCK);
+            assertThat(gatewayService.listAvailableChannels(0L, "wx-main"))
+                    .containsExactly(PayChannelType.WECHAT_PAY);
 
             String switchBody = mapper.writeValueAsString(Map.of(
                     "merchantName", "微信直连测试-自动证书",
                     "publicConfig", Map.of(
                             "appId", "wx123",
+                            "appPayAppId", "wxAppPay002",
                             "mchId", "1900001",
                             "merchantSerialNumber", "SN1",
                             "verifyMode", "AUTO_CERT"
@@ -216,6 +236,7 @@ class ExtPayMerchantLifecycleAndApiIntegrationTest {
                             .content(switchBody))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.publicConfig.appPayAppId").value("wxAppPay002"))
                     .andExpect(jsonPath("$.data.secretStatus.privateKeyPemConfigured").value(true))
                     .andExpect(jsonPath("$.data.secretStatus.wechatPayPublicKeyConfigured").value(false));
 

@@ -20,6 +20,7 @@ import io.github.atengk.solid.ext.mall.controller.MallOrderController;
 import io.github.atengk.solid.ext.mall.controller.MallProductAdminController;
 import io.github.atengk.solid.ext.mall.controller.MallPublicController;
 import io.github.atengk.solid.ext.mall.guard.ExtMallStartupAndProdGuard;
+import io.github.atengk.solid.ext.mall.guard.MallMemberAccountDeletionGuard;
 import io.github.atengk.solid.ext.mall.listener.MallPayEventListener;
 import io.github.atengk.solid.ext.mall.mapper.ExtMallAddressMapper;
 import io.github.atengk.solid.ext.mall.mapper.ExtMallAfterSaleMapper;
@@ -641,5 +642,21 @@ public class ExtMallAutoConfiguration {
             MallAfterSaleLifecycleService mallAfterSaleLifecycleService
     ) {
         return new MallPayEventListener(mallOrderLifecycleService, mallAfterSaleLifecycleService);
+    }
+
+    /**
+     * 注册商城会员注销前置阻断守卫（仅按具体实现类去重，不独占 SPI 接口以便其他扩展并存）。
+     *
+     * @param orderMapper     订单主表 Mapper
+     * @param afterSaleMapper 售后单据 Mapper
+     * @return {@link MallMemberAccountDeletionGuard}
+     */
+    @Bean
+    @ConditionalOnMissingBean(MallMemberAccountDeletionGuard.class)
+    public MallMemberAccountDeletionGuard mallMemberAccountDeletionGuard(
+            ExtMallOrderMapper orderMapper,
+            ExtMallAfterSaleMapper afterSaleMapper
+    ) {
+        return new MallMemberAccountDeletionGuard(orderMapper, afterSaleMapper);
     }
 }

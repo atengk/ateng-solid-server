@@ -9,6 +9,9 @@ import io.github.atengk.solid.common.spi.pay.PayChannelType;
 import io.github.atengk.solid.common.spi.pay.PayGatewayService;
 import io.github.atengk.solid.common.spi.pay.PayMockConfirmCommand;
 import io.github.atengk.solid.common.spi.pay.PayMockConfirmResult;
+import io.github.atengk.solid.common.spi.pay.PayOrderDetailResult;
+import io.github.atengk.solid.common.spi.pay.PayOrderQueryCommand;
+import io.github.atengk.solid.common.spi.pay.PayOrderState;
 import io.github.atengk.solid.common.spi.pay.PayTradeScene;
 import io.github.atengk.solid.common.spi.pay.PayUnifiedOrderCommand;
 import io.github.atengk.solid.common.spi.pay.PayUnifiedOrderResult;
@@ -168,19 +171,35 @@ public class MallOrderPayService {
         long remainingSeconds = Math.max(1L, Duration.between(now, order.getExpireTime()).getSeconds());
         int expireMinutes = (int) Math.max(5L, (remainingSeconds + 59L) / 60L);
 
-        boolean switchingChannel = StringUtils.hasText(order.getPayOrderNo())
-                && !channel.name().equalsIgnoreCase(order.getPayChannel());
-        String idempotencyKey;
-        if (switchingChannel) {
-            boolean safe = lifecycleService.queryAndClosePayOrderSafely(
-                    tenantId, order.getPayOrderNo(), orderNo, "买家切换支付渠道"
-            );
-            if (!safe) {
-                throw new BusinessException(ExtMallResultCode.ORDER_STATE_NOT_ALLOWED, "订单已支付成功，无需重新发起支付");
+        String idempotencyKey = orderNo + ":" + channel.name() + ":" + tradeScene.name();
+        if (StringUtils.hasText(order.getPayOrderNo())) {
+            boolean switchingChannel = !channel.name().equalsIgnoreCase(order.getPayChannel());
+            if (switchingChannel) {
+                idempotencyKey = closeExistingAndBuildFreshIdempotencyKey(
+                        tenantId, order.getPayOrderNo(), orderNo, channel, tradeScene, "买家切换支付渠道"
+                );
+            } else {
+                // 同渠道重拉先做本地只读查单，避免误复用跨场景（如 JSAPI -> APP）或已关闭的旧支付单
+                PayOrderDetailResult existingPay = gateway.queryOrder(
+                        new PayOrderQueryCommand(tenantId, order.getPayOrderNo(), false)
+                );
+                boolean canReuseExisting = existingPay != null
+                        && existingPay.available()
+                        && existingPay.status() == PayOrderState.WAITING
+                        && (existingPay.channel() == null || existingPay.channel() == channel)
+                        && existingPay.tradeScene() == tradeScene;
+                if (!canReuseExisting) {
+                    String closeReason = (existingPay != null
+                            && existingPay.available()
+                            && existingPay.status() == PayOrderState.WAITING
+                            && existingPay.tradeScene() != tradeScene)
+                            ? "买家切换支付场景"
+                            : "重建商城支付单";
+                    idempotencyKey = closeExistingAndBuildFreshIdempotencyKey(
+                            tenantId, order.getPayOrderNo(), orderNo, channel, tradeScene, closeReason
+                    );
+                }
             }
-            idempotencyKey = orderNo + ":" + channel.name() + ":" + IdWorker.getIdStr();
-        } else {
-            idempotencyKey = orderNo + ":" + channel.name() + ":" + tradeScene.name();
         }
 
         String subject = buildOrderSubject(tenantId, order.getId(), orderNo);
@@ -218,6 +237,21 @@ public class MallOrderPayService {
                         .set(ExtMallOrder::getPayChannel, channel.name())
         ));
         return result;
+    }
+
+    private String closeExistingAndBuildFreshIdempotencyKey(
+            long tenantId,
+            String payOrderNo,
+            String orderNo,
+            PayChannelType channel,
+            PayTradeScene tradeScene,
+            String closeReason
+    ) {
+        boolean safe = lifecycleService.queryAndClosePayOrderSafely(tenantId, payOrderNo, orderNo, closeReason);
+        if (!safe) {
+            throw new BusinessException(ExtMallResultCode.ORDER_STATE_NOT_ALLOWED, "订单已支付成功，无需重新发起支付");
+        }
+        return orderNo + ":" + channel.name() + ":" + tradeScene.name() + ":" + IdWorker.getIdStr();
     }
 
     private void closeExpiredOrThrowPaid(long tenantId, String orderNo) {

@@ -3,44 +3,65 @@ package io.github.atengk.solid.ext.mall;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import io.github.atengk.boot.core.exception.BusinessException;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
+import io.github.atengk.solid.common.spi.member.MemberDeletionBlockResult;
 import io.github.atengk.solid.common.spi.pay.PayChannelType;
 import io.github.atengk.solid.common.spi.pay.PayClosedEvent;
 import io.github.atengk.solid.common.spi.pay.PayGatewayService;
 import io.github.atengk.solid.common.spi.pay.PayMockConfirmResult;
 import io.github.atengk.solid.common.spi.pay.PayOrderCloseCommand;
+import io.github.atengk.solid.common.spi.pay.PayOrderCloseResult;
 import io.github.atengk.solid.common.spi.pay.PayOrderDetailResult;
 import io.github.atengk.solid.common.spi.pay.PayOrderQueryCommand;
 import io.github.atengk.solid.common.spi.pay.PayOrderRefundState;
 import io.github.atengk.solid.common.spi.pay.PayOrderState;
 import io.github.atengk.solid.common.spi.pay.PaySucceededEvent;
 import io.github.atengk.solid.common.spi.pay.PayTradeScene;
+import io.github.atengk.solid.common.spi.pay.PayUnifiedOrderCommand;
 import io.github.atengk.solid.common.spi.pay.PayUnifiedOrderResult;
+import io.github.atengk.solid.ext.mall.entity.ExtMallAddress;
+import io.github.atengk.solid.ext.mall.entity.ExtMallAfterSale;
 import io.github.atengk.solid.ext.mall.entity.ExtMallOrder;
 import io.github.atengk.solid.ext.mall.entity.ExtMallOrderItem;
 import io.github.atengk.solid.ext.mall.entity.ExtMallSku;
 import io.github.atengk.solid.ext.mall.entity.ExtMallSpu;
 import io.github.atengk.solid.ext.mall.enums.ExtMallResultCode;
+import io.github.atengk.solid.ext.mall.enums.MallAfterSaleStatus;
+import io.github.atengk.solid.ext.mall.enums.MallOrderStatus;
+import io.github.atengk.solid.ext.mall.guard.MallMemberAccountDeletionGuard;
 import io.github.atengk.solid.ext.mall.listener.MallPayEventListener;
+import io.github.atengk.solid.ext.mall.mapper.ExtMallAddressMapper;
+import io.github.atengk.solid.ext.mall.mapper.ExtMallAfterSaleMapper;
+import io.github.atengk.solid.ext.mall.mapper.ExtMallCartItemMapper;
 import io.github.atengk.solid.ext.mall.mapper.ExtMallOrderItemMapper;
 import io.github.atengk.solid.ext.mall.mapper.ExtMallOrderMapper;
 import io.github.atengk.solid.ext.mall.mapper.ExtMallSkuMapper;
 import io.github.atengk.solid.ext.mall.mapper.ExtMallSpuMapper;
 import io.github.atengk.solid.ext.mall.properties.SolidExtMallProperties;
+import io.github.atengk.solid.ext.mall.request.MallOrderCreateRequest;
 import io.github.atengk.solid.ext.mall.request.MallOrderMockPayRequest;
+import io.github.atengk.solid.ext.mall.request.MallOrderPageQuery;
 import io.github.atengk.solid.ext.mall.request.MallOrderPayRequest;
+import io.github.atengk.solid.ext.mall.request.MallOrderPreviewRequest;
 import io.github.atengk.solid.ext.mall.service.MallAfterSaleLifecycleService;
 import io.github.atengk.solid.ext.mall.service.MallOrderLifecycleService;
 import io.github.atengk.solid.ext.mall.service.MallOrderPayService;
+import io.github.atengk.solid.ext.mall.service.MallOrderService;
 import io.github.atengk.solid.ext.mall.support.InMemoryMallDistributedLock;
+import io.github.atengk.solid.ext.mall.support.InMemoryMallOrderTokenStore;
 import io.github.atengk.solid.ext.mall.support.MallLockSupport;
+import io.github.atengk.solid.ext.mall.support.MallMediaUrlResolver;
 import io.github.atengk.solid.ext.mall.support.MallTenantGuardSupport;
 import io.github.atengk.solid.ext.mall.vo.MallMockPayResultVO;
+import io.github.atengk.solid.ext.mall.vo.MallOrderPreviewVO;
+import io.github.atengk.solid.ext.mall.vo.MallOrderVO;
 import io.github.atengk.solid.ext.member.api.service.RemoteMemberService;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.transaction.annotation.Propagation;
@@ -54,6 +75,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -77,6 +99,7 @@ class MallPaymentAndEventLifecycleTest {
         TableInfoHelper.initTableInfo(assistant, ExtMallOrderItem.class);
         TableInfoHelper.initTableInfo(assistant, ExtMallSku.class);
         TableInfoHelper.initTableInfo(assistant, ExtMallSpu.class);
+        TableInfoHelper.initTableInfo(assistant, ExtMallAfterSale.class);
     }
 
     @Test
@@ -289,6 +312,252 @@ class MallPaymentAndEventLifecycleTest {
                 .closeTime(LocalDateTime.now())
                 .build());
         verify(skuMapper, never()).restoreStockAtomically(any(), any(), any(Integer.class));
+    }
+
+    @Test
+    @DisplayName("同渠道跨 tradeScene 切换应先查后关重建，已关闭旧单同渠道重拉自愈，一致且 WAITING 幂等复用")
+    void shouldCloseAndRebuildOnSceneSwitchOrClosedOrderAndReuseMatchingWaitingOrder() {
+        ExtMallOrderMapper orderMapper = mock(ExtMallOrderMapper.class);
+        ExtMallOrderItemMapper itemMapper = mock(ExtMallOrderItemMapper.class);
+        ExtMallSkuMapper skuMapper = mock(ExtMallSkuMapper.class);
+        ExtMallSpuMapper spuMapper = mock(ExtMallSpuMapper.class);
+        PayGatewayService gateway = mock(PayGatewayService.class);
+        when(gateway.isAvailable()).thenReturn(true);
+        when(gateway.closeOrder(any(PayOrderCloseCommand.class)))
+                .thenReturn(new PayOrderCloseResult(true, true, PayOrderState.CLOSED));
+        when(gateway.unifiedPay(any(PayUnifiedOrderCommand.class))).thenAnswer(inv -> {
+            PayUnifiedOrderCommand cmd = inv.getArgument(0);
+            return new PayUnifiedOrderResult(
+                    true, "PO_NEW_" + cmd.tradeScene().name(), cmd.channel(), cmd.tradeScene(), "M",
+                    PayOrderState.WAITING, cmd.amount(), null, null, null, null, null, null, null,
+                    LocalDateTime.now().plusMinutes(30)
+            );
+        });
+
+        ExtMallOrder order = new ExtMallOrder();
+        order.setId(5L);
+        order.setTenantId(0L);
+        order.setOrderNo("MO500");
+        order.setMemberId(10L);
+        order.setStatus("PENDING_PAY");
+        order.setPayOrderNo("PO_OLD_JSAPI");
+        order.setPayChannel("WECHAT_PAY");
+        order.setPayAmount(new BigDecimal("88.00"));
+        order.setExpireTime(LocalDateTime.now().plusMinutes(20));
+        when(orderMapper.selectOne(any())).thenReturn(order);
+
+        PayOrderDetailResult waitingJsapi = new PayOrderDetailResult(
+                true, "PO_OLD_JSAPI", "MALL_ORDER", "MO500", PayChannelType.WECHAT_PAY, PayTradeScene.JSAPI, "M",
+                PayOrderState.WAITING, PayOrderRefundState.NONE, new BigDecimal("88.00"), BigDecimal.ZERO,
+                BigDecimal.ZERO, null, null, null, LocalDateTime.now().plusMinutes(20), null
+        );
+        when(gateway.queryOrder(eq(new PayOrderQueryCommand(0L, "PO_OLD_JSAPI", false))))
+                .thenReturn(waitingJsapi);
+        when(gateway.queryOrder(eq(new PayOrderQueryCommand(0L, "PO_OLD_JSAPI", true))))
+                .thenReturn(waitingJsapi);
+
+        SolidExtMallProperties props = new SolidExtMallProperties();
+        MallOrderLifecycleService lifecycle = new MallOrderLifecycleService(
+                orderMapper, itemMapper, skuMapper, spuMapper, singleProvider(gateway),
+                new MallLockSupport(new InMemoryMallDistributedLock()), props, new MockEnvironment(), null
+        );
+        MallOrderPayService payService = new MallOrderPayService(
+                orderMapper, itemMapper, singleTenantGuard(), new MallLockSupport(new InMemoryMallDistributedLock()),
+                lifecycle, emptyProvider(), props
+        );
+
+        // 1. WECHAT_PAY:JSAPI 切换 WECHAT_PAY:APP -> 本地只读查单 + 先查后关旧单 + 新幂等键重建
+        payService.initiatePay(0L, 10L, "MO500", new MallOrderPayRequest("WECHAT_PAY", "APP", null, null), null, "127.0.0.1");
+        verify(gateway).queryOrder(new PayOrderQueryCommand(0L, "PO_OLD_JSAPI", false));
+        verify(gateway).queryOrder(new PayOrderQueryCommand(0L, "PO_OLD_JSAPI", true));
+        verify(gateway).closeOrder(new PayOrderCloseCommand(0L, "PO_OLD_JSAPI", "买家切换支付场景"));
+
+        ArgumentCaptor<PayUnifiedOrderCommand> cmdCaptor = ArgumentCaptor.forClass(PayUnifiedOrderCommand.class);
+        verify(gateway).unifiedPay(cmdCaptor.capture());
+        assertThat(cmdCaptor.getValue().tradeScene()).isEqualTo(PayTradeScene.APP);
+        assertThat(cmdCaptor.getValue().idempotencyKey()).startsWith("MO500:WECHAT_PAY:APP:");
+
+        // 2. 旧单已 CLOSED，同渠道同场景重拉 -> 不调 closeOrder，新幂等键自愈重建
+        order.setPayOrderNo("PO_CLOSED_JSAPI");
+        PayOrderDetailResult closedJsapi = new PayOrderDetailResult(
+                true, "PO_CLOSED_JSAPI", "MALL_ORDER", "MO500", PayChannelType.WECHAT_PAY, PayTradeScene.JSAPI, "M",
+                PayOrderState.CLOSED, PayOrderRefundState.NONE, new BigDecimal("88.00"), BigDecimal.ZERO,
+                BigDecimal.ZERO, null, null, null, LocalDateTime.now().plusMinutes(20), LocalDateTime.now()
+        );
+        when(gateway.queryOrder(eq(new PayOrderQueryCommand(0L, "PO_CLOSED_JSAPI", false))))
+                .thenReturn(closedJsapi);
+        when(gateway.queryOrder(eq(new PayOrderQueryCommand(0L, "PO_CLOSED_JSAPI", true))))
+                .thenReturn(closedJsapi);
+        RemoteMemberService memberService = mock(RemoteMemberService.class);
+        when(memberService.findMemberOpenId(any(), any(), any(), any())).thenReturn("openid-wx-1");
+        MallOrderPayService jsapiPayService = new MallOrderPayService(
+                orderMapper, itemMapper, singleTenantGuard(), new MallLockSupport(new InMemoryMallDistributedLock()),
+                lifecycle, singleProvider(memberService), props
+        );
+        jsapiPayService.initiatePay(
+                0L, 10L, "MO500", new MallOrderPayRequest("WECHAT_PAY", "JSAPI", "wx123", null), null, "127.0.0.1"
+        );
+        verify(gateway, never()).closeOrder(argThat(cmd -> cmd != null && "PO_CLOSED_JSAPI".equals(cmd.payOrderNo())));
+
+        // 3. (WECHAT_PAY, JSAPI) 一致且仍为 WAITING -> 仅本地只读查单，零渠道同步与关单，复用确定性幂等键
+        order.setPayOrderNo("PO_REUSE_JSAPI");
+        PayOrderDetailResult reuseJsapi = new PayOrderDetailResult(
+                true, "PO_REUSE_JSAPI", "MALL_ORDER", "MO500", PayChannelType.WECHAT_PAY, PayTradeScene.JSAPI, "M",
+                PayOrderState.WAITING, PayOrderRefundState.NONE, new BigDecimal("88.00"), BigDecimal.ZERO,
+                BigDecimal.ZERO, null, null, null, LocalDateTime.now().plusMinutes(20), null
+        );
+        when(gateway.queryOrder(eq(new PayOrderQueryCommand(0L, "PO_REUSE_JSAPI", false))))
+                .thenReturn(reuseJsapi);
+        jsapiPayService.initiatePay(
+                0L, 10L, "MO500", new MallOrderPayRequest("WECHAT_PAY", "JSAPI", "wx123", null), null, "127.0.0.1"
+        );
+        verify(gateway, never()).queryOrder(new PayOrderQueryCommand(0L, "PO_REUSE_JSAPI", true));
+        verify(gateway, never()).closeOrder(argThat(cmd -> cmd != null && "PO_REUSE_JSAPI".equals(cmd.payOrderNo())));
+
+        verify(gateway, org.mockito.Mockito.times(3)).unifiedPay(cmdCaptor.capture());
+        List<PayUnifiedOrderCommand> allCmds = cmdCaptor.getAllValues();
+        assertThat(allCmds.get(allCmds.size() - 2).idempotencyKey()).startsWith("MO500:WECHAT_PAY:JSAPI:");
+        assertThat(allCmds.get(allCmds.size() - 1).idempotencyKey()).isEqualTo("MO500:WECHAT_PAY:JSAPI");
+    }
+
+    @Test
+    @DisplayName("MallOrderPreviewVO 与 MallOrderVO 应正确透出可用支付渠道列表并在无网关时返回空列表")
+    @SuppressWarnings("unchecked")
+    void shouldExposeAvailablePayChannelsOnPreviewAndOrderViews() {
+        ExtMallOrderMapper orderMapper = mock(ExtMallOrderMapper.class);
+        ExtMallOrderItemMapper orderItemMapper = mock(ExtMallOrderItemMapper.class);
+        ExtMallSpuMapper spuMapper = mock(ExtMallSpuMapper.class);
+        ExtMallSkuMapper skuMapper = mock(ExtMallSkuMapper.class);
+        ExtMallCartItemMapper cartMapper = mock(ExtMallCartItemMapper.class);
+        ExtMallAddressMapper addressMapper = mock(ExtMallAddressMapper.class);
+        ExtMallAfterSaleMapper afterSaleMapper = mock(ExtMallAfterSaleMapper.class);
+
+        ExtMallSpu spu = new ExtMallSpu();
+        spu.setId(10L);
+        spu.setTenantId(0L);
+        spu.setSpuName("茶杯");
+        spu.setCoverUrl("public/0/mall/cup.png");
+        spu.setSaleStatus("ON_SALE");
+        ExtMallSku sku = new ExtMallSku();
+        sku.setId(101L);
+        sku.setTenantId(0L);
+        sku.setSpuId(10L);
+        sku.setSpecLabel("标准");
+        sku.setPrice(new BigDecimal("39.00"));
+        sku.setStock(20);
+        sku.setStatus(0);
+        ExtMallAddress address = new ExtMallAddress();
+        address.setId(1L);
+        address.setReceiverName("张三");
+        address.setReceiverPhone("13800138000");
+        address.setProvinceName("广东省");
+        address.setCityName("深圳市");
+        address.setDistrictName("南山区");
+        address.setDetailAddress("科苑路 1 号");
+
+        when(spuMapper.selectOne(any())).thenReturn(spu);
+        when(skuMapper.selectOne(any())).thenReturn(sku);
+        when(addressMapper.selectOne(any())).thenReturn(address);
+        when(skuMapper.deductStockAtomically(any(), any(), any())).thenReturn(1);
+
+        ExtMallOrder savedOrder = new ExtMallOrder();
+        savedOrder.setId(8L);
+        savedOrder.setTenantId(0L);
+        savedOrder.setOrderNo("MO800");
+        savedOrder.setMemberId(10L);
+        savedOrder.setStatus("PENDING_PAY");
+        savedOrder.setExpireTime(LocalDateTime.now().plusMinutes(30));
+        when(orderMapper.selectOne(any())).thenReturn(savedOrder);
+        Page<ExtMallOrder> orderPage = new Page<>(1, 10, 1);
+        orderPage.setRecords(List.of(savedOrder));
+        when(orderMapper.selectPage(any(Page.class), any())).thenReturn(orderPage);
+
+        SolidExtMallProperties props = new SolidExtMallProperties();
+        props.setPayMerchantCode("m-main");
+        PayGatewayService gateway = mock(PayGatewayService.class);
+        when(gateway.isAvailable()).thenReturn(true);
+        when(gateway.listAvailableChannels(0L, "m-main"))
+                .thenReturn(List.of(PayChannelType.WECHAT_PAY, PayChannelType.ALIPAY));
+
+        MallMediaUrlResolver mediaUrlResolver = new MallMediaUrlResolver(emptyProvider(), emptyProvider(), props);
+        MallOrderLifecycleService lifecycle = new MallOrderLifecycleService(
+                orderMapper, orderItemMapper, skuMapper, spuMapper, singleProvider(gateway),
+                new MallLockSupport(new InMemoryMallDistributedLock()), props, new MockEnvironment(), null
+        );
+        MallOrderService orderService = new MallOrderService(
+                orderMapper, orderItemMapper, spuMapper, skuMapper, cartMapper, addressMapper, afterSaleMapper,
+                singleTenantGuard(), mediaUrlResolver, new InMemoryMallOrderTokenStore(), lifecycle, props, null
+        );
+
+        MallOrderPreviewRequest previewReq = new MallOrderPreviewRequest();
+        previewReq.setSource("DIRECT_BUY");
+        previewReq.setSkuId(101L);
+        previewReq.setQty(1);
+        MallOrderPreviewVO preview = orderService.previewOrder(0L, 10L, previewReq);
+        assertThat(preview.getAvailablePayChannels()).containsExactly("WECHAT_PAY", "ALIPAY");
+
+        MallOrderCreateRequest createReq = new MallOrderCreateRequest();
+        createReq.setSource("DIRECT_BUY");
+        createReq.setSkuId(101L);
+        createReq.setQty(1);
+        createReq.setAddressId(1L);
+        MallOrderVO created = orderService.createOrder(0L, 10L, createReq);
+        assertThat(created.getAvailablePayChannels()).containsExactly("WECHAT_PAY", "ALIPAY");
+
+        assertThat(orderService.getMemberOrderDetail(0L, 10L, "MO800").getAvailablePayChannels())
+                .containsExactly("WECHAT_PAY", "ALIPAY");
+        assertThat(orderService.pageMemberOrders(0L, 10L, new MallOrderPageQuery()).getRecords().get(0)
+                .getAvailablePayChannels()).containsExactly("WECHAT_PAY", "ALIPAY");
+
+        // 支付网关不可用时统一返回空列表 []
+        MallOrderLifecycleService emptyLifecycle = new MallOrderLifecycleService(
+                orderMapper, orderItemMapper, skuMapper, spuMapper, emptyProvider(),
+                new MallLockSupport(new InMemoryMallDistributedLock()), props, new MockEnvironment(), null
+        );
+        MallOrderService emptyOrderService = new MallOrderService(
+                orderMapper, orderItemMapper, spuMapper, skuMapper, cartMapper, addressMapper, afterSaleMapper,
+                singleTenantGuard(), mediaUrlResolver, new InMemoryMallOrderTokenStore(), emptyLifecycle, props, null
+        );
+        assertThat(emptyOrderService.previewOrder(0L, 10L, previewReq).getAvailablePayChannels()).isEmpty();
+        assertThat(emptyOrderService.getMemberOrderDetail(0L, 10L, "MO800").getAvailablePayChannels()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("MallMemberAccountDeletionGuard 应准确阻断未完结订单与进行中售后，全部终态或空参数放行")
+    void shouldBlockMemberDeletionForActiveOrdersAndAfterSales() {
+        assertThat(MallOrderStatus.ACTIVE_STATUSES)
+                .containsExactlyInAnyOrder("PENDING_PAY", "PENDING_SHIP", "SHIPPED");
+        assertThat(MallAfterSaleStatus.ACTIVE_STATUSES)
+                .containsExactlyInAnyOrder("APPLIED", "APPROVED", "REFUNDING");
+
+        ExtMallOrderMapper orderMapper = mock(ExtMallOrderMapper.class);
+        ExtMallAfterSaleMapper afterSaleMapper = mock(ExtMallAfterSaleMapper.class);
+        MallMemberAccountDeletionGuard guard = new MallMemberAccountDeletionGuard(orderMapper, afterSaleMapper);
+
+        // 空参数安全放行
+        assertThat(guard.checkCanDelete(null, 1L).blocked()).isFalse();
+        assertThat(guard.checkCanDelete(0L, null).blocked()).isFalse();
+
+        // 存在未完结订单 -> 阻断并返回订单专属文案（短路不查售后）
+        when(orderMapper.selectCount(any())).thenReturn(1L);
+        MemberDeletionBlockResult orderBlocked = guard.checkCanDelete(0L, 100L);
+        assertThat(orderBlocked.blocked()).isTrue();
+        assertThat(orderBlocked.reason()).isEqualTo(MallMemberAccountDeletionGuard.ACTIVE_ORDER_BLOCK_REASON);
+        verify(afterSaleMapper, never()).selectCount(any());
+
+        // 无未完结订单但存在进行中售后 -> 阻断并返回售后专属文案
+        when(orderMapper.selectCount(any())).thenReturn(0L);
+        when(afterSaleMapper.selectCount(any())).thenReturn(2L);
+        MemberDeletionBlockResult afterSaleBlocked = guard.checkCanDelete(0L, 100L);
+        assertThat(afterSaleBlocked.blocked()).isTrue();
+        assertThat(afterSaleBlocked.reason()).isEqualTo(MallMemberAccountDeletionGuard.ACTIVE_AFTER_SALE_BLOCK_REASON);
+
+        // 全部终态或无单据 -> 放行
+        when(orderMapper.selectCount(any())).thenReturn(0L);
+        when(afterSaleMapper.selectCount(any())).thenReturn(0L);
+        MemberDeletionBlockResult allowed = guard.checkCanDelete(0L, 100L);
+        assertThat(allowed.blocked()).isFalse();
+        assertThat(allowed.reason()).isNull();
     }
 
     private static MallTenantGuardSupport singleTenantGuard() {

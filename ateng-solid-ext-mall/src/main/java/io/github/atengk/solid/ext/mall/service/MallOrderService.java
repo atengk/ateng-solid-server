@@ -128,6 +128,7 @@ public class MallOrderService {
                     .totalQty(totalQty)
                     .payAvailable(lifecycleService.isPayAvailable())
                     .mockPayEnabled(lifecycleService.isMockPayAllowed())
+                    .availablePayChannels(lifecycleService.listAvailablePayChannels(tenantId))
                     .build();
         });
     }
@@ -154,7 +155,7 @@ public class MallOrderService {
             }
         }
         try {
-            return executeInTransaction(() -> TenantContextHolder.runWithTenant(tenantId, () -> {
+            MallOrderVO created = executeInTransaction(() -> TenantContextHolder.runWithTenant(tenantId, () -> {
                 ExtMallAddress address = addressMapper.selectOne(
                         Wrappers.<ExtMallAddress>lambdaQuery()
                                 .eq(ExtMallAddress::getTenantId, tenantId)
@@ -240,8 +241,10 @@ public class MallOrderService {
                                     .in(ExtMallCartItem::getSkuId, settledCartSkuIds)
                     );
                 }
-                return toOrderVO(order, orderItems, null);
+                return toOrderVO(order, orderItems, null, List.of());
             }));
+            created.setAvailablePayChannels(lifecycleService.listAvailablePayChannels(tenantId));
+            return created;
         } catch (RuntimeException | Error ex) {
             if (tokenKey != null) {
                 orderTokenStore.release(tokenKey);
@@ -279,8 +282,14 @@ public class MallOrderService {
             }
             Map<Long, List<ExtMallOrderItem>> itemsMap = loadOrderItemsMap(tenantId, orders);
             Map<Long, MallOrderAfterSaleSummaryVO> afterSaleMap = loadLatestAfterSaleMap(tenantId, orders);
+            List<String> availablePayChannels = lifecycleService.listAvailablePayChannels(tenantId);
             List<MallOrderVO> vos = orders.stream()
-                    .map(o -> toOrderVO(o, itemsMap.getOrDefault(o.getId(), List.of()), afterSaleMap.get(o.getId())))
+                    .map(o -> toOrderVO(
+                            o,
+                            itemsMap.getOrDefault(o.getId(), List.of()),
+                            afterSaleMap.get(o.getId()),
+                            availablePayChannels
+                    ))
                     .toList();
             return PageResult.of(vos, page.getTotal(), pageNum, pageSize);
         });
@@ -312,7 +321,12 @@ public class MallOrderService {
                             .orderByAsc(ExtMallOrderItem::getId)
             );
             MallOrderAfterSaleSummaryVO latestAfterSale = loadLatestAfterSale(tenantId, finalOrder.getId());
-            return toOrderVO(finalOrder, items != null ? items : List.of(), latestAfterSale);
+            return toOrderVO(
+                    finalOrder,
+                    items != null ? items : List.of(),
+                    latestAfterSale,
+                    lifecycleService.listAvailablePayChannels(tenantId)
+            );
         });
     }
 
@@ -548,7 +562,8 @@ public class MallOrderService {
     private MallOrderVO toOrderVO(
             ExtMallOrder order,
             List<ExtMallOrderItem> items,
-            MallOrderAfterSaleSummaryVO latestAfterSale
+            MallOrderAfterSaleSummaryVO latestAfterSale,
+            List<String> availablePayChannels
     ) {
         List<MallOrderItemVO> itemVOs = items.stream()
                 .map(i -> MallOrderItemVO.builder()
@@ -590,6 +605,7 @@ public class MallOrderService {
                 .createTime(order.getCreateTime())
                 .payAvailable(lifecycleService.isPayAvailable())
                 .mockPayEnabled(lifecycleService.isMockPayAllowed())
+                .availablePayChannels(availablePayChannels != null ? availablePayChannels : List.of())
                 .items(itemVOs)
                 .latestAfterSale(latestAfterSale)
                 .build();

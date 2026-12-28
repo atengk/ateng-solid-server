@@ -51,6 +51,8 @@ public class MallOrderVO implements Serializable {
     private LocalDateTime createTime;
     private boolean payAvailable;
     private boolean mockPayEnabled;
+    @Builder.Default
+    private List<String> availablePayChannels = List.of();
     private List<MallOrderItemVO> items;
     private MallOrderAfterSaleSummaryVO latestAfterSale;
 }

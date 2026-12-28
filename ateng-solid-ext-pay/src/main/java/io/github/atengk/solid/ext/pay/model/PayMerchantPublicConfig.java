@@ -23,6 +23,11 @@ public class PayMerchantPublicConfig implements Serializable {
     private String appId;
 
     /**
+     * 微信 App 支付（移动应用）可选附加 AppId（仅 WECHAT_PAY 渠道有效，用于同商户号复用并覆写 APP 场景 appId；留空回退主 appId）
+     */
+    private String appPayAppId;
+
+    /**
      * 微信直连商户号 mchId
      */
     private String mchId;

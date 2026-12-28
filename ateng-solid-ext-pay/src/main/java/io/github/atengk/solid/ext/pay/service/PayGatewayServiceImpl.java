@@ -69,10 +69,14 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 统一商业支付网关核心实现（严格遵循三段式无长事务架构与单订单互斥防超退机制）。
@@ -88,6 +92,12 @@ import java.util.Map;
 public class PayGatewayServiceImpl implements PayGatewayService {
 
     private static final DateTimeFormatter RFC3339 = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
+    private static final DateTimeFormatter ALIPAY_TIME_EXPIRE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final List<PayChannelType> CHANNEL_DISPLAY_ORDER = List.of(
+            PayChannelType.WECHAT_PAY,
+            PayChannelType.ALIPAY,
+            PayChannelType.MOCK
+    );
 
     private final ExtPayMerchantMapper merchantMapper;
     private final ExtPayOrderMapper orderMapper;
@@ -172,6 +182,44 @@ public class PayGatewayServiceImpl implements PayGatewayService {
     @Override
     public boolean isAvailable() {
         return true;
+    }
+
+    @Override
+    public List<PayChannelType> listAvailableChannels(long tenantId, String merchantCode) {
+        String normalizedCode = PayLogicalKeySupport.trimToNull(merchantCode);
+        boolean mockAllowed = isMockChannelAllowed();
+
+        return TenantContextHolder.runWithTenant(tenantId, () -> {
+            Set<PayChannelType> availableSet = EnumSet.noneOf(PayChannelType.class);
+            if (normalizedCode != null) {
+                ExtPayMerchant merchant = merchantMapper.selectOne(Wrappers.<ExtPayMerchant>lambdaQuery()
+                        .eq(ExtPayMerchant::getTenantId, tenantId)
+                        .eq(ExtPayMerchant::getMerchantCode, normalizedCode)
+                        .eq(ExtPayMerchant::getStatus, 0)
+                        .last("LIMIT 1"));
+                addIfAvailableChannel(availableSet, merchant, mockAllowed);
+            } else {
+                List<ExtPayMerchant> defaults = merchantMapper.selectList(Wrappers.<ExtPayMerchant>lambdaQuery()
+                        .eq(ExtPayMerchant::getTenantId, tenantId)
+                        .eq(ExtPayMerchant::getStatus, 0)
+                        .eq(ExtPayMerchant::getIsDefault, 1));
+                if (defaults != null) {
+                    for (ExtPayMerchant merchant : defaults) {
+                        addIfAvailableChannel(availableSet, merchant, mockAllowed);
+                    }
+                }
+            }
+            if (availableSet.isEmpty()) {
+                return List.of();
+            }
+            List<PayChannelType> ordered = new ArrayList<>(availableSet.size());
+            for (PayChannelType candidate : CHANNEL_DISPLAY_ORDER) {
+                if (availableSet.contains(candidate)) {
+                    ordered.add(candidate);
+                }
+            }
+            return List.copyOf(ordered);
+        });
     }
 
     @Override
@@ -717,6 +765,12 @@ public class PayGatewayServiceImpl implements PayGatewayService {
         req.setChannel(toSdkChannel(command.channel()));
         req.setTradeType(toSdkTradeType(command.tradeScene()));
         req.setMerchantKey(logicalKey);
+        if (command.channel() == PayChannelType.WECHAT_PAY
+                && command.tradeScene() == PayTradeScene.APP
+                && pub != null
+                && StringUtils.hasText(pub.getAppPayAppId())) {
+            req.setAppId(pub.getAppPayAppId().trim());
+        }
         req.setOutTradeNo(order.getPayOrderNo());
         req.setSubject(order.getSubject());
         req.setDescription(order.getDescription());
@@ -728,8 +782,12 @@ public class PayGatewayServiceImpl implements PayGatewayService {
         req.setBuyerId(PayLogicalKeySupport.trimToNull(command.buyerId()));
         req.setAttach(order.getAttach());
         if (order.getExpireTime() != null) {
-            OffsetDateTime odt = order.getExpireTime().atZone(clock.getZone()).toOffsetDateTime();
-            req.setTimeExpire(odt.format(RFC3339));
+            if (command.channel() == PayChannelType.ALIPAY) {
+                req.setTimeExpire(order.getExpireTime().format(ALIPAY_TIME_EXPIRE));
+            } else {
+                OffsetDateTime odt = order.getExpireTime().atZone(clock.getZone()).toOffsetDateTime();
+                req.setTimeExpire(odt.format(RFC3339));
+            }
         }
 
         PayResponse resp = payTemplate.pay(req);
@@ -893,11 +951,33 @@ public class PayGatewayServiceImpl implements PayGatewayService {
         return Math.min(1440, Math.max(5, raw));
     }
 
+    private boolean isMockChannelAllowed() {
+        return !PayLogicalKeySupport.isProductionProfile(environment)
+                || (properties != null && properties.isAllowMockInProd());
+    }
+
     private void assertMockAllowedIfNeeded(PayChannelType channel) {
-        if (channel == PayChannelType.MOCK
-                && PayLogicalKeySupport.isProductionProfile(environment)
-                && !properties.isAllowMockInProd()) {
+        if (channel == PayChannelType.MOCK && !isMockChannelAllowed()) {
             throw new BusinessException(ExtPayResultCode.PAY_MOCK_FORBIDDEN_IN_PROD);
+        }
+    }
+
+    private static void addIfAvailableChannel(
+            Set<PayChannelType> target,
+            ExtPayMerchant merchant,
+            boolean mockAllowed
+    ) {
+        if (merchant == null || !StringUtils.hasText(merchant.getChannelType())) {
+            return;
+        }
+        try {
+            PayChannelType parsed = PayChannelType.valueOf(merchant.getChannelType().trim().toUpperCase(Locale.ROOT));
+            if (parsed == PayChannelType.MOCK && !mockAllowed) {
+                return;
+            }
+            target.add(parsed);
+        } catch (IllegalArgumentException ignored) {
+            // 忽略历史未知渠道脏数据，避免阻塞正常收银台探测
         }
     }
 
@@ -935,8 +1015,9 @@ public class PayGatewayServiceImpl implements PayGatewayService {
         return switch (scene) {
             case NATIVE -> PayTradeType.NATIVE;
             case JSAPI -> PayTradeType.JSAPI;
+            case H5 -> PayTradeType.H5;
             case APP -> PayTradeType.APP;
-            case PC_PAGE, H5 -> PayTradeType.PAGE;
+            case PC_PAGE -> PayTradeType.PAGE;
         };
     }
 

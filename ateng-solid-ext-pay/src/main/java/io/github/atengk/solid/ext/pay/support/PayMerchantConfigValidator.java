@@ -21,6 +21,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * 支付商户公开配置与敏感凭据强校验及合并清洗器。
@@ -37,6 +38,8 @@ public class PayMerchantConfigValidator {
 
     public static final String WECHAT_VERIFY_PUBLIC_KEY = "PUBLIC_KEY";
     public static final String WECHAT_VERIFY_AUTO_CERT = "AUTO_CERT";
+    private static final Pattern APP_PAY_APP_ID_PATTERN =
+            Pattern.compile("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$");
 
     private final SolidExtPayProperties properties;
     private final Environment environment;
@@ -122,6 +125,10 @@ public class PayMerchantConfigValidator {
 
     private void validateWechat(PayMerchantPublicConfig pub, PayMerchantSecretConfig sec) {
         requirePublicField(pub.getAppId(), "微信应用 appId 不能为空");
+        if (pub.getAppPayAppId() != null && !APP_PAY_APP_ID_PATTERN.matcher(pub.getAppPayAppId()).matches()) {
+            throw new BusinessException(ExtPayResultCode.PAY_CREDENTIAL_FORMAT_INVALID,
+                    "微信 App 支付附加 appPayAppId 格式不合法（须以字母或数字开头，仅限字母/数字/点/下划线/连字符，长度 1~64）");
+        }
         requirePublicField(pub.getMchId(), "微信直连商户号 mchId 不能为空");
         requirePublicField(pub.getMerchantSerialNumber(), "微信商户证书序列号 merchantSerialNumber 不能为空");
 
@@ -164,6 +171,7 @@ public class PayMerchantConfigValidator {
 
     private void validateAlipay(PayMerchantPublicConfig pub, PayMerchantSecretConfig sec) {
         requirePublicField(pub.getAppId(), "支付宝应用 appId 不能为空");
+        pub.setAppPayAppId(null);
         if (pub.getSignType() == null) {
             pub.setSignType("RSA2");
         }
@@ -202,6 +210,7 @@ public class PayMerchantConfigValidator {
     }
 
     private void validateMock(PayMerchantPublicConfig pub, PayMerchantSecretConfig sec, boolean isCreate) {
+        pub.setAppPayAppId(null);
         if (pub.getDefaultExpireMinutes() != null
                 && (pub.getDefaultExpireMinutes() < 5 || pub.getDefaultExpireMinutes() > 1440)) {
             throw new BusinessException(ExtPayResultCode.PAY_CREDENTIAL_FORMAT_INVALID,
@@ -285,6 +294,7 @@ public class PayMerchantConfigValidator {
         PayMerchantPublicConfig src = incoming != null ? incoming : new PayMerchantPublicConfig();
         PayMerchantPublicConfig target = new PayMerchantPublicConfig();
         target.setAppId(PayLogicalKeySupport.trimToNull(src.getAppId()));
+        target.setAppPayAppId(PayLogicalKeySupport.trimToNull(src.getAppPayAppId()));
         target.setMchId(PayLogicalKeySupport.trimToNull(src.getMchId()));
         target.setMerchantSerialNumber(PayLogicalKeySupport.trimToNull(src.getMerchantSerialNumber()));
         target.setVerifyMode(PayLogicalKeySupport.trimToNull(src.getVerifyMode()));

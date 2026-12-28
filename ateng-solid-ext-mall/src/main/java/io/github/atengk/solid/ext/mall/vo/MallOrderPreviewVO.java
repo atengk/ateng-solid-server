@@ -33,4 +33,6 @@ public class MallOrderPreviewVO implements Serializable {
     private int totalQty;
     private boolean payAvailable;
     private boolean mockPayEnabled;
+    @Builder.Default
+    private List<String> availablePayChannels = List.of();
 }
