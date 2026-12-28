@@ -222,7 +222,7 @@ class ExtMessageLifecycleAndApiIntegrationTest {
                     String.class,
                     channelId
             );
-            assertThat(storedCipher).startsWith("v1:").doesNotContain("secret-key-abc");
+            assertThat(storedCipher).startsWith("v2:").doesNotContain("secret-key-abc");
 
             // 3. 留空凭据更新保留原密文，且支持连通性试发写入 is_test=1 台账
             mockMvc.perform(put("/admin/ext/message/channels/" + channelId)

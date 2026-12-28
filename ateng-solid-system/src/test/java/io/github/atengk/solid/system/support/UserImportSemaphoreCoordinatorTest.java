@@ -13,7 +13,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
-import org.redisson.api.RSemaphore;
+import org.redisson.api.RPermitExpirableSemaphore;
 import org.redisson.api.RedissonClient;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -37,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
@@ -336,10 +337,12 @@ class UserImportSemaphoreCoordinatorTest {
     @DisplayName("协同真实 RedisSemaphoreTemplate 应映射 solid:semaphore:user:import，正常执行释放许可且超时 429 不降级")
     void shouldIntegrateWithRealRedisSemaphoreTemplateAndMapPhysicalKey() throws InterruptedException {
         RedissonClient redissonClient = mock(RedissonClient.class);
-        RSemaphore semaphore = mock(RSemaphore.class);
-        when(redissonClient.getSemaphore("solid:semaphore:user:import")).thenReturn(semaphore);
+        RPermitExpirableSemaphore semaphore = mock(RPermitExpirableSemaphore.class);
+        when(redissonClient.getPermitExpirableSemaphore("solid:semaphore:user:import")).thenReturn(semaphore);
         when(semaphore.trySetPermits(3)).thenReturn(true);
-        when(semaphore.tryAcquire(1, Duration.ofSeconds(3))).thenReturn(true, false);
+        when(semaphore.isExists()).thenReturn(true);
+        when(semaphore.tryAcquire(eq(3000L), anyLong(), eq(TimeUnit.MILLISECONDS))).thenReturn("permit-1", (String) null);
+        when(semaphore.tryRelease("permit-1")).thenReturn(true);
 
         RedisProperties redisProperties = new RedisProperties();
         redisProperties.setKeyPrefix("solid:");
@@ -354,8 +357,8 @@ class UserImportSemaphoreCoordinatorTest {
 
         String success = coordinator.executeWithPermit(() -> "cluster-ok");
         assertThat(success).isEqualTo("cluster-ok");
-        verify(redissonClient, atLeastOnce()).getSemaphore("solid:semaphore:user:import");
-        verify(semaphore).release(1);
+        verify(redissonClient, atLeastOnce()).getPermitExpirableSemaphore("solid:semaphore:user:import");
+        verify(semaphore).tryRelease("permit-1");
 
         // 第二次真实 tryAcquire 返回 false -> 真实模板抛 429，协调器不得降级本地执行
         AtomicBoolean fallbackInvoked = new AtomicBoolean(false);

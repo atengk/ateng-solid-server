@@ -262,7 +262,7 @@ class ExtTaskCenterLifecycleAndApiIntegrationTest {
             String rawEncryptedParams = jdbc.queryForObject(
                     "SELECT params_json FROM ext_async_task WHERE id = ?", String.class, exportTaskId
             );
-            assertThat(rawEncryptedParams).startsWith("v1:").doesNotContain("PLAIN_SECRET_999");
+            assertThat(rawEncryptedParams).startsWith("v2:").doesNotContain("PLAIN_SECRET_999");
 
             String detailBodyA = mockMvc.perform(get("/admin/ext/task-center/my/tasks/" + exportTaskId)
                             .header(ADMIN_TOKEN_HEADER, tokenA))

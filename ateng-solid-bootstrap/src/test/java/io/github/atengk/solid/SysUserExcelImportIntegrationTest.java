@@ -495,9 +495,9 @@ class SysUserExcelImportIntegrationTest {
             }
             // east_rd_lead 只能看到同属 DEPT_EAST_RD 的 east_rd_lead 与 imp_user_1，看不到 imp_user_2（华南）或 imp_user_3（华东区）
             assertThat(exportedUsernames).containsExactlyInAnyOrder("east_rd_lead", "imp_user_1");
-            assertThat(exportedPhones).noneMatch(p -> p.contains("13632001001") || p.contains("13832401003") || p.startsWith("v1:"));
+            assertThat(exportedPhones).noneMatch(p -> p.contains("13632001001") || p.contains("13832401003") || p.startsWith("v1:") || p.startsWith("v2:"));
             assertThat(exportedPhones).anyMatch(p -> p.startsWith("136****") || p.startsWith("138****"));
-            assertThat(exportedEmails).noneMatch(e -> e.equals("imp.one@example.com") || e.startsWith("v1:"));
+            assertThat(exportedEmails).noneMatch(e -> e.equals("imp.one@example.com") || e.startsWith("v1:") || e.startsWith("v2:"));
         }
     }
 

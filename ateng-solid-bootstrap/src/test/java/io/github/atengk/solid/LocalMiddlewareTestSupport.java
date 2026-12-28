@@ -37,6 +37,7 @@ import java.util.function.BooleanSupplier;
                 "ateng.boot.redis.enabled=true",
                 "ateng.boot.redis.two-level.enabled=true",
                 "ateng.boot.web.ratelimit.enabled=true",
+                "ateng.boot.web.trusted-proxies=127.0.0.1,::1",
                 "ateng.boot.web.shutdown.enabled=false",
                 "ateng.boot.web.shutdown.drain-timeout=0s",
                 "ateng.boot.mybatis-plus.sql-log.enabled=false",

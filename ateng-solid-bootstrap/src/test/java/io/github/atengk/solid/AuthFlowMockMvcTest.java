@@ -74,6 +74,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 "ateng.solid.init.enabled=true",
                 "ateng.solid.tenant.enabled=false",
                 "ateng.solid.auth.captcha-enabled=false",
+                "ateng.boot.web.trusted-proxies=127.0.0.1,::1",
                 "spring.datasource.url=jdbc:h2:mem:auth_flow_mockmvc_test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
         }
 )
@@ -567,7 +568,7 @@ class AuthFlowMockMvcTest {
 
     @Test
     @Order(7)
-    @DisplayName("低迭代历史 PBKDF2 口令登录成功后应当平滑升级至 310000 次且不改动 pwd_update_time")
+    @DisplayName("低迭代历史 PBKDF2 口令登录成功后应当平滑升级至默认高强度迭代次数且不改动 pwd_update_time")
     void shouldUpgradeLegacyLowIterationHashWithoutTouchingPwdUpdateTime() throws Exception {
         String legacyHash = PasswordUtil.hash("Ateng@Viewer1", 10_000);
         LocalDateTime fixedPwdUpdateTime = LocalDateTime.of(2026, 1, 1, 8, 0, 0);
@@ -588,7 +589,7 @@ class AuthFlowMockMvcTest {
                     Timestamp.class,
                     USER_VIEWER_ID
             );
-            assertThat(upgradedHash).startsWith("$pbkdf2-sha256$310000$");
+            assertThat(upgradedHash).startsWith("$pbkdf2-sha256$" + PasswordUtil.DEFAULT_ITERATIONS + "$");
             assertThat(PasswordUtil.needsUpgrade(upgradedHash)).isFalse();
             assertThat(PasswordUtil.matches("Ateng@Viewer1", upgradedHash)).isTrue();
             assertThat(currentPwdUpdateTime).isNotNull();

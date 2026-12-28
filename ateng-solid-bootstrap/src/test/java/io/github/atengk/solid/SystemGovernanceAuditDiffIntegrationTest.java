@@ -67,6 +67,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 "ateng.boot.mybatis-plus.tenant.enabled=true",
                 "ateng.solid.auth.captcha-enabled=false",
                 "ateng.solid.ext.audit-diff.enabled=true",
+                // 保持 afterCommit 异步虚拟线程透传，仅将嵌入式 H2 2.2.224 的异步写入并发收敛为 1，规避 MVSecondaryIndex 并发写索引丢行竞态
+                "ateng.boot.async.concurrency-limit=1",
                 "spring.datasource.url=jdbc:h2:mem:sys_gov_audit_diff_test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
         }
 )
@@ -853,13 +855,32 @@ class SystemGovernanceAuditDiffIntegrationTest {
 
     private void awaitAuditDiffCountInTenant(long tenantId, String bizType, String bizId, int expectedMin)
             throws InterruptedException {
-        awaitCondition(() -> {
-            Integer count = jdbcTemplate.queryForObject(
+        try {
+            awaitCondition(() -> {
+                Integer count = jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM ext_audit_diff WHERE tenant_id = ? AND biz_type = ? AND biz_id = ?",
+                        Integer.class, tenantId, bizType, bizId
+                );
+                return count != null && count >= expectedMin;
+            });
+        } catch (AssertionError err) {
+            List<Map<String, Object>> matching = jdbcTemplate.queryForList(
+                    "SELECT id, tenant_id, trace_id, biz_type, biz_id, operate_type, change_summary FROM ext_audit_diff WHERE biz_type = ? AND biz_id = ?",
+                    bizType, bizId
+            );
+            Integer countWithTenant = jdbcTemplate.queryForObject(
                     "SELECT COUNT(*) FROM ext_audit_diff WHERE tenant_id = ? AND biz_type = ? AND biz_id = ?",
                     Integer.class, tenantId, bizType, bizId
             );
-            return count != null && count >= expectedMin;
-        });
+            Integer total = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM ext_audit_diff", Integer.class);
+            throw new AssertionError(
+                    "awaitAuditDiffCountInTenant timed out: tenantId=" + tenantId + ", bizType=" + bizType
+                            + ", bizId=" + bizId + ", expectedMin=" + expectedMin
+                            + ", countWithTenant=" + countWithTenant + ", totalRows=" + total
+                            + ", matchingRows=" + matching,
+                    err
+            );
+        }
     }
 
     private void awaitTraceDiffCount(long tenantId, String traceId, int expectedCount) throws InterruptedException {

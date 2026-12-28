@@ -271,8 +271,8 @@ class PostgresCompatibilityIntegrationTest {
             Map<String, Object> rawUser = jdbcTemplate.queryForMap(
                     "SELECT phone, email FROM sys_user WHERE id = ?", userId
             );
-            assertThat(String.valueOf(rawUser.get("phone"))).startsWith("v1:");
-            assertThat(String.valueOf(rawUser.get("email"))).startsWith("v1:");
+            assertThat(String.valueOf(rawUser.get("phone"))).startsWith("v2:");
+            assertThat(String.valueOf(rawUser.get("email"))).startsWith("v2:");
 
             UserDetailVO userDetail = sysUserQueryService.getUserDetail(userId);
             assertThat(userDetail.getPhone()).isEqualTo("13800138999");

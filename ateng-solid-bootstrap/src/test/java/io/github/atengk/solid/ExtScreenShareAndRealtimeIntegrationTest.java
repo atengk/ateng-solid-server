@@ -70,7 +70,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 "ateng.boot.mybatis-plus.tenant.enabled=true",
                 "ateng.solid.ext.screen.enabled=true",
                 "ateng.solid.ext.screen.realtime-enabled=true",
-                "ateng.solid.ext.screen.demo-metrics-enabled=true"
+                "ateng.solid.ext.screen.demo-metrics-enabled=true",
+                "ateng.boot.web.trusted-proxies=127.0.0.1,::1"
         }
 )
 @ActiveProfiles("test")

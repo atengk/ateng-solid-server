@@ -41,6 +41,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultMatcher;
 
 import java.io.ByteArrayOutputStream;
 import java.util.List;
@@ -230,11 +231,11 @@ class LocalRateLimiterMockMvcTest extends LocalMiddlewareTestSupport {
                 .andExpect(jsonPath("$.code").value(CommonResultCode.TOO_MANY_REQUESTS.getCode()))
                 .andExpect(header().string(RateLimiterAspect.HEADER_RATE_LIMIT, "30"))
                 .andExpect(header().string(RateLimiterAspect.HEADER_RATE_LIMIT_REMAINING, "0"))
-                .andExpect(header().string(RateLimiterAspect.HEADER_RETRY_AFTER, "60"));
+                .andExpect(retryAfterInRange(1L, 2L));
 
         Set<String> captchaKeys = scanIsolatedKeys(
                 stringRedisTemplate,
-                "*" + TEST_RATELIMIT_KEY_PREFIX + "ip:" + CAPTCHA_IP_A + ":auth:captcha*"
+                "*" + TEST_RATELIMIT_KEY_PREFIX + "ip:*" + CAPTCHA_IP_A + ":auth:captcha*"
         );
         assertThat(captchaKeys).isNotEmpty();
 
@@ -270,11 +271,11 @@ class LocalRateLimiterMockMvcTest extends LocalMiddlewareTestSupport {
                 .andExpect(jsonPath("$.code").value(CommonResultCode.TOO_MANY_REQUESTS.getCode()))
                 .andExpect(header().string(RateLimiterAspect.HEADER_RATE_LIMIT, "30"))
                 .andExpect(header().string(RateLimiterAspect.HEADER_RATE_LIMIT_REMAINING, "0"))
-                .andExpect(header().string(RateLimiterAspect.HEADER_RETRY_AFTER, "60"));
+                .andExpect(retryAfterInRange(1L, 2L));
 
         Set<String> loginKeys = scanIsolatedKeys(
                 stringRedisTemplate,
-                "*" + TEST_RATELIMIT_KEY_PREFIX + "ip:" + LOGIN_PROBE_IP + ":auth:login*"
+                "*" + TEST_RATELIMIT_KEY_PREFIX + "ip:*" + LOGIN_PROBE_IP + ":auth:login*"
         );
         assertThat(loginKeys).isNotEmpty();
     }
@@ -326,11 +327,11 @@ class LocalRateLimiterMockMvcTest extends LocalMiddlewareTestSupport {
                 .andExpect(jsonPath("$.code").value(CommonResultCode.TOO_MANY_REQUESTS.getCode()))
                 .andExpect(header().string(RateLimiterAspect.HEADER_RATE_LIMIT, "5"))
                 .andExpect(header().string(RateLimiterAspect.HEADER_RATE_LIMIT_REMAINING, "0"))
-                .andExpect(header().string(RateLimiterAspect.HEADER_RETRY_AFTER, "60"));
+                .andExpect(retryAfterInRange(1L, 12L));
 
         Set<String> importKeys = scanIsolatedKeys(
                 stringRedisTemplate,
-                "*" + TEST_RATELIMIT_KEY_PREFIX + "user:" + testUserId + ":system:user:import*"
+                "*" + TEST_RATELIMIT_KEY_PREFIX + "user:*" + testUserId + ":system:user:import*"
         );
         assertThat(importKeys).isNotEmpty();
 
@@ -355,13 +356,21 @@ class LocalRateLimiterMockMvcTest extends LocalMiddlewareTestSupport {
                 .andExpect(jsonPath("$.code").value(CommonResultCode.TOO_MANY_REQUESTS.getCode()))
                 .andExpect(header().string(RateLimiterAspect.HEADER_RATE_LIMIT, "10"))
                 .andExpect(header().string(RateLimiterAspect.HEADER_RATE_LIMIT_REMAINING, "0"))
-                .andExpect(header().string(RateLimiterAspect.HEADER_RETRY_AFTER, "60"));
+                .andExpect(retryAfterInRange(1L, 6L));
 
         Set<String> exportKeys = scanIsolatedKeys(
                 stringRedisTemplate,
-                "*" + TEST_RATELIMIT_KEY_PREFIX + "user:" + testUserId + ":system:user:export*"
+                "*" + TEST_RATELIMIT_KEY_PREFIX + "user:*" + testUserId + ":system:user:export*"
         );
         assertThat(exportKeys).isNotEmpty();
+    }
+
+    private static ResultMatcher retryAfterInRange(long minSeconds, long maxSeconds) {
+        return result -> {
+            String raw = result.getResponse().getHeader(RateLimiterAspect.HEADER_RETRY_AFTER);
+            assertThat(raw).isNotBlank();
+            assertThat(Long.parseLong(raw)).isBetween(minSeconds, maxSeconds);
+        };
     }
 
     private static byte[] buildInvalidFeedbackWorkbook() throws Exception {

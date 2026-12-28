@@ -58,7 +58,7 @@ public final class ContactFieldCrypto {
      * 对手机号码执行归一化并生成用于等值检索的确定性密文。
      *
      * @param raw 原始手机号码（可为 {@code null}）
-     * @return 带 {@code v1:} 前缀的确定性密文；入参为空或纯空白时返回 {@code null}
+     * @return 带 {@code v2:} 前缀的确定性密文；入参为空或纯空白时返回 {@code null}
      */
     public static String encryptPhoneForQuery(String raw) {
         return encryptForQuery(raw, ContactFieldCrypto::normalizePhone);
@@ -68,7 +68,7 @@ public final class ContactFieldCrypto {
      * 对电子邮箱执行空白与小写归一化并生成用于等值检索的确定性密文。
      *
      * @param raw 原始电子邮箱（可为 {@code null}）
-     * @return 带 {@code v1:} 前缀的确定性密文；入参为空或纯空白时返回 {@code null}
+     * @return 带 {@code v2:} 前缀的确定性密文；入参为空或纯空白时返回 {@code null}
      */
     public static String encryptEmailForQuery(String raw) {
         return encryptForQuery(raw, ContactFieldCrypto::normalizeEmail);

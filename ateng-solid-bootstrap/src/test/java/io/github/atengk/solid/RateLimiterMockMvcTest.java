@@ -44,6 +44,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultMatcher;
 
 import java.io.ByteArrayOutputStream;
 import java.util.List;
@@ -73,6 +74,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 "ateng.solid.tenant.enabled=false",
                 "ateng.solid.auth.captcha-enabled=false",
                 "ateng.boot.web.ratelimit.enabled=true",
+                "ateng.boot.web.trusted-proxies=127.0.0.1,::1",
                 "spring.datasource.url=jdbc:h2:mem:rate_limiter_mockmvc_test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
         }
 )
@@ -199,7 +201,7 @@ class RateLimiterMockMvcTest {
                 .andExpect(jsonPath("$.code").value(CommonResultCode.TOO_MANY_REQUESTS.getCode()))
                 .andExpect(header().string(RateLimiterAspect.HEADER_RATE_LIMIT, "30"))
                 .andExpect(header().string(RateLimiterAspect.HEADER_RATE_LIMIT_REMAINING, "0"))
-                .andExpect(header().string(RateLimiterAspect.HEADER_RETRY_AFTER, "60"));
+                .andExpect(retryAfterInRange(1L, 2L));
 
         // 同一 IP 仍可访问 /login（证明 auth:captcha 与 auth:login 桶键相互隔离）
         mockMvc.perform(post("/admin/auth/login")
@@ -258,7 +260,7 @@ class RateLimiterMockMvcTest {
                 .andExpect(jsonPath("$.code").value(CommonResultCode.TOO_MANY_REQUESTS.getCode()))
                 .andExpect(header().string(RateLimiterAspect.HEADER_RATE_LIMIT, "30"))
                 .andExpect(header().string(RateLimiterAspect.HEADER_RATE_LIMIT_REMAINING, "0"))
-                .andExpect(header().string(RateLimiterAspect.HEADER_RETRY_AFTER, "60"));
+                .andExpect(retryAfterInRange(1L, 2L));
 
         mockMvc.perform(post("/admin/auth/login")
                         .header("X-Forwarded-For", otherIp)
@@ -296,7 +298,7 @@ class RateLimiterMockMvcTest {
                 .andExpect(jsonPath("$.code").value(CommonResultCode.TOO_MANY_REQUESTS.getCode()))
                 .andExpect(header().string(RateLimiterAspect.HEADER_RATE_LIMIT, "5"))
                 .andExpect(header().string(RateLimiterAspect.HEADER_RATE_LIMIT_REMAINING, "0"))
-                .andExpect(header().string(RateLimiterAspect.HEADER_RETRY_AFTER, "60"));
+                .andExpect(retryAfterInRange(1L, 12L));
 
         // 用户 B 同端点独立计数不被用户 A 牵连
         mockMvc.perform(multipart("/admin/system/user/import")
@@ -343,7 +345,7 @@ class RateLimiterMockMvcTest {
                 .andExpect(jsonPath("$.code").value(CommonResultCode.TOO_MANY_REQUESTS.getCode()))
                 .andExpect(header().string(RateLimiterAspect.HEADER_RATE_LIMIT, "10"))
                 .andExpect(header().string(RateLimiterAspect.HEADER_RATE_LIMIT_REMAINING, "0"))
-                .andExpect(header().string(RateLimiterAspect.HEADER_RETRY_AFTER, "60"));
+                .andExpect(retryAfterInRange(1L, 6L));
 
         mockMvc.perform(post("/admin/system/user/export")
                         .header("satoken-admin", tokenA)
@@ -381,7 +383,7 @@ class RateLimiterMockMvcTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(CommonResultCode.TOO_MANY_REQUESTS.getCode()))
                 .andExpect(header().string(RateLimiterAspect.HEADER_RATE_LIMIT_REMAINING, "0"))
-                .andExpect(header().string(RateLimiterAspect.HEADER_RETRY_AFTER, "60"));
+                .andExpect(retryAfterInRange(1L, 12L));
 
         // 2. POST /admin/auth/profile/avatar (10次/60s)
         MockMultipartFile emptyAvatar = new MockMultipartFile(
@@ -400,7 +402,7 @@ class RateLimiterMockMvcTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(CommonResultCode.TOO_MANY_REQUESTS.getCode()))
                 .andExpect(header().string(RateLimiterAspect.HEADER_RATE_LIMIT_REMAINING, "0"))
-                .andExpect(header().string(RateLimiterAspect.HEADER_RETRY_AFTER, "60"));
+                .andExpect(retryAfterInRange(1L, 6L));
 
         // 3. PUT /admin/system/user/{id}/reset-password (10次/60s)
         for (int i = 0; i < 10; i++) {
@@ -415,7 +417,7 @@ class RateLimiterMockMvcTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(CommonResultCode.TOO_MANY_REQUESTS.getCode()))
                 .andExpect(header().string(RateLimiterAspect.HEADER_RATE_LIMIT_REMAINING, "0"))
-                .andExpect(header().string(RateLimiterAspect.HEADER_RETRY_AFTER, "60"));
+                .andExpect(retryAfterInRange(1L, 6L));
 
         // 4. POST /admin/system/tenant (5次/60s)
         String tenantPayload = objectMapper.writeValueAsString(Map.of(
@@ -442,7 +444,15 @@ class RateLimiterMockMvcTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(CommonResultCode.TOO_MANY_REQUESTS.getCode()))
                 .andExpect(header().string(RateLimiterAspect.HEADER_RATE_LIMIT_REMAINING, "0"))
-                .andExpect(header().string(RateLimiterAspect.HEADER_RETRY_AFTER, "60"));
+                .andExpect(retryAfterInRange(1L, 12L));
+    }
+
+    private static ResultMatcher retryAfterInRange(long minSeconds, long maxSeconds) {
+        return result -> {
+            String raw = result.getResponse().getHeader(RateLimiterAspect.HEADER_RETRY_AFTER);
+            assertThat(raw).isNotBlank();
+            assertThat(Long.parseLong(raw)).isBetween(minSeconds, maxSeconds);
+        };
     }
 
     private String loginAndGetToken(String username, String password, String clientIp) throws Exception {

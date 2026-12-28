@@ -255,6 +255,11 @@ class SolidDataPermissionHandlerTest {
             }
 
             @Override
+            public String table() {
+                return "";
+            }
+
+            @Override
             public String deptColumn() {
                 return deptColumn;
             }

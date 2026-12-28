@@ -51,14 +51,14 @@ class ContactFieldCryptoTest {
     }
 
     @Test
-    @DisplayName("邮箱经大小写及前后空白归一化后应当产出完全一致的 v1: 确定性密文")
+    @DisplayName("邮箱经大小写及前后空白归一化后应当产出完全一致的 v2: 确定性密文")
     void shouldProduceIdenticalDeterministicCipherForNormalizedEmail() {
         String lowerCipher = ContactFieldCrypto.encryptEmailForQuery("alice@example.com");
         String upperCipher = ContactFieldCrypto.encryptEmailForQuery("  ALICE@Example.COM ");
 
         assertThat(lowerCipher)
                 .isNotNull()
-                .startsWith("v1:")
+                .startsWith("v2:")
                 .isEqualTo(upperCipher);
         assertThat(EncryptTypeHandler.decrypt(lowerCipher)).isEqualTo("alice@example.com");
 
@@ -66,7 +66,7 @@ class ContactFieldCryptoTest {
         String phoneCipher2 = ContactFieldCrypto.encryptPhoneForQuery(" 13800138000 ");
         assertThat(phoneCipher1)
                 .isNotNull()
-                .startsWith("v1:")
+                .startsWith("v2:")
                 .isEqualTo(phoneCipher2);
         assertThat(EncryptTypeHandler.decrypt(phoneCipher1)).isEqualTo("13800138000");
     }

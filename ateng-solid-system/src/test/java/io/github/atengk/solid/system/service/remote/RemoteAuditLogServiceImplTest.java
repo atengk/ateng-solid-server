@@ -28,7 +28,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.redisson.api.RBucket;
+import org.redisson.api.RScript;
 import org.redisson.api.RedissonClient;
 import org.redisson.client.codec.StringCodec;
 import org.slf4j.MDC;
@@ -40,7 +40,10 @@ import org.springframework.web.context.request.RequestContextHolder;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 import static io.github.atengk.solid.system.support.CacheTestFixtures.adaptiveSupport;
@@ -100,14 +103,57 @@ class RemoteAuditLogServiceImplTest {
         return txTemplate;
     }
 
-    private static RedisIdempotentTemplate realTemplateBackedByBucket(
+    private static final class InMemoryIdempotentScript {
+        final Map<String, String> store = new ConcurrentHashMap<>();
+        int acquireCalls;
+        int transitionCalls;
+        int deleteCalls;
+        RuntimeException failOnAcquire;
+
+        RScript asMock() {
+            return mock(RScript.class, inv -> {
+                if (!"eval".equals(inv.getMethod().getName())) {
+                    return null;
+                }
+                RScript.ReturnType returnType = inv.getArgument(2);
+                @SuppressWarnings("unchecked")
+                List<Object> keys = inv.getArgument(3);
+                String key = String.valueOf(keys.get(0));
+                Object[] rawArgs = inv.getRawArguments();
+                Object[] values = (rawArgs.length == 5 && rawArgs[4] instanceof Object[] arr)
+                        ? arr
+                        : java.util.Arrays.copyOfRange(inv.getArguments(), 4, inv.getArguments().length);
+                if (returnType == RScript.ReturnType.MULTI) {
+                    acquireCalls++;
+                    if (failOnAcquire != null) {
+                        throw failOnAcquire;
+                    }
+                    String tryingVal = String.valueOf(values[0]);
+                    String existing = store.putIfAbsent(key, tryingVal);
+                    return existing == null ? List.of(1L, "") : List.of(0L, existing);
+                }
+                if (values.length >= 3) {
+                    transitionCalls++;
+                    String expected = String.valueOf(values[0]);
+                    String target = String.valueOf(values[1]);
+                    return store.replace(key, expected, target) ? 1L : 0L;
+                }
+                deleteCalls++;
+                String expected = String.valueOf(values[0]);
+                return store.remove(key, expected) ? 1L : 0L;
+            });
+        }
+    }
+
+    private static RedisIdempotentTemplate realTemplateBackedByScript(
             RedissonClient redissonClient,
             String keyPrefix,
-            RBucket<String> bucket
+            InMemoryIdempotentScript scriptState
     ) {
         RedisProperties properties = new RedisProperties();
         properties.setKeyPrefix(keyPrefix);
-        when(redissonClient.getBucket(any(String.class), eq(StringCodec.INSTANCE))).thenAnswer(inv -> bucket);
+        RScript scriptMock = scriptState.asMock();
+        when(redissonClient.getScript(StringCodec.INSTANCE)).thenReturn(scriptMock);
         return new RedisIdempotentTemplate(redissonClient, properties);
     }
 
@@ -129,20 +175,15 @@ class RemoteAuditLogServiceImplTest {
 
     @Test
     @DisplayName("Redis 启用时应当通过相对键 audit:login:{eventId} 抢占 TRYING、成功置 SUCCESS 终态并静默跳过重复投递")
-    @SuppressWarnings("unchecked")
     void shouldAcquireTryingTransitionToSuccessAndSkipDuplicateSilently() {
         RedissonClient redissonClient = mock(RedissonClient.class);
-        RBucket<String> bucket = mock(RBucket.class);
-        RedisIdempotentTemplate idempotentTemplate = realTemplateBackedByBucket(redissonClient, "solid:", bucket);
+        InMemoryIdempotentScript scriptState = new InMemoryIdempotentScript();
+        RedisIdempotentTemplate idempotentTemplate = realTemplateBackedByScript(redissonClient, "solid:", scriptState);
 
         String relativeKey = RemoteAuditLogServiceImpl.buildEventIdempotentKey("evt-100");
         assertThat(relativeKey).isEqualTo("audit:login:evt-100");
         assertThat(relativeKey).doesNotContain("ateng:solid:");
         assertThat(idempotentTemplate.formatKey(relativeKey)).isEqualTo("solid:idempotent:audit:login:evt-100");
-
-        when(bucket.setIfAbsent(IdempotentStatus.TRYING.name(), Duration.ofHours(24)))
-                .thenReturn(true)
-                .thenReturn(false);
 
         SysLoginLogMapper loginLogMapper = mock(SysLoginLogMapper.class);
         SysOperLogMapper operLogMapper = mock(SysOperLogMapper.class);
@@ -158,22 +199,21 @@ class RemoteAuditLogServiceImplTest {
         service.recordLoginAudit(sampleCommand("evt-100"));
         service.recordLoginAudit(sampleCommand("evt-100"));
 
-        verify(bucket, times(2)).setIfAbsent(IdempotentStatus.TRYING.name(), Duration.ofHours(24));
-        verify(bucket, times(1)).set(IdempotentStatus.SUCCESS.name(), Duration.ofHours(24));
-        verify(bucket, never()).delete();
+        assertThat(scriptState.acquireCalls).isEqualTo(2);
+        assertThat(scriptState.transitionCalls).isEqualTo(1);
+        assertThat(scriptState.deleteCalls).isZero();
+        assertThat(scriptState.store.get("solid:idempotent:audit:login:evt-100"))
+                .startsWith(IdempotentStatus.SUCCESS.name());
         verify(loginLogMapper, times(1)).insert(any(SysLoginLog.class));
         verify(userMapper, times(1)).update(any(), any());
     }
 
     @Test
     @DisplayName("落库异常时 deleteOnFailure=true 应当自动删除 Redis 幂等键并重抛异常允许上游重试")
-    @SuppressWarnings("unchecked")
     void shouldDeleteRedisKeyOnPersistenceFailureAndAllowRetry() {
         RedissonClient redissonClient = mock(RedissonClient.class);
-        RBucket<String> bucket = mock(RBucket.class);
-        RedisIdempotentTemplate idempotentTemplate = realTemplateBackedByBucket(redissonClient, "solid:", bucket);
-
-        when(bucket.setIfAbsent(IdempotentStatus.TRYING.name(), Duration.ofHours(24))).thenReturn(true);
+        InMemoryIdempotentScript scriptState = new InMemoryIdempotentScript();
+        RedisIdempotentTemplate idempotentTemplate = realTemplateBackedByScript(redissonClient, "solid:", scriptState);
 
         SysLoginLogMapper loginLogMapper = mock(SysLoginLogMapper.class);
         when(loginLogMapper.insert(any(SysLoginLog.class)))
@@ -191,24 +231,25 @@ class RemoteAuditLogServiceImplTest {
 
         assertThatThrownBy(() -> service.recordLoginAudit(sampleCommand("evt-retry-1")))
                 .isInstanceOf(IllegalStateException.class);
-        verify(bucket, times(1)).delete();
-        verify(bucket, never()).set(eq(IdempotentStatus.SUCCESS.name()), any());
+        assertThat(scriptState.deleteCalls).isEqualTo(1);
+        assertThat(scriptState.transitionCalls).isZero();
+        assertThat(scriptState.store).doesNotContainKey("solid:idempotent:audit:login:evt-retry-1");
 
         // 重试成功置终态
         service.recordLoginAudit(sampleCommand("evt-retry-1"));
-        verify(bucket, times(1)).set(IdempotentStatus.SUCCESS.name(), Duration.ofHours(24));
+        assertThat(scriptState.transitionCalls).isEqualTo(1);
+        assertThat(scriptState.store.get("solid:idempotent:audit:login:evt-retry-1"))
+                .startsWith(IdempotentStatus.SUCCESS.name());
         verify(loginLogMapper, times(2)).insert(any(SysLoginLog.class));
     }
 
     @Test
     @DisplayName("Redis 抢占阶段故障应当降级本地有界去重表执行，且不因异常触发重复落库")
-    @SuppressWarnings("unchecked")
     void shouldFallbackToBoundedLocalDedupWhenRedisAcquireFails() {
         RedissonClient redissonClient = mock(RedissonClient.class);
-        RBucket<String> bucket = mock(RBucket.class);
-        RedisIdempotentTemplate idempotentTemplate = realTemplateBackedByBucket(redissonClient, "solid:", bucket);
-        when(bucket.setIfAbsent(IdempotentStatus.TRYING.name(), Duration.ofHours(24)))
-                .thenThrow(new IllegalStateException("redis unreachable"));
+        InMemoryIdempotentScript scriptState = new InMemoryIdempotentScript();
+        scriptState.failOnAcquire = new IllegalStateException("redis unreachable");
+        RedisIdempotentTemplate idempotentTemplate = realTemplateBackedByScript(redissonClient, "solid:", scriptState);
 
         SysLoginLogMapper loginLogMapper = mock(SysLoginLogMapper.class);
         SysOperLogMapper operLogMapper = mock(SysOperLogMapper.class);
@@ -315,23 +356,18 @@ class RemoteAuditLogServiceImplTest {
 
     @Test
     @DisplayName("recordOperateLog 应当通过 audit:operate:{eventId} 实现幂等防重，并在写库异常时释放键且内部吞并异常")
-    @SuppressWarnings("unchecked")
     void shouldPersistOperateLogIdempotentlyAndSwallowPersistenceFailureSafely() {
         assertThat(RemoteAuditLogServiceImpl.OPERATE_EVENT_IDEMPOTENT_PREFIX).isEqualTo("audit:operate:");
         assertThat(RemoteAuditLogServiceImpl.buildOperateEventIdempotentKey("  ")).isNull();
         assertThat(RemoteAuditLogServiceImpl.buildOperateEventIdempotentKey(null)).isNull();
 
         RedissonClient redissonClient = mock(RedissonClient.class);
-        RBucket<String> bucket = mock(RBucket.class);
-        RedisIdempotentTemplate idempotentTemplate = realTemplateBackedByBucket(redissonClient, "solid:", bucket);
+        InMemoryIdempotentScript scriptState = new InMemoryIdempotentScript();
+        RedisIdempotentTemplate idempotentTemplate = realTemplateBackedByScript(redissonClient, "solid:", scriptState);
 
         String relativeKey = RemoteAuditLogServiceImpl.buildOperateEventIdempotentKey("evt-op-100");
         assertThat(relativeKey).isEqualTo("audit:operate:evt-op-100");
         assertThat(idempotentTemplate.formatKey(relativeKey)).isEqualTo("solid:idempotent:audit:operate:evt-op-100");
-
-        when(bucket.setIfAbsent(IdempotentStatus.TRYING.name(), Duration.ofHours(24)))
-                .thenReturn(true)
-                .thenReturn(false);
 
         SysOperLogMapper operLogMapper = mock(SysOperLogMapper.class);
         SysUserMapper userMapper = mock(SysUserMapper.class);
@@ -357,14 +393,15 @@ class RemoteAuditLogServiceImplTest {
         service.recordOperateLog(cmd);
         service.recordOperateLog(cmd);
 
-        verify(bucket, times(2)).setIfAbsent(IdempotentStatus.TRYING.name(), Duration.ofHours(24));
-        verify(bucket, times(1)).set(IdempotentStatus.SUCCESS.name(), Duration.ofHours(24));
+        assertThat(scriptState.acquireCalls).isEqualTo(2);
+        assertThat(scriptState.transitionCalls).isEqualTo(1);
+        assertThat(scriptState.store.get("solid:idempotent:audit:operate:evt-op-100"))
+                .startsWith(IdempotentStatus.SUCCESS.name());
         verify(operLogMapper, times(1)).insert(any(SysOperLog.class));
 
         // 写库失败：释放 Redis 幂等键但绝不向上抛异常阻断调用方；同 eventId 后续重试成功
-        RBucket<String> retryBucket = mock(RBucket.class);
-        RedisIdempotentTemplate retryTemplate = realTemplateBackedByBucket(redissonClient, "solid:", retryBucket);
-        when(retryBucket.setIfAbsent(IdempotentStatus.TRYING.name(), Duration.ofHours(24))).thenReturn(true);
+        InMemoryIdempotentScript retryScriptState = new InMemoryIdempotentScript();
+        RedisIdempotentTemplate retryTemplate = realTemplateBackedByScript(redissonClient, "solid:", retryScriptState);
 
         SysOperLogMapper failingOnceMapper = mock(SysOperLogMapper.class);
         when(failingOnceMapper.insert(any(SysOperLog.class)))
@@ -386,11 +423,14 @@ class RemoteAuditLogServiceImplTest {
                 .status(LogStatusEnum.SUCCESS.getCode())
                 .build();
         assertThatCode(() -> retryService.recordOperateLog(retryCmd)).doesNotThrowAnyException();
-        verify(retryBucket, times(1)).delete();
-        verify(retryBucket, never()).set(eq(IdempotentStatus.SUCCESS.name()), any());
+        assertThat(retryScriptState.deleteCalls).isEqualTo(1);
+        assertThat(retryScriptState.transitionCalls).isZero();
+        assertThat(retryScriptState.store).doesNotContainKey("solid:idempotent:audit:operate:evt-op-retry-1");
 
         retryService.recordOperateLog(retryCmd);
-        verify(retryBucket, times(1)).set(IdempotentStatus.SUCCESS.name(), Duration.ofHours(24));
+        assertThat(retryScriptState.transitionCalls).isEqualTo(1);
+        assertThat(retryScriptState.store.get("solid:idempotent:audit:operate:evt-op-retry-1"))
+                .startsWith(IdempotentStatus.SUCCESS.name());
         verify(failingOnceMapper, times(2)).insert(any(SysOperLog.class));
     }
 

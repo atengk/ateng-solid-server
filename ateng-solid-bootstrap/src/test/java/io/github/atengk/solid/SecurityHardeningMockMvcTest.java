@@ -500,7 +500,7 @@ class SecurityHardeningMockMvcTest {
     }
 
     @Test
-    @DisplayName("不存在账号应当走 310000 次 Dummy PBKDF2 防枚举，停用旧哈希账号拒绝升级，Long.MAX_VALUE 在线分页安全返回空页")
+    @DisplayName("不存在账号应当走 600000 次 Dummy PBKDF2 防枚举，停用旧哈希账号拒绝升级，Long.MAX_VALUE 在线分页安全返回空页")
     void shouldPerformConstantTimeDummyHashRejectDisabledHashUpgradeAndGuardLongMaxOnlinePage() throws Exception {
         long startNanos = System.nanoTime();
         mockMvc.perform(post("/admin/auth/login")

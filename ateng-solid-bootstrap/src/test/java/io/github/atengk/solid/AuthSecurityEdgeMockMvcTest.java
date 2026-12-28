@@ -81,6 +81,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 "ateng.boot.mybatis-plus.tenant.enabled=true",
                 "ateng.solid.auth.captcha-enabled=true",
                 "ateng.boot.satoken.login-defense.ip-max-retry-count=2",
+                "ateng.boot.web.trusted-proxies=127.0.0.1,::1",
                 "spring.datasource.url=jdbc:h2:mem:auth_security_edge_test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
         }
 )

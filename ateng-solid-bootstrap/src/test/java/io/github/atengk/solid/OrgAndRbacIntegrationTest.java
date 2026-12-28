@@ -154,7 +154,7 @@ class OrgAndRbacIntegrationTest {
 
             String cipherInDb = jdbcTemplate.queryForObject(
                     "SELECT email FROM sys_dept WHERE id = ?", String.class, rootA);
-            assertThat(cipherInDb).startsWith("v1:");
+            assertThat(cipherInDb).startsWith("v2:");
 
             assertThat(sysDeptQueryService.listActiveTreeOptions().get(0).getPhone()).isNull();
 

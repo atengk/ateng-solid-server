@@ -220,8 +220,8 @@ class ExtMessageSendResendAndCleanupIntegrationTest {
             assertThat(numCol(storedRootRow, "retryable")).isEqualTo(1);
             assertThat(numCol(storedRootRow, "retry_count")).isZero();
             assertThat(numCol(storedRootRow, "retry_resolved")).isZero();
-            assertThat(String.valueOf(col(storedRootRow, "receiver_encrypted"))).startsWith("v1:");
-            assertThat(String.valueOf(col(storedRootRow, "resend_payload_json"))).startsWith("v1:");
+            assertThat(String.valueOf(col(storedRootRow, "receiver_encrypted"))).startsWith("v2:");
+            assertThat(String.valueOf(col(storedRootRow, "resend_payload_json"))).startsWith("v2:");
 
             MvcResult detailRes = mockMvc.perform(get("/admin/ext/message/logs/" + failedLogId)
                             .header(ADMIN_TOKEN_HEADER, token))

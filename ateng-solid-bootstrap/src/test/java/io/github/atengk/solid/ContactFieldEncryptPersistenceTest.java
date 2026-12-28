@@ -110,7 +110,7 @@ class ContactFieldEncryptPersistenceTest {
     }
 
     @Test
-    @DisplayName("SysUser 与 SysDept 联系字段应当落盘为 v1: 密文（含 64 位邮箱）、ORM 透明解密明文且支持等值检索")
+    @DisplayName("SysUser 与 SysDept 联系字段应当落盘为 v2: 密文（含 64 位邮箱）、ORM 透明解密明文且支持等值检索")
     void shouldEncryptContactsOnPersistAndDecryptOnQuery() {
         SysDept dept = new SysDept();
         dept.setTenantId(0L);
@@ -141,13 +141,13 @@ class ContactFieldEncryptPersistenceTest {
 
         Map<String, Object> rawDept = jdbcTemplate.queryForMap(
                 "SELECT phone, email FROM sys_dept WHERE id = ?", dept.getId());
-        assertThat((String) rawDept.get("phone")).startsWith("v1:").isNotEqualTo("13800138001");
-        assertThat((String) rawDept.get("email")).startsWith("v1:").isNotEqualTo("deptlead@example.com");
+        assertThat((String) rawDept.get("phone")).startsWith("v2:").isNotEqualTo("13800138001");
+        assertThat((String) rawDept.get("email")).startsWith("v2:").isNotEqualTo("deptlead@example.com");
 
         Map<String, Object> rawUser = jdbcTemplate.queryForMap(
                 "SELECT phone, email FROM sys_user WHERE id = ?", user.getId());
-        assertThat((String) rawUser.get("phone")).startsWith("v1:").hasSize(47);
-        assertThat((String) rawUser.get("email")).startsWith("v1:").hasSize(131);
+        assertThat((String) rawUser.get("phone")).startsWith("v2:").hasSizeLessThanOrEqualTo(128);
+        assertThat((String) rawUser.get("email")).startsWith("v2:").hasSizeLessThanOrEqualTo(255);
 
         SysDept loadedDept = sysDeptMapper.selectById(dept.getId());
         assertThat(loadedDept.getPhone()).isEqualTo("13800138001");
