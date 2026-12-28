@@ -7,10 +7,12 @@ import io.github.atengk.boot.satoken.annotation.Anonymous;
 import io.github.atengk.boot.web.util.IpUtil;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.ext.member.api.command.AppleLoginCommand;
+import io.github.atengk.solid.ext.member.api.command.CheckAppVersionCommand;
 import io.github.atengk.solid.ext.member.api.command.MockMemberLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.ResolveMemberBootConfigCommand;
 import io.github.atengk.solid.ext.member.api.command.WechatAppLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.WechatMpLoginCommand;
+import io.github.atengk.solid.ext.member.api.dto.MemberAppVersionCheckDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberBootConfigDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberLoginResultDTO;
 import io.github.atengk.solid.ext.member.api.properties.SolidExtMemberProperties;
@@ -355,6 +357,40 @@ public class MemberAuthController {
                 .build();
         MemberLoginResultDTO result = remoteMemberAuthService.loginByMock(command);
         return Result.success(memberSessionService.issueAppSession(result, clientIp));
+    }
+
+    /**
+     * C 端原生 App 三态版本检查（独立品牌态查归属租户，聚合态或无客户端头固定查平台租户 {@code 0}）。
+     *
+     * @param platform      运行平台（{@code ANDROID} / {@code IOS}）
+     * @param versionCode   当前客户端正整数构建号
+     * @param clientAppId   请求头 {@code X-Client-App-Id}
+     * @param clientChannel 请求头 {@code X-Client-Channel}
+     * @param headerAppId   请求头 {@code X-Mp-App-Id}
+     * @param tenantHeader  请求头 {@code X-Tenant-Id}
+     * @return 三态更新引导视图
+     */
+    @Anonymous
+    @GetMapping("/app-version/check")
+    public Result<MemberAppVersionCheckDTO> checkAppVersion(
+            @RequestParam(value = "platform", required = false) String platform,
+            @RequestParam(value = "versionCode", required = false) Integer versionCode,
+            @RequestHeader(value = SolidConstants.CLIENT_APP_ID_HEADER_NAME, required = false) String clientAppId,
+            @RequestHeader(value = SolidConstants.CLIENT_CHANNEL_HEADER_NAME, required = false) String clientChannel,
+            @RequestHeader(value = SolidConstants.MP_APP_ID_HEADER_NAME, required = false) String headerAppId,
+            @RequestHeader(value = SolidConstants.TENANT_HEADER_NAME, required = false) String tenantHeader
+    ) {
+        MemberAppVersionCheckDTO dto = remoteMemberAuthService.checkAppVersion(
+                CheckAppVersionCommand.builder()
+                        .clientAppId(trimToNull(clientAppId))
+                        .clientChannel(trimToNull(clientChannel))
+                        .mpAppId(trimToNull(headerAppId))
+                        .requestedTenantId(trimToNull(tenantHeader))
+                        .platform(trimToNull(platform))
+                        .versionCode(versionCode)
+                        .build()
+        );
+        return Result.success(dto);
     }
 
     /**

@@ -18,15 +18,18 @@ import io.github.atengk.solid.ext.member.api.service.RemoteMemberAuthService;
 import io.github.atengk.solid.ext.member.api.service.RemoteMemberService;
 import io.github.atengk.solid.ext.member.api.store.MemberSmsOtpStore;
 import io.github.atengk.solid.ext.member.storage.controller.MemberAdminController;
+import io.github.atengk.solid.ext.member.storage.controller.MemberAppVersionAdminController;
 import io.github.atengk.solid.ext.member.storage.controller.MemberClientAdminController;
 import io.github.atengk.solid.ext.member.storage.controller.MemberProfileController;
 import io.github.atengk.solid.ext.member.storage.guard.ExtMemberStorageProdFailFastGuard;
+import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberAppVersionMapper;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberClientMapper;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberIdentityMapper;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberUserMapper;
 import io.github.atengk.solid.ext.member.storage.provider.DbMemberSocialAppConfigProvider;
 import io.github.atengk.solid.ext.member.storage.provider.DbWechatMpConfigProvider;
 import io.github.atengk.solid.ext.member.storage.service.MemberAdminService;
+import io.github.atengk.solid.ext.member.storage.service.MemberAppVersionAdminService;
 import io.github.atengk.solid.ext.member.storage.service.MemberClientAdminService;
 import io.github.atengk.solid.ext.member.storage.service.MemberProfileService;
 import io.github.atengk.solid.ext.member.storage.service.RemoteMemberAuthServiceImpl;
@@ -79,6 +82,7 @@ import java.util.function.Function;
 @Import({
         MemberAdminController.class,
         MemberClientAdminController.class,
+        MemberAppVersionAdminController.class,
         MemberProfileController.class
 })
 public class ExtMemberStorageAutoConfiguration {
@@ -275,6 +279,15 @@ public class ExtMemberStorageAutoConfiguration {
     }
 
     @Bean
+    @ConditionalOnMissingBean
+    public MemberAppVersionAdminService memberAppVersionAdminService(
+            ExtMemberAppVersionMapper versionMapper,
+            ObjectProvider<TransactionTemplate> transactionTemplateProvider
+    ) {
+        return new MemberAppVersionAdminService(versionMapper, transactionTemplateProvider.getIfAvailable());
+    }
+
+    @Bean
     @ConditionalOnMissingBean(RemoteMemberAuthService.class)
     public RemoteMemberAuthServiceImpl remoteMemberAuthService(
             ExtMemberUserMapper userMapper,
@@ -285,7 +298,8 @@ public class ExtMemberStorageAutoConfiguration {
             SolidExtMemberProperties properties,
             Environment environment,
             ObjectProvider<TransactionTemplate> transactionTemplateProvider,
-            MemberSocialLoginHelper socialLoginHelper
+            MemberSocialLoginHelper socialLoginHelper,
+            MemberAppVersionAdminService appVersionAdminService
     ) {
         return new RemoteMemberAuthServiceImpl(
                 userMapper,
@@ -296,7 +310,8 @@ public class ExtMemberStorageAutoConfiguration {
                 properties,
                 environment,
                 transactionTemplateProvider.getIfAvailable(),
-                socialLoginHelper
+                socialLoginHelper,
+                appVersionAdminService
         );
     }
 

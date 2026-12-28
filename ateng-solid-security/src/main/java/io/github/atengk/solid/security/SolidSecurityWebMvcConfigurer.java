@@ -39,6 +39,7 @@ public class SolidSecurityWebMvcConfigurer implements WebMvcConfigurer {
                         "/app/auth/sms/send",
                         "/app/auth/sms/login",
                         "/app/auth/mock/login",
+                        "/app/auth/app-version/check",
                         "/app/auth/logout"
                 )
                 .order(TENANT_AVAILABILITY_INTERCEPTOR_ORDER);

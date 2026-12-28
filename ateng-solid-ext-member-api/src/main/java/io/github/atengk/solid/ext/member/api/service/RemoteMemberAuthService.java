@@ -1,11 +1,13 @@
 package io.github.atengk.solid.ext.member.api.service;
 
 import io.github.atengk.solid.ext.member.api.command.AppleLoginCommand;
+import io.github.atengk.solid.ext.member.api.command.CheckAppVersionCommand;
 import io.github.atengk.solid.ext.member.api.command.MockMemberLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.ResolveMemberBootConfigCommand;
 import io.github.atengk.solid.ext.member.api.command.SmsMemberLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.WechatAppLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.WechatMpLoginCommand;
+import io.github.atengk.solid.ext.member.api.dto.MemberAppVersionCheckDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberBootConfigDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberLoginResultDTO;
 
@@ -75,4 +77,12 @@ public interface RemoteMemberAuthService {
      * @return 会员登录结果摘要
      */
     MemberLoginResultDTO loginByMock(MockMemberLoginCommand command);
+
+    /**
+     * 执行 C 端原生 App 三态版本检查（独立品牌态查归属租户，聚合态或无客户端头固定查平台租户 {@code 0}）。
+     *
+     * @param command 版本检查命令
+     * @return 三态更新引导结果
+     */
+    MemberAppVersionCheckDTO checkAppVersion(CheckAppVersionCommand command);
 }

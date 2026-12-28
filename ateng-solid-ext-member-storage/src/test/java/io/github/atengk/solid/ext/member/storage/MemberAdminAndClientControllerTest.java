@@ -11,22 +11,30 @@ import io.github.atengk.boot.social.factory.SocialAppFactory;
 import io.github.atengk.boot.wechat.mp.model.WechatMpQrCodeResult;
 import io.github.atengk.boot.wechat.mp.template.WechatMpTemplate;
 import io.github.atengk.solid.common.constant.SolidConstants;
+import io.github.atengk.solid.ext.member.api.dto.MemberAppVersionCheckDTO;
 import io.github.atengk.solid.ext.member.api.result.ExtMemberResultCode;
 import io.github.atengk.solid.ext.member.storage.controller.MemberAdminController;
+import io.github.atengk.solid.ext.member.storage.controller.MemberAppVersionAdminController;
 import io.github.atengk.solid.ext.member.storage.controller.MemberClientAdminController;
+import io.github.atengk.solid.ext.member.storage.entity.ExtMemberAppVersion;
 import io.github.atengk.solid.ext.member.storage.entity.ExtMemberClient;
 import io.github.atengk.solid.ext.member.storage.entity.ExtMemberIdentity;
 import io.github.atengk.solid.ext.member.storage.entity.ExtMemberUser;
+import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberAppVersionMapper;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberClientMapper;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberIdentityMapper;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberUserMapper;
+import io.github.atengk.solid.ext.member.storage.request.MemberAppVersionCreateRequest;
+import io.github.atengk.solid.ext.member.storage.request.MemberAppVersionUpdateRequest;
 import io.github.atengk.solid.ext.member.storage.request.MemberClientCreateRequest;
 import io.github.atengk.solid.ext.member.storage.request.MemberClientQrCodeRequest;
 import io.github.atengk.solid.ext.member.storage.request.MemberClientUpdateRequest;
 import io.github.atengk.solid.ext.member.storage.request.MemberStatusUpdateRequest;
 import io.github.atengk.solid.ext.member.storage.service.MemberAdminService;
+import io.github.atengk.solid.ext.member.storage.service.MemberAppVersionAdminService;
 import io.github.atengk.solid.ext.member.storage.service.MemberClientAdminService;
 import io.github.atengk.solid.ext.member.storage.support.MemberWechatEvictSupport;
+import io.github.atengk.solid.ext.member.storage.vo.MemberAppVersionVO;
 import io.github.atengk.solid.ext.member.storage.vo.MemberClientProbeVO;
 import io.github.atengk.solid.ext.member.storage.vo.MemberClientVO;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -61,7 +69,8 @@ class MemberAdminAndClientControllerTest {
     @BeforeAll
     static void initTableInfos() {
         MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
-        for (Class<?> entity : List.of(ExtMemberUser.class, ExtMemberIdentity.class, ExtMemberClient.class)) {
+        for (Class<?> entity : List.of(
+                ExtMemberUser.class, ExtMemberIdentity.class, ExtMemberClient.class, ExtMemberAppVersion.class)) {
             if (TableInfoHelper.getTableInfo(entity) == null) {
                 TableInfoHelper.initTableInfo(assistant, entity);
             }
@@ -74,10 +83,11 @@ class MemberAdminAndClientControllerTest {
     }
 
     @Test
-    @DisplayName("14 个后台端点必须零 @Anonymous 且全部声明 @SaCheckPermission")
-    void shouldProtectAll14AdminEndpointsWithPermissionsAndZeroAnonymous() {
+    @DisplayName("20 个后台端点必须零 @Anonymous 且全部声明 @SaCheckPermission")
+    void shouldProtectAllAdminEndpointsWithPermissionsAndZeroAnonymous() {
         int totalEndpoints = 0;
-        for (Class<?> controller : List.of(MemberAdminController.class, MemberClientAdminController.class)) {
+        for (Class<?> controller : List.of(
+                MemberAdminController.class, MemberClientAdminController.class, MemberAppVersionAdminController.class)) {
             assertThat(controller.isAnnotationPresent(Anonymous.class)).isFalse();
             for (Method method : controller.getDeclaredMethods()) {
                 assertThat(method.isAnnotationPresent(Anonymous.class)).isFalse();
@@ -87,7 +97,7 @@ class MemberAdminAndClientControllerTest {
                 totalEndpoints++;
             }
         }
-        assertThat(totalEndpoints).isEqualTo(14);
+        assertThat(totalEndpoints).isEqualTo(20);
     }
 
     @Test
@@ -310,5 +320,112 @@ class MemberAdminAndClientControllerTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(ex -> ((BusinessException) ex).getCode())
                 .isEqualTo(ExtMemberResultCode.CLIENT_CONFIG_INVALID.getCode());
+    }
+
+    @Test
+    @DisplayName("版本发布治理：参数与协议白名单校验(127031)、构建号冲突(127030)、默认草稿与直接发布、已发布禁删(127029)及三态检查")
+    void shouldGovernAppVersionsAndEvaluateTriStateChecks() {
+        ExtMemberAppVersionMapper versionMapper = mock(ExtMemberAppVersionMapper.class);
+        MemberAppVersionAdminService versionService = new MemberAppVersionAdminService(versionMapper, null);
+        TenantContextHolder.setTenantId(0L);
+
+        // 1. 非法平台、构建号与协议白名单 -> 127031
+        MemberAppVersionCreateRequest badPlatform = validVersionCreateReq("HARMONY", 100, 90, "https://cdn.example.com/a.apk");
+        assertBizCode(() -> versionService.createVersion(badPlatform), ExtMemberResultCode.APP_VERSION_INVALID);
+        MemberAppVersionCreateRequest badCode = validVersionCreateReq("ANDROID", 0, 0, "https://cdn.example.com/a.apk");
+        assertBizCode(() -> versionService.createVersion(badCode), ExtMemberResultCode.APP_VERSION_INVALID);
+        MemberAppVersionCreateRequest badMin = validVersionCreateReq("ANDROID", 100, 101, "https://cdn.example.com/a.apk");
+        assertBizCode(() -> versionService.createVersion(badMin), ExtMemberResultCode.APP_VERSION_INVALID);
+        MemberAppVersionCreateRequest badHttp = validVersionCreateReq("ANDROID", 100, 90, "http://cdn.example.com/a.apk");
+        assertBizCode(() -> versionService.createVersion(badHttp), ExtMemberResultCode.APP_VERSION_INVALID);
+        MemberAppVersionCreateRequest badJs = validVersionCreateReq("IOS", 100, 90, "javascript:alert(1)");
+        assertBizCode(() -> versionService.createVersion(badJs), ExtMemberResultCode.APP_VERSION_INVALID);
+
+        // 合法白名单协议：https / itms-apps / market
+        assertThat(MemberAppVersionAdminService.validateAndNormalizeDownloadUrl("https://cdn.example.com/app.apk"))
+                .startsWith("https://");
+        assertThat(MemberAppVersionAdminService.validateAndNormalizeDownloadUrl("itms-apps://apps.apple.com/app/id123456"))
+                .startsWith("itms-apps://");
+        assertThat(MemberAppVersionAdminService.validateAndNormalizeDownloadUrl("market://details?id=com.solid.app"))
+                .startsWith("market://");
+
+        // 2. 重复构建号 -> 127030
+        when(versionMapper.selectCount(any())).thenReturn(1L);
+        assertBizCode(() -> versionService.createVersion(
+                validVersionCreateReq("ANDROID", 120, 100, "https://cdn.example.com/app.apk")),
+                ExtMemberResultCode.APP_VERSION_DUPLICATE);
+
+        // 3. 新增默认草稿，显式传 0 自动填充 publishTime
+        when(versionMapper.selectCount(any())).thenReturn(0L);
+        MemberAppVersionVO draft = versionService.createVersion(
+                validVersionCreateReq("ANDROID", 120, 100, "https://cdn.example.com/app.apk"));
+        assertThat(draft.getStatus()).isEqualTo(1);
+        assertThat(draft.getPublishTime()).isNull();
+
+        MemberAppVersionCreateRequest directPublish = validVersionCreateReq("IOS", 120, 110, "itms-apps://apps.apple.com/app/id1");
+        directPublish.setStatus(0);
+        MemberAppVersionVO published = versionService.createVersion(directPublish);
+        assertThat(published.getStatus()).isEqualTo(0);
+        assertThat(published.getPublishTime()).isNotNull();
+
+        // 4. 已发布版本禁止直接删除 -> 127029；下线后允许逻辑删除
+        ExtMemberAppVersion pubEntity = new ExtMemberAppVersion();
+        pubEntity.setId(301L);
+        pubEntity.setTenantId(0L);
+        pubEntity.setPlatform("ANDROID");
+        pubEntity.setVersionName("1.2.0");
+        pubEntity.setVersionCode(120);
+        pubEntity.setMinSupportedCode(110);
+        pubEntity.setDownloadUrl("market://details?id=com.solid.app");
+        pubEntity.setStatus(0);
+        when(versionMapper.selectOne(any())).thenReturn(pubEntity);
+        assertBizCode(() -> versionService.deleteVersion(301L), ExtMemberResultCode.VERSION_PUBLISHED_CANNOT_DELETE);
+
+        MemberStatusUpdateRequest offlineReq = new MemberStatusUpdateRequest();
+        offlineReq.setStatus(1);
+        versionService.updateVersionStatus(301L, offlineReq);
+        pubEntity.setStatus(1);
+        versionService.deleteVersion(301L);
+        verify(versionMapper).deleteById(301L);
+
+        // 编辑复核唯一性与非法下载链接
+        MemberAppVersionUpdateRequest badUpdate = new MemberAppVersionUpdateRequest();
+        badUpdate.setVersionName("1.2.1");
+        badUpdate.setVersionCode(121);
+        badUpdate.setMinSupportedCode(122);
+        badUpdate.setDownloadUrl("https://cdn.example.com/app.apk");
+        assertBizCode(() -> versionService.updateVersion(301L, badUpdate), ExtMemberResultCode.APP_VERSION_INVALID);
+
+        // 5. 三态检查：无发布记录 / FORCE / OPTIONAL / UP_TO_DATE
+        when(versionMapper.selectOne(any())).thenReturn(null);
+        assertThat(versionService.checkAppVersionForTenant(0L, "ANDROID", 100).getUpdateType())
+                .isEqualTo(MemberAppVersionCheckDTO.UPDATE_TYPE_UP_TO_DATE);
+
+        pubEntity.setStatus(0);
+        when(versionMapper.selectOne(any())).thenReturn(pubEntity);
+        assertThat(versionService.checkAppVersionForTenant(0L, "ANDROID", 109).getUpdateType())
+                .isEqualTo(MemberAppVersionCheckDTO.UPDATE_TYPE_FORCE);
+        assertThat(versionService.checkAppVersionForTenant(0L, "ANDROID", 110).getUpdateType())
+                .isEqualTo(MemberAppVersionCheckDTO.UPDATE_TYPE_OPTIONAL);
+        assertThat(versionService.checkAppVersionForTenant(0L, "ANDROID", 120).getUpdateType())
+                .isEqualTo(MemberAppVersionCheckDTO.UPDATE_TYPE_UP_TO_DATE);
+    }
+
+    private static MemberAppVersionCreateRequest validVersionCreateReq(
+            String platform, int versionCode, int minSupportedCode, String downloadUrl) {
+        MemberAppVersionCreateRequest req = new MemberAppVersionCreateRequest();
+        req.setPlatform(platform);
+        req.setVersionName("1.2.0");
+        req.setVersionCode(versionCode);
+        req.setMinSupportedCode(minSupportedCode);
+        req.setDownloadUrl(downloadUrl);
+        return req;
+    }
+
+    private static void assertBizCode(org.assertj.core.api.ThrowableAssert.ThrowingCallable action, ExtMemberResultCode code) {
+        assertThatThrownBy(action)
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(code.getCode());
     }
 }

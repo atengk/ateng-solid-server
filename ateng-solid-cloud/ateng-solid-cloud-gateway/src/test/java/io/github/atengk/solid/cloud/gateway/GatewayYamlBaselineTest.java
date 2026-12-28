@@ -96,6 +96,7 @@ class GatewayYamlBaselineTest {
                 "/app/auth/sms/send",
                 "/app/auth/sms/login",
                 "/app/auth/mock/login",
+                "/app/auth/app-version/check",
                 "/app/mall/public/**"
         );
         for (int i = 0; i < expectedExcludePaths.size(); i++) {

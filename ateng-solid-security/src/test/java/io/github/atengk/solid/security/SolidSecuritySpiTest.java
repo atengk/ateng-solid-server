@@ -232,6 +232,7 @@ class SolidSecuritySpiTest {
                 "/app/auth/sms/send",
                 "/app/auth/sms/login",
                 "/app/auth/mock/login",
+                "/app/auth/app-version/check",
                 "/app/auth/logout"
         );
         verify(registration).order(10);

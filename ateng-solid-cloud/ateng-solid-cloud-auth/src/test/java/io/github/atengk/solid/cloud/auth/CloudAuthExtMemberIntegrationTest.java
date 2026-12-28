@@ -9,7 +9,9 @@ import io.github.atengk.solid.cloud.auth.config.ExtMemberDubboReferenceConfigura
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
 import io.github.atengk.solid.ext.member.api.command.AppleLoginCommand;
+import io.github.atengk.solid.ext.member.api.command.CheckAppVersionCommand;
 import io.github.atengk.solid.ext.member.api.command.WechatAppLoginCommand;
+import io.github.atengk.solid.ext.member.api.dto.MemberAppVersionCheckDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberBootConfigDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberLoginResultDTO;
 import io.github.atengk.solid.ext.member.api.service.RemoteMemberAuthService;
@@ -231,6 +233,24 @@ class CloudAuthExtMemberIntegrationTest {
             assertThat(appleTerminal).isNotNull();
             assertThat(appleTerminal.getDeviceType()).isEqualTo("APP-IOS");
             assertThat(((Number) appleTerminal.getExtra("loginAtEpochSec")).longValue()).isPositive();
+
+            // 匿名三态版本检查放行并透传至 RemoteMemberAuthService
+            when(remoteAuth.checkAppVersion(any(CheckAppVersionCommand.class))).thenReturn(
+                    MemberAppVersionCheckDTO.builder()
+                            .updateType(MemberAppVersionCheckDTO.UPDATE_TYPE_OPTIONAL)
+                            .latestVersionName("1.2.0")
+                            .latestVersionCode(120)
+                            .minSupportedCode(100)
+                            .build()
+            );
+            mockMvc.perform(get("/app/auth/app-version/check")
+                            .param("platform", "ANDROID")
+                            .param("versionCode", "100")
+                            .header(SolidConstants.TENANT_HEADER_NAME, "2001"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.updateType").value("OPTIONAL"))
+                    .andExpect(jsonPath("$.data.latestVersionCode").value(120));
         }
     }
 

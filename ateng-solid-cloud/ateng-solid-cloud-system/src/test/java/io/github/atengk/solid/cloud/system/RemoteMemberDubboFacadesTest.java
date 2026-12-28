@@ -6,11 +6,13 @@ import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
 import io.github.atengk.solid.cloud.system.facade.RemoteMemberAuthDubboFacade;
 import io.github.atengk.solid.cloud.system.facade.RemoteMemberDubboFacade;
 import io.github.atengk.solid.ext.member.api.command.AppleLoginCommand;
+import io.github.atengk.solid.ext.member.api.command.CheckAppVersionCommand;
 import io.github.atengk.solid.ext.member.api.command.MockMemberLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.ResolveMemberBootConfigCommand;
 import io.github.atengk.solid.ext.member.api.command.SmsMemberLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.WechatAppLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.WechatMpLoginCommand;
+import io.github.atengk.solid.ext.member.api.dto.MemberAppVersionCheckDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberBootConfigDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberIdentityDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberLoginResultDTO;
@@ -51,7 +53,7 @@ import static org.mockito.Mockito.when;
 class RemoteMemberDubboFacadesTest {
 
     @Test
-    @DisplayName("双 Dubbo 门面应标注 @DubboService 并 1:1 透传全部 4+7 个方法")
+    @DisplayName("双 Dubbo 门面应标注 @DubboService 并 1:1 透传全部 4+8 个方法")
     void shouldDelegateAllMethodsOneToOne() {
         assertThat(RemoteMemberDubboFacade.class.isAnnotationPresent(DubboService.class)).isTrue();
         assertThat(RemoteMemberAuthDubboFacade.class.isAnnotationPresent(DubboService.class)).isTrue();
@@ -95,8 +97,10 @@ class RemoteMemberDubboFacadesTest {
         AppleLoginCommand appleCmd = AppleLoginCommand.builder().appId("com.solid.app").identityToken("it-1").build();
         SmsMemberLoginCommand smsCmd = SmsMemberLoginCommand.builder().requestedTenantId("1").phone("13800138000").build();
         MockMemberLoginCommand mockCmd = MockMemberLoginCommand.builder().requestedTenantId("1").build();
+        CheckAppVersionCommand verCmd = CheckAppVersionCommand.builder().platform("ANDROID").versionCode(100).build();
         MemberBootConfigDTO bootCfg = MemberBootConfigDTO.builder().effectiveTenantId(1L).build();
         MemberLoginResultDTO loginRes = MemberLoginResultDTO.builder().tenantId(1L).memberId(10L).build();
+        MemberAppVersionCheckDTO verRes = MemberAppVersionCheckDTO.builder().updateType("UP_TO_DATE").build();
 
         when(authDelegate.resolveBootConfig(bootCmd)).thenReturn(bootCfg);
         when(authDelegate.loginByWechatMp(wxCmd)).thenReturn(loginRes);
@@ -105,6 +109,7 @@ class RemoteMemberDubboFacadesTest {
         when(authDelegate.loginOrRegisterBySms(smsCmd)).thenReturn(loginRes);
         when(authDelegate.isPhoneDisabled(1L, "13800138000")).thenReturn(true);
         when(authDelegate.loginByMock(mockCmd)).thenReturn(loginRes);
+        when(authDelegate.checkAppVersion(verCmd)).thenReturn(verRes);
 
         assertThat(authFacade.resolveBootConfig(bootCmd)).isSameAs(bootCfg);
         assertThat(authFacade.loginByWechatMp(wxCmd)).isSameAs(loginRes);
@@ -113,6 +118,7 @@ class RemoteMemberDubboFacadesTest {
         assertThat(authFacade.loginOrRegisterBySms(smsCmd)).isSameAs(loginRes);
         assertThat(authFacade.isPhoneDisabled(1L, "13800138000")).isTrue();
         assertThat(authFacade.loginByMock(mockCmd)).isSameAs(loginRes);
+        assertThat(authFacade.checkAppVersion(verCmd)).isSameAs(verRes);
         verify(authDelegate).resolveBootConfig(bootCmd);
         verify(authDelegate).loginByWechatMp(wxCmd);
         verify(authDelegate).loginByWechatApp(wxAppCmd);
@@ -120,6 +126,7 @@ class RemoteMemberDubboFacadesTest {
         verify(authDelegate).loginOrRegisterBySms(smsCmd);
         verify(authDelegate).isPhoneDisabled(1L, "13800138000");
         verify(authDelegate).loginByMock(mockCmd);
+        verify(authDelegate).checkAppVersion(verCmd);
         verifyNoMoreInteractions(authDelegate);
     }
 
@@ -143,12 +150,13 @@ class RemoteMemberDubboFacadesTest {
                     .doesNotContainKey("extMemberFlywayRegistration");
             assertThat(ctx.containsBean("memberAdminController")).isFalse();
             assertThat(ctx.containsBean("memberClientAdminController")).isFalse();
+            assertThat(ctx.containsBean("memberAppVersionAdminController")).isFalse();
             assertThat(ctx.containsBean("memberProfileController")).isFalse();
 
             JdbcTemplate jdbc = ctx.getBean(JdbcTemplate.class);
             Integer tableCount = jdbc.queryForObject(
                     "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE LOWER(TABLE_NAME) IN "
-                            + "('ext_member_user', 'ext_member_identity', 'ext_member_client', 'flyway_schema_history_ext_member')",
+                            + "('ext_member_user', 'ext_member_identity', 'ext_member_client', 'ext_member_app_version', 'flyway_schema_history_ext_member')",
                     Integer.class
             );
             assertThat(tableCount).isZero();
@@ -169,6 +177,10 @@ class RemoteMemberDubboFacadesTest {
                     .extracting(ex -> ((BusinessException) ex).getCode())
                     .isEqualTo(CommonResultCode.SERVICE_UNAVAILABLE.getCode());
             assertThatThrownBy(() -> authFacade.loginByApple(new AppleLoginCommand()))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(ex -> ((BusinessException) ex).getCode())
+                    .isEqualTo(CommonResultCode.SERVICE_UNAVAILABLE.getCode());
+            assertThatThrownBy(() -> authFacade.checkAppVersion(new CheckAppVersionCommand()))
                     .isInstanceOf(BusinessException.class)
                     .extracting(ex -> ((BusinessException) ex).getCode())
                     .isEqualTo(CommonResultCode.SERVICE_UNAVAILABLE.getCode());

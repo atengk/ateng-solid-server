@@ -3,11 +3,13 @@ package io.github.atengk.solid.cloud.system.facade;
 import io.github.atengk.boot.core.code.CommonResultCode;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.solid.ext.member.api.command.AppleLoginCommand;
+import io.github.atengk.solid.ext.member.api.command.CheckAppVersionCommand;
 import io.github.atengk.solid.ext.member.api.command.MockMemberLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.ResolveMemberBootConfigCommand;
 import io.github.atengk.solid.ext.member.api.command.SmsMemberLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.WechatAppLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.WechatMpLoginCommand;
+import io.github.atengk.solid.ext.member.api.dto.MemberAppVersionCheckDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberBootConfigDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberLoginResultDTO;
 import io.github.atengk.solid.ext.member.api.service.RemoteMemberAuthService;
@@ -61,6 +63,11 @@ public class RemoteMemberAuthDubboFacade implements RemoteMemberAuthService {
     @Override
     public MemberLoginResultDTO loginByMock(MockMemberLoginCommand command) {
         return requireDelegate().loginByMock(command);
+    }
+
+    @Override
+    public MemberAppVersionCheckDTO checkAppVersion(CheckAppVersionCommand command) {
+        return requireDelegate().checkAppVersion(command);
     }
 
     private RemoteMemberAuthService requireDelegate() {

@@ -421,6 +421,7 @@ class CloudConfigTemplatesContractTest {
                 "/app/auth/sms/send",
                 "/app/auth/sms/login",
                 "/app/auth/mock/login",
+                "/app/auth/app-version/check",
                 "/app/mall/public/**"
         );
         // === EXT:OPEN_PLATFORM_CFG:START ===

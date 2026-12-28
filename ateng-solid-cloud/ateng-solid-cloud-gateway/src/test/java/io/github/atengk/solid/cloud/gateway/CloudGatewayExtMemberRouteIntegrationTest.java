@@ -179,6 +179,19 @@ class CloudGatewayExtMemberRouteIntegrationTest {
             assertThat(nativeEcho.path("tenantId").asText()).isEqualTo("2001");
             assertThat(SaSameUtil.isValid(nativeEcho.path("sameToken").asText())).isTrue();
         }
+
+        // 5. 匿名版本检查请求放行至 cloud-auth 并透传 X-Tenant-Id + SA-SAME-TOKEN
+        EntityExchangeResult<byte[]> verRes = webTestClient.get()
+                .uri("/app/auth/app-version/check?platform=IOS&versionCode=100")
+                .header(TENANT_HEADER, "2001")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody().returnResult();
+        JsonNode verEcho = objectMapper.readTree(verRes.getResponseBody());
+        assertThat(verEcho.path("service").asText()).isEqualTo(AUTH_SERVICE_ID);
+        assertThat(verEcho.path("path").asText()).isEqualTo("/app/auth/app-version/check");
+        assertThat(verEcho.path("tenantId").asText()).isEqualTo("2001");
+        assertThat(SaSameUtil.isValid(verEcho.path("sameToken").asText())).isTrue();
     }
 
     @Test

@@ -14,9 +14,11 @@ import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
 import io.github.atengk.solid.ext.member.api.command.AppleLoginCommand;
+import io.github.atengk.solid.ext.member.api.command.CheckAppVersionCommand;
 import io.github.atengk.solid.ext.member.api.command.MockMemberLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.ResolveMemberBootConfigCommand;
 import io.github.atengk.solid.ext.member.api.command.WechatAppLoginCommand;
+import io.github.atengk.solid.ext.member.api.dto.MemberAppVersionCheckDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberBootConfigDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberLoginResultDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberSummaryDTO;
@@ -28,6 +30,7 @@ import io.github.atengk.solid.ext.member.storage.entity.ExtMemberUser;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberClientMapper;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberIdentityMapper;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberUserMapper;
+import io.github.atengk.solid.ext.member.storage.service.MemberAppVersionAdminService;
 import io.github.atengk.solid.ext.member.storage.service.RemoteMemberAuthServiceImpl;
 import io.github.atengk.solid.ext.member.storage.service.RemoteMemberServiceImpl;
 import io.github.atengk.solid.ext.member.storage.support.MemberCryptoSupport;
@@ -463,6 +466,55 @@ class RemoteMemberAuthAndRoutingTest {
                 .deviceType("APP-ANDROID")
                 .build());
         assertThat(mockRes.getDeviceType()).isEqualTo("APP-ANDROID");
+    }
+
+    @Test
+    @DisplayName("checkAppVersion 租户归属裁决：仅多租户 STANDALONE 查归属租户，其余场景一律锁死平台租户 0")
+    void shouldPinAppVersionTenantResolutionForStandaloneVsAggregated() {
+        MemberTenantRouteResolver routeResolver = mock(MemberTenantRouteResolver.class);
+        MemberAppVersionAdminService versionService = mock(MemberAppVersionAdminService.class);
+        MemberAppVersionCheckDTO upToDate = MemberAppVersionCheckDTO.builder()
+                .updateType(MemberAppVersionCheckDTO.UPDATE_TYPE_UP_TO_DATE)
+                .build();
+        when(versionService.checkAppVersionForTenant(org.mockito.ArgumentMatchers.anyLong(), any(), any()))
+                .thenReturn(upToDate);
+
+        RemoteMemberAuthServiceImpl authService = new RemoteMemberAuthServiceImpl(
+                mock(ExtMemberUserMapper.class),
+                mock(ExtMemberIdentityMapper.class),
+                routeResolver,
+                null,
+                null,
+                new SolidExtMemberProperties(),
+                new MockEnvironment(),
+                null,
+                new MemberSocialLoginHelper(null),
+                versionService
+        );
+
+        // 1. 多租户 STANDALONE -> 查归属租户 2001
+        when(routeResolver.resolve("brand-app", "MOBILE_APP", null, null, false))
+                .thenReturn(new MemberTenantRouteResolver.ResolvedRoute(
+                        true, 2001L, "独立品牌", null, MemberCryptoSupport.CLIENT_MODE_STANDALONE));
+        authService.checkAppVersion(CheckAppVersionCommand.builder()
+                .clientAppId("brand-app").clientChannel("MOBILE_APP").platform("ANDROID").versionCode(100).build());
+        verify(versionService).checkAppVersionForTenant(2001L, "ANDROID", 100);
+
+        // 2. 多租户 PLATFORM_AGGREGATED 即使切门店 X-Tenant-Id: 2002 -> 仍锁死 0L
+        when(routeResolver.resolve("agg-app", "MOBILE_APP", null, "2002", false))
+                .thenReturn(new MemberTenantRouteResolver.ResolvedRoute(
+                        true, 2002L, "聚合门店", null, MemberCryptoSupport.CLIENT_MODE_PLATFORM_AGGREGATED));
+        authService.checkAppVersion(CheckAppVersionCommand.builder()
+                .clientAppId("agg-app").clientChannel("MOBILE_APP").requestedTenantId("2002")
+                .platform("IOS").versionCode(105).build());
+        verify(versionService).checkAppVersionForTenant(0L, "IOS", 105);
+
+        // 3. 单租户或无客户端头 -> 锁死 0L
+        when(routeResolver.resolve(null, null, null, "2002", false))
+                .thenReturn(new MemberTenantRouteResolver.ResolvedRoute(true, 2002L, "门店", null, null));
+        authService.checkAppVersion(CheckAppVersionCommand.builder()
+                .requestedTenantId("2002").platform("ANDROID").versionCode(110).build());
+        verify(versionService).checkAppVersionForTenant(0L, "ANDROID", 110);
     }
 
     private static ExtMemberClient buildClient(Long tenantId, String appId, int shared, int status) {

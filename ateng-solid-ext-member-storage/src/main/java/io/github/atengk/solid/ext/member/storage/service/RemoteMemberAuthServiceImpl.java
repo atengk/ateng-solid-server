@@ -9,13 +9,16 @@ import io.github.atengk.boot.wechat.mp.exception.WechatMpException;
 import io.github.atengk.boot.wechat.mp.model.WechatMpPhoneInfo;
 import io.github.atengk.boot.wechat.mp.model.WechatMpSessionResult;
 import io.github.atengk.boot.wechat.mp.template.WechatMpTemplate;
+import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.ext.member.api.command.AppleLoginCommand;
+import io.github.atengk.solid.ext.member.api.command.CheckAppVersionCommand;
 import io.github.atengk.solid.ext.member.api.command.MockMemberLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.ResolveMemberBootConfigCommand;
 import io.github.atengk.solid.ext.member.api.command.SmsMemberLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.WechatAppLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.WechatMpLoginCommand;
+import io.github.atengk.solid.ext.member.api.dto.MemberAppVersionCheckDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberBootConfigDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberLoginResultDTO;
 import io.github.atengk.solid.ext.member.api.properties.SolidExtMemberProperties;
@@ -78,9 +81,10 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
     private final Environment environment;
     private final TransactionTemplate transactionTemplate;
     private final MemberSocialLoginHelper socialLoginHelper;
+    private final MemberAppVersionAdminService appVersionAdminService;
 
     /**
-     * 兼容历史 8 参构造器（未传入社交登录协作者时默认构造空 Provider 替身）。
+     * 兼容历史 8 参构造器（未传入社交登录协作者与版本服务时默认降级）。
      */
     public RemoteMemberAuthServiceImpl(
             ExtMemberUserMapper userMapper,
@@ -101,12 +105,13 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
                 properties,
                 environment,
                 transactionTemplate,
-                new MemberSocialLoginHelper(null)
+                new MemberSocialLoginHelper(null),
+                null
         );
     }
 
     /**
-     * 全参构造器（包含微信 App 与 Sign in with Apple 原生登录协作者）。
+     * 兼容 9 参构造器（包含微信 App 与 Sign in with Apple 原生登录协作者）。
      */
     public RemoteMemberAuthServiceImpl(
             ExtMemberUserMapper userMapper,
@@ -119,6 +124,35 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
             TransactionTemplate transactionTemplate,
             MemberSocialLoginHelper socialLoginHelper
     ) {
+        this(
+                userMapper,
+                identityMapper,
+                routeResolver,
+                avatarUrlResolver,
+                wechatMpTemplateProvider,
+                properties,
+                environment,
+                transactionTemplate,
+                socialLoginHelper,
+                null
+        );
+    }
+
+    /**
+     * 全参构造器（包含社交登录协作者与三态版本发布检查服务）。
+     */
+    public RemoteMemberAuthServiceImpl(
+            ExtMemberUserMapper userMapper,
+            ExtMemberIdentityMapper identityMapper,
+            MemberTenantRouteResolver routeResolver,
+            MemberAvatarUrlResolver avatarUrlResolver,
+            ObjectProvider<WechatMpTemplate> wechatMpTemplateProvider,
+            SolidExtMemberProperties properties,
+            Environment environment,
+            TransactionTemplate transactionTemplate,
+            MemberSocialLoginHelper socialLoginHelper,
+            MemberAppVersionAdminService appVersionAdminService
+    ) {
         this.userMapper = userMapper;
         this.identityMapper = identityMapper;
         this.routeResolver = routeResolver;
@@ -128,6 +162,7 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
         this.environment = environment;
         this.transactionTemplate = transactionTemplate;
         this.socialLoginHelper = socialLoginHelper != null ? socialLoginHelper : new MemberSocialLoginHelper(null);
+        this.appVersionAdminService = appVersionAdminService;
     }
 
     @Override
@@ -353,6 +388,30 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
             upsertIdentity(tenantId, created.getId(), CHANNEL_MOCK, "mock-app", openId, null, null, now);
             return toLoginResult(created, true, deviceType);
         });
+    }
+
+    @Override
+    public MemberAppVersionCheckDTO checkAppVersion(CheckAppVersionCommand command) {
+        if (command == null || appVersionAdminService == null) {
+            throw new BusinessException(ExtMemberResultCode.APP_VERSION_INVALID);
+        }
+        String platform = MemberAppVersionAdminService.normalizeAndValidatePlatform(command.getPlatform());
+        if (command.getVersionCode() == null || command.getVersionCode() <= 0) {
+            throw new BusinessException(ExtMemberResultCode.APP_VERSION_INVALID, "当前版本构建号必须为正整数");
+        }
+        MemberTenantRouteResolver.ResolvedRoute route = routeResolver.resolve(
+                command.getClientAppId(),
+                command.getClientChannel(),
+                command.getMpAppId(),
+                command.getRequestedTenantId(),
+                false
+        );
+        // 仅独立品牌 STANDALONE 模式读取归属租户版本；单租户、聚合态或无客户端头一律固定查询平台租户 0 防漂移
+        long targetTenantId = route.tenantEnabled()
+                && MemberCryptoSupport.CLIENT_MODE_STANDALONE.equals(route.clientMode())
+                ? route.effectiveTenantId()
+                : SolidConstants.PLATFORM_TENANT_ID;
+        return appVersionAdminService.checkAppVersionForTenant(targetTenantId, platform, command.getVersionCode());
     }
 
     /**

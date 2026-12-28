@@ -23,9 +23,11 @@ import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
 import io.github.atengk.solid.ext.member.api.properties.SolidExtMemberProperties;
 import io.github.atengk.solid.ext.member.api.store.MemberSmsOtpStore;
+import io.github.atengk.solid.ext.member.storage.entity.ExtMemberAppVersion;
 import io.github.atengk.solid.ext.member.storage.entity.ExtMemberClient;
 import io.github.atengk.solid.ext.member.storage.entity.ExtMemberIdentity;
 import io.github.atengk.solid.ext.member.storage.entity.ExtMemberUser;
+import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberAppVersionMapper;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberClientMapper;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberIdentityMapper;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberUserMapper;
@@ -82,6 +84,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -698,6 +701,181 @@ class ExtMemberMonolithIntegrationTest {
                             .content(mapper.writeValueAsString(Map.of("identityToken", appleJwt, "rawNonce", rawNonce))))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(127002));
+        }
+    }
+
+    @Test
+    @DisplayName("三态版本发布后台治理（66300）与匿名版本检查：CRUD、127029/127030/127031、三态边界与独立/聚合租户隔离")
+    void shouldPassAppVersionAdminGovernanceAndTriStateCheckLifecycle() throws Exception {
+        String dbUrl = "jdbc:h2:mem:ext_mem_ver_" + System.nanoTime()
+                + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
+        try (ConfigurableApplicationContext ctx = new SpringApplicationBuilder(SolidApplication.class)
+                .profiles("test")
+                .run(
+                        "--spring.profiles.active=test",
+                        "--server.port=0",
+                        "--spring.flyway.enabled=true",
+                        "--spring.datasource.url=" + dbUrl,
+                        "--ateng.solid.init.enabled=true",
+                        "--ateng.solid.init.super-admin-password=Ateng@Test2026",
+                        "--ateng.solid.auth.captcha-enabled=false",
+                        "--ateng.solid.tenant.enabled=true",
+                        "--ateng.boot.mybatis-plus.tenant.enabled=true",
+                        "--ateng.solid.ext.member.enabled=true"
+                )) {
+            MockMvc mockMvc = Spec4TestFixtures.buildMockMvc(ctx);
+            ObjectMapper mapper = ctx.getBean(ObjectMapper.class);
+            String adminToken = Spec4TestFixtures.loginAsSuperAdmin(mockMvc, mapper);
+
+            Spec4TestFixtures.seedTenantWithUser(
+                    new Spec4TestFixtures.TenantMappers(
+                            ctx.getBean(SysTenantPackageMapper.class),
+                            ctx.getBean(SysTenantPackageMenuMapper.class),
+                            ctx.getBean(SysTenantMapper.class),
+                            ctx.getBean(SysRoleMapper.class),
+                            ctx.getBean(SysRoleMenuMapper.class),
+                            ctx.getBean(SysUserMapper.class),
+                            ctx.getBean(SysUserRoleMapper.class)
+                    ),
+                    new Spec4TestFixtures.TenantSeed(
+                            20010L, "版本测试套餐",
+                            2001L, "M2001", "独立品牌店",
+                            20011L, "店长", "shop_admin",
+                            20012L, "owner_ver", "张三", "Ateng@Test2026",
+                            List.of(66000L, 66100L, 66200L, 66300L, 66301L, 66302L, 66303L, 66304L)
+                    )
+            );
+
+            ExtMemberClientMapper clientMapper = ctx.getBean(ExtMemberClientMapper.class);
+            insertClient(clientMapper, 7001L, 0L, "MOBILE_APP", "聚合壳", "agg-ver-app", "{}", "{}", null, 1, 1);
+            insertClient(clientMapper, 7002L, 2001L, "MOBILE_APP", "品牌壳", "brand-ver-app", "{}", "{}", null, 0, 1);
+
+            // 1. 无已发布记录直接返回 UP_TO_DATE
+            mockMvc.perform(get("/app/auth/app-version/check")
+                            .param("platform", "ANDROID")
+                            .param("versionCode", "100"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.updateType").value("UP_TO_DATE"));
+
+            // 2. 参数与协议校验 -> 127031
+            mockMvc.perform(post("/admin/ext/member/versions")
+                            .header("satoken-admin", adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"platform\":\"ANDROID\",\"versionName\":\"1.2.0\",\"versionCode\":120,\"minSupportedCode\":130,\"downloadUrl\":\"https://cdn.example.com/a.apk\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(127031));
+            mockMvc.perform(post("/admin/ext/member/versions")
+                            .header("satoken-admin", adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"platform\":\"ANDROID\",\"versionName\":\"1.2.0\",\"versionCode\":120,\"minSupportedCode\":100,\"downloadUrl\":\"http://cdn.example.com/a.apk\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(127031));
+
+            // 3. 新增平台 0 草稿版本，重复构建号抛 127030，详情与分页可查
+            MvcResult createRes = mockMvc.perform(post("/admin/ext/member/versions")
+                            .header("satoken-admin", adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"platform\":\"ANDROID\",\"versionName\":\"1.2.0\",\"versionCode\":120,\"minSupportedCode\":110,\"updateLog\":\"修复已知问题\",\"downloadUrl\":\"market://details?id=com.solid.app\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.status").value(1))
+                    .andReturn();
+            long platformVerId = mapper.readTree(createRes.getResponse().getContentAsString())
+                    .path("data").path("id").asLong();
+
+            mockMvc.perform(post("/admin/ext/member/versions")
+                            .header("satoken-admin", adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"platform\":\"ANDROID\",\"versionName\":\"1.2.0\",\"versionCode\":120,\"minSupportedCode\":110,\"downloadUrl\":\"https://cdn.example.com/a.apk\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(127030));
+
+            mockMvc.perform(get("/admin/ext/member/versions/" + platformVerId)
+                            .header("satoken-admin", adminToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.versionCode").value(120));
+
+            mockMvc.perform(get("/admin/ext/member/versions/page")
+                            .header("satoken-admin", adminToken)
+                            .param("platform", "ANDROID")
+                            .param("keyword", "1.2"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.total").value(1));
+
+            // 4. 一键发布刷新 publishTime，已发布禁删 127029
+            mockMvc.perform(put("/admin/ext/member/versions/" + platformVerId + "/status")
+                            .header("satoken-admin", adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"status\":0}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.status").value(0))
+                    .andExpect(jsonPath("$.data.publishTime").isNotEmpty());
+
+            mockMvc.perform(delete("/admin/ext/member/versions/" + platformVerId)
+                            .header("satoken-admin", adminToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(127029));
+
+            // 5. 三态边界：109 -> FORCE，110 -> OPTIONAL，120 -> UP_TO_DATE
+            mockMvc.perform(get("/app/auth/app-version/check")
+                            .param("platform", "ANDROID").param("versionCode", "109"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.updateType").value("FORCE"))
+                    .andExpect(jsonPath("$.data.latestVersionCode").value(120));
+            mockMvc.perform(get("/app/auth/app-version/check")
+                            .param("platform", "ANDROID").param("versionCode", "110"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.updateType").value("OPTIONAL"));
+            mockMvc.perform(get("/app/auth/app-version/check")
+                            .param("platform", "ANDROID").param("versionCode", "120"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.updateType").value("UP_TO_DATE"));
+
+            // 6. 独立品牌租户 2001 隔离版本 vs 聚合态切租户 2001 仍稳定读取平台 0 版本不漂移
+            ExtMemberAppVersionMapper versionMapper = ctx.getBean(ExtMemberAppVersionMapper.class);
+            LocalDateTime now = LocalDateTime.now();
+            TenantContextHolder.runWithTenant(2001L, () -> {
+                ExtMemberAppVersion tenantVer = new ExtMemberAppVersion();
+                tenantVer.setTenantId(2001L);
+                tenantVer.setPlatform("ANDROID");
+                tenantVer.setVersionName("2.0.0");
+                tenantVer.setVersionCode(200);
+                tenantVer.setMinSupportedCode(150);
+                tenantVer.setUpdateLog("品牌独立大版本");
+                tenantVer.setDownloadUrl("https://cdn.example.com/brand-2.0.0.apk");
+                tenantVer.setStatus(0);
+                tenantVer.setPublishTime(now);
+                versionMapper.insert(tenantVer);
+            });
+
+            mockMvc.perform(get("/app/auth/app-version/check")
+                            .header(SolidConstants.CLIENT_APP_ID_HEADER_NAME, "brand-ver-app")
+                            .param("platform", "ANDROID").param("versionCode", "120"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.updateType").value("FORCE"))
+                    .andExpect(jsonPath("$.data.latestVersionCode").value(200));
+
+            mockMvc.perform(get("/app/auth/app-version/check")
+                            .header(SolidConstants.CLIENT_APP_ID_HEADER_NAME, "agg-ver-app")
+                            .header(SolidConstants.TENANT_HEADER_NAME, "2001")
+                            .param("platform", "ANDROID").param("versionCode", "120"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.updateType").value("UP_TO_DATE"))
+                    .andExpect(jsonPath("$.data.latestVersionCode").value(120));
+
+            // 7. 下线后允许逻辑删除
+            mockMvc.perform(put("/admin/ext/member/versions/" + platformVerId + "/status")
+                            .header("satoken-admin", adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"status\":1}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.status").value(1));
+            mockMvc.perform(delete("/admin/ext/member/versions/" + platformVerId)
+                            .header("satoken-admin", adminToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200));
         }
     }
 

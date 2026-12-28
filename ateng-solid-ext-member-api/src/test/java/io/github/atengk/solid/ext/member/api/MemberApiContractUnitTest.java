@@ -1,8 +1,10 @@
 package io.github.atengk.solid.ext.member.api;
 
 import io.github.atengk.solid.ext.member.api.command.AppleLoginCommand;
+import io.github.atengk.solid.ext.member.api.command.CheckAppVersionCommand;
 import io.github.atengk.solid.ext.member.api.command.WechatAppLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.WechatMpLoginCommand;
+import io.github.atengk.solid.ext.member.api.dto.MemberAppVersionCheckDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberBootConfigDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberSummaryDTO;
 import io.github.atengk.solid.ext.member.api.enums.MemberSmsScene;
@@ -149,5 +151,22 @@ class MemberApiContractUnitTest {
         assertThat(bootCfg.isWechatMpEnabled()).isFalse();
         assertThat(bootCfg.isWechatAppEnabled()).isTrue();
         assertThat(bootCfg.isAppleLoginEnabled()).isTrue();
+
+        CheckAppVersionCommand verCmd = CheckAppVersionCommand.builder()
+                .clientAppId("brand-app-1")
+                .platform("ANDROID")
+                .versionCode(100)
+                .build();
+        assertThat(verCmd.getPlatform()).isEqualTo("ANDROID");
+        assertThat(verCmd.getVersionCode()).isEqualTo(100);
+        MemberAppVersionCheckDTO verDto = MemberAppVersionCheckDTO.builder()
+                .updateType(MemberAppVersionCheckDTO.UPDATE_TYPE_FORCE)
+                .latestVersionName("2.0.0")
+                .latestVersionCode(200)
+                .minSupportedCode(150)
+                .build();
+        assertThat(verDto.getUpdateType()).isEqualTo("FORCE");
+        assertThat(MemberAppVersionCheckDTO.UPDATE_TYPE_OPTIONAL).isEqualTo("OPTIONAL");
+        assertThat(MemberAppVersionCheckDTO.UPDATE_TYPE_UP_TO_DATE).isEqualTo("UP_TO_DATE");
     }
 }
