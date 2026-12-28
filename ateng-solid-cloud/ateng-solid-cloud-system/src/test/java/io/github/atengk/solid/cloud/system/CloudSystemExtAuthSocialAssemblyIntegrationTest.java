@@ -107,6 +107,7 @@ class CloudSystemExtAuthSocialAssemblyIntegrationTest {
         }
     }
 
+    // === EXT:MEMBER_CFG:START ===
     @Test
     @DisplayName("Cloud 系统壳仅开启 ext-member 时应自动共享装配 ateng-boot-social 动态供给器并保持 B 端社交零装配")
     void shouldEnableSharedSocialDynamicallyWhenOnlyExtMemberEnabled() {
@@ -139,6 +140,7 @@ class CloudSystemExtAuthSocialAssemblyIntegrationTest {
                     .isEqualTo(ExtAuthSocialResultCode.SOCIAL_EXTENSION_DISABLED.getCode());
         }
     }
+    // === EXT:MEMBER_CFG:END ===
 
     @Test
     @DisplayName("RemoteSocialBindingDubboFacade 应当标注 @DubboService、1:1 透传全部 3 个方法并在缺席时 Fail-Closed 抛 113001")
