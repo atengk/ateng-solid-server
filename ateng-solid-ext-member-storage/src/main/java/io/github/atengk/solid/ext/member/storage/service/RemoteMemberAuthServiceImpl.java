@@ -352,6 +352,18 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
     }
 
     @Override
+    public String getMemberBoundPhone(Long tenantId, Long memberId) {
+        if (tenantId == null || memberId == null) {
+            return null;
+        }
+        return TenantContextHolder.runWithTenant(tenantId, () -> {
+            ExtMemberUser member = requireMember(tenantId, memberId);
+            assertMemberEnabled(member);
+            return MemberCryptoSupport.normalizePhoneOrNull(member.getPhone());
+        });
+    }
+
+    @Override
     public MemberLoginResultDTO loginByMock(MockMemberLoginCommand command) {
         if (!isMockLoginAllowedNow()) {
             throw new BusinessException(ExtMemberResultCode.MOCK_LOGIN_DISABLED);

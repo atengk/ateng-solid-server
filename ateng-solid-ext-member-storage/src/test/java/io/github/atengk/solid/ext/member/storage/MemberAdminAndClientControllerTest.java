@@ -1,5 +1,6 @@
 package io.github.atengk.solid.ext.member.storage;
 
+import cn.dev33.satoken.annotation.SaCheckLogin;
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
@@ -12,10 +13,13 @@ import io.github.atengk.boot.wechat.mp.model.WechatMpQrCodeResult;
 import io.github.atengk.boot.wechat.mp.template.WechatMpTemplate;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.ext.member.api.dto.MemberAppVersionCheckDTO;
+import io.github.atengk.solid.ext.member.api.dto.MemberIdentityDTO;
 import io.github.atengk.solid.ext.member.api.result.ExtMemberResultCode;
 import io.github.atengk.solid.ext.member.storage.controller.MemberAdminController;
 import io.github.atengk.solid.ext.member.storage.controller.MemberAppVersionAdminController;
 import io.github.atengk.solid.ext.member.storage.controller.MemberClientAdminController;
+import io.github.atengk.solid.ext.member.storage.controller.MemberProfileController;
+import io.github.atengk.solid.ext.member.storage.vo.MemberAdminDetailVO;
 import io.github.atengk.solid.ext.member.storage.entity.ExtMemberAppVersion;
 import io.github.atengk.solid.ext.member.storage.entity.ExtMemberClient;
 import io.github.atengk.solid.ext.member.storage.entity.ExtMemberIdentity;
@@ -409,6 +413,43 @@ class MemberAdminAndClientControllerTest {
                 .isEqualTo(MemberAppVersionCheckDTO.UPDATE_TYPE_OPTIONAL);
         assertThat(versionService.checkAppVersionForTenant(0L, "ANDROID", 120).getUpdateType())
                 .isEqualTo(MemberAppVersionCheckDTO.UPDATE_TYPE_UP_TO_DATE);
+    }
+
+    @Test
+    @DisplayName("MemberProfileController 须类级挂载 @SaCheckLogin(app) 且全部端点零 @Anonymous；后台详情身份零暴露 revokeToken")
+    void shouldProtectProfileControllerAndHideRevokeTokenInAdminDetail() {
+        SaCheckLogin loginAnnotation = MemberProfileController.class.getAnnotation(SaCheckLogin.class);
+        assertThat(loginAnnotation).isNotNull();
+        assertThat(loginAnnotation.type()).isEqualTo(SolidConstants.APP_LOGIN_TYPE);
+        assertThat(MemberProfileController.class.isAnnotationPresent(Anonymous.class)).isFalse();
+        for (Method method : MemberProfileController.class.getDeclaredMethods()) {
+            assertThat(method.isAnnotationPresent(Anonymous.class)).isFalse();
+        }
+
+        ExtMemberUserMapper userMapper = mock(ExtMemberUserMapper.class);
+        ExtMemberIdentityMapper identityMapper = mock(ExtMemberIdentityMapper.class);
+        ExtMemberUser member = new ExtMemberUser();
+        member.setId(77L);
+        member.setTenantId(0L);
+        member.setMemberNo("M77");
+        member.setStatus(0);
+        ExtMemberIdentity appleIdentity = new ExtMemberIdentity();
+        appleIdentity.setId(88L);
+        appleIdentity.setTenantId(0L);
+        appleIdentity.setMemberId(77L);
+        appleIdentity.setChannelType("APPLE");
+        appleIdentity.setAppId("com.solid.app");
+        appleIdentity.setOpenId("apple-sub-77");
+        appleIdentity.setRevokeToken("super-secret-refresh-token");
+        when(userMapper.selectOne(any())).thenReturn(member);
+        when(identityMapper.selectList(any())).thenReturn(List.of(appleIdentity));
+
+        TenantContextHolder.setTenantId(0L);
+        MemberAdminDetailVO detail = new MemberAdminService(userMapper, identityMapper, null).getMemberDetail(77L);
+        assertThat(detail.getIdentities()).hasSize(1);
+        assertThat(MemberIdentityDTO.class.getDeclaredFields())
+                .extracting(java.lang.reflect.Field::getName)
+                .doesNotContain("revokeToken");
     }
 
     private static MemberAppVersionCreateRequest validVersionCreateReq(

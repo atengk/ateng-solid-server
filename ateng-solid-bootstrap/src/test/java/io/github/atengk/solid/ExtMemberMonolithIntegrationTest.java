@@ -21,6 +21,10 @@ import io.github.atengk.boot.social.template.SocialAuthTemplate;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.ext.mall.entity.ExtMallAfterSale;
+import io.github.atengk.solid.ext.mall.entity.ExtMallOrder;
+import io.github.atengk.solid.ext.mall.mapper.ExtMallAfterSaleMapper;
+import io.github.atengk.solid.ext.mall.mapper.ExtMallOrderMapper;
 import io.github.atengk.solid.ext.member.api.properties.SolidExtMemberProperties;
 import io.github.atengk.solid.ext.member.api.store.MemberSmsOtpStore;
 import io.github.atengk.solid.ext.member.storage.entity.ExtMemberAppVersion;
@@ -60,6 +64,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -76,6 +81,7 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -879,6 +885,446 @@ class ExtMemberMonolithIntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("身份管理与即时自助注销闭环：零敏感泄漏、绑定冲突拒合、最后凭证底线、DELETE_ACCOUNT 发码、ext-mall 在途阻断与 Apple 吊销降级")
+    void shouldPassIdentityManagementDeleteSmsAndAccountDeletionWithExtMallGuard(@TempDir Path tempDir) throws Exception {
+        KeyPairGenerator rsaGen = KeyPairGenerator.getInstance("RSA");
+        rsaGen.initialize(2048);
+        KeyPair appleRsaKeyPair = rsaGen.generateKeyPair();
+
+        KeyPairGenerator ecGen = KeyPairGenerator.getInstance("EC");
+        ecGen.initialize(new ECGenParameterSpec("secp256r1"));
+        KeyPair appleP8KeyPair = ecGen.generateKeyPair();
+        String applePrivateKeyPem = toPkcs8Pem(appleP8KeyPair.getPrivate());
+
+        AtomicInteger appleTokenSeq = new AtomicInteger(0);
+        AtomicInteger appleRevokeCount = new AtomicInteger(0);
+        AtomicBoolean appleRevokeReturn500 = new AtomicBoolean(false);
+        String appleKid = "apple-del-kid-1";
+        String jwksJson = buildRsaJwksJson((RSAPublicKey) appleRsaKeyPair.getPublic(), appleKid);
+
+        mockWechatServer = startMockNativeSocialServer(jwksJson, appleTokenSeq, appleRevokeCount, appleRevokeReturn500);
+        int socialPort = mockWechatServer.getAddress().getPort();
+        String baseUrl = "http://127.0.0.1:" + socialPort;
+
+        String dbUrl = "jdbc:h2:mem:ext_mem_delete_" + System.nanoTime()
+                + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
+        try (ConfigurableApplicationContext ctx = new SpringApplicationBuilder(SolidApplication.class, CapturingSmsConfig.class)
+                .profiles("test")
+                .run(
+                        "--spring.profiles.active=test",
+                        "--server.port=0",
+                        "--spring.flyway.enabled=true",
+                        "--spring.datasource.url=" + dbUrl,
+                        "--ateng.solid.init.enabled=true",
+                        "--ateng.solid.init.super-admin-password=Ateng@Test2026",
+                        "--ateng.solid.auth.captcha-enabled=false",
+                        "--ateng.solid.tenant.enabled=true",
+                        "--ateng.boot.mybatis-plus.tenant.enabled=true",
+                        "--ateng.boot.storage.enabled=true",
+                        "--ateng.boot.storage.type=local",
+                        "--ateng.boot.storage.local.base-path=" + tempDir.toString().replace("\\", "/"),
+                        "--ateng.boot.storage.local.secret-key=solid-member-del-storage-secret-key",
+                        "--ateng.solid.ext.member.enabled=true",
+                        "--ateng.solid.ext.member.mock-login-enabled=true",
+                        "--ateng.solid.ext.member.sms.enabled=true",
+                        "--ateng.solid.ext.member.sms.channel=mock",
+                        "--ateng.solid.ext.member.sms.template-id=SMS_DEL_01",
+                        "--ateng.solid.ext.member.wechat-open-base-url=" + baseUrl,
+                        "--ateng.solid.ext.member.apple.issuer-uri=" + baseUrl,
+                        "--ateng.solid.ext.member.apple.jwks-uri=" + baseUrl + "/auth/keys",
+                        "--ateng.solid.ext.member.apple.token-uri=" + baseUrl + "/auth/token",
+                        "--ateng.solid.ext.member.apple.revocation-uri=" + baseUrl + "/auth/revoke",
+                        "--ateng.solid.ext.member.apple.allow-insecure-http=true",
+                        "--ateng.solid.ext.mall.enabled=true"
+                )) {
+            MockMvc mockMvc = Spec4TestFixtures.buildMockMvc(ctx);
+            ObjectMapper mapper = ctx.getBean(ObjectMapper.class);
+            CapturingSmsConfig.SmsCapture capture = ctx.getBean(CapturingSmsConfig.SmsCapture.class);
+            String adminToken = Spec4TestFixtures.loginAsSuperAdmin(mockMvc, mapper);
+
+            ExtMemberClientMapper clientMapper = ctx.getBean(ExtMemberClientMapper.class);
+            ExtMemberUserMapper userMapper = ctx.getBean(ExtMemberUserMapper.class);
+            ExtMemberIdentityMapper identityMapper = ctx.getBean(ExtMemberIdentityMapper.class);
+            ExtMallOrderMapper mallOrderMapper = ctx.getBean(ExtMallOrderMapper.class);
+            ExtMallAfterSaleMapper mallAfterSaleMapper = ctx.getBean(ExtMallAfterSaleMapper.class);
+            JdbcTemplate jdbc = ctx.getBean(JdbcTemplate.class);
+
+            String appleSecretJson = mapper.writeValueAsString(Map.of("applePrivateKeyPem", applePrivateKeyPem));
+            insertClient(clientMapper, 8001L, 0L, "MOBILE_APP", "聚合壳", "del-agg-app", "{}", "{}", null, 1, 1);
+            insertClient(clientMapper, 8002L, 0L, "WECHAT_APP", "平台微信App", "wx-app-del", "{}",
+                    "{\"appSecret\":\"del-wx-secret\"}", "del-****cret", 1, 1);
+            insertClient(clientMapper, 8003L, 0L, "APPLE", "平台Apple", "com.solid.del.app",
+                    "{\"appleTeamId\":\"TEAM123456\",\"appleKeyId\":\"KEY1234567\"}",
+                    appleSecretJson, "P8****已配置", 1, 1);
+
+            // 1. Mock 登录（含 MOCK 身份与手机）形成双设备令牌
+            MvcResult mockRes1 = mockMvc.perform(post("/app/auth/mock/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"phone\":\"13800138801\",\"deviceType\":\"H5\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andReturn();
+            JsonNode mockData1 = mapper.readTree(mockRes1.getResponse().getContentAsString()).path("data");
+            String phoneToken1 = mockData1.path("tokenValue").asText();
+            long phoneMemberId = mockData1.path("memberId").asLong();
+
+            MvcResult mockRes2 = mockMvc.perform(post("/app/auth/mock/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"phone\":\"13800138801\",\"deviceType\":\"APP-ANDROID\"}"))
+                    .andExpect(status().isOk())
+                    .andReturn();
+            String phoneToken2 = mapper.readTree(mockRes2.getResponse().getContentAsString())
+                    .path("data").path("tokenValue").asText();
+
+            // 上传私有头像用于注销后删旧核验
+            MockMultipartFile avatarFile = new MockMultipartFile("file", "del.png", "image/png", VALID_PNG_BYTES);
+            mockMvc.perform(multipart("/app/member/avatar").file(avatarFile).header("satoken-app", phoneToken1))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200));
+
+            // 2. 身份列表过滤 MOCK 且零敏感字段；绑定微信 App 与 Apple；后台详情零暴露 revokeToken
+            MvcResult emptyIdRes = mockMvc.perform(get("/app/member/identities")
+                            .header("satoken-app", phoneToken1))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.length()").value(0))
+                    .andReturn();
+            assertThat(emptyIdRes.getResponse().getContentAsString())
+                    .doesNotContain("openId", "unionId", "revokeToken");
+
+            mockMvc.perform(post("/app/member/bind-wx-app")
+                            .header("satoken-app", phoneToken1)
+                            .header(SolidConstants.CLIENT_APP_ID_HEADER_NAME, "del-agg-app")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"code\":\"code-new-app\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data[0].channelType").value("WECHAT_APP"))
+                    .andExpect(jsonPath("$.data[0].unbindable").value(true));
+
+            String rawNonce = "apple-del-nonce-1";
+            String appleJwt1 = signAppleIdToken(
+                    appleRsaKeyPair.getPrivate(), appleKid, baseUrl,
+                    "com.solid.del.app", "apple-sub-del-1", DigestUtil.sha256Hex(rawNonce)
+            );
+            MvcResult bindAppleRes = mockMvc.perform(post("/app/member/bind-apple")
+                            .header("satoken-app", phoneToken1)
+                            .header(SolidConstants.CLIENT_APP_ID_HEADER_NAME, "del-agg-app")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of(
+                                    "identityToken", appleJwt1,
+                                    "authorizationCode", "ac-bind-1",
+                                    "rawNonce", rawNonce
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.length()").value(2))
+                    .andReturn();
+            assertThat(bindAppleRes.getResponse().getContentAsString())
+                    .doesNotContain("openId", "unionId", "revokeToken", "appId");
+
+            // 后台详情检查零暴露 revokeToken
+            MvcResult adminDetailRes = mockMvc.perform(get("/admin/ext/member/users/" + phoneMemberId)
+                            .header("satoken-admin", adminToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andReturn();
+            assertThat(adminDetailRes.getResponse().getContentAsString()).doesNotContain("revokeToken");
+
+            // 另一纯 Apple 会员尝试绑定已被占用的微信 App 与 Apple 身份 -> 均抛 127024
+            String appleJwt2 = signAppleIdToken(
+                    appleRsaKeyPair.getPrivate(), appleKid, baseUrl,
+                    "com.solid.del.app", "apple-sub-solo-2", DigestUtil.sha256Hex(rawNonce)
+            );
+            MvcResult soloAppleLogin = mockMvc.perform(post("/app/auth/apple/login")
+                            .header(SolidConstants.CLIENT_APP_ID_HEADER_NAME, "del-agg-app")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of(
+                                    "identityToken", appleJwt2,
+                                    "authorizationCode", "ac-solo-1",
+                                    "rawNonce", rawNonce
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andReturn();
+            String soloAppleToken = mapper.readTree(soloAppleLogin.getResponse().getContentAsString())
+                    .path("data").path("tokenValue").asText();
+            long soloAppleMemberId = mapper.readTree(soloAppleLogin.getResponse().getContentAsString())
+                    .path("data").path("memberId").asLong();
+
+            mockMvc.perform(post("/app/member/bind-wx-app")
+                            .header("satoken-app", soloAppleToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"code\":\"code-new-app\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(127024));
+            mockMvc.perform(post("/app/member/bind-apple")
+                            .header("satoken-app", soloAppleToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of("identityToken", appleJwt1, "rawNonce", rawNonce))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(127024));
+
+            // 3. 解绑校验：纯 Apple 唯一凭证禁止解绑 (127025)；未绑定微信解绑 (127034)；手机会员解绑 Apple 真实命中 /auth/revoke
+            mockMvc.perform(delete("/app/member/identities/WECHAT_MP").header("satoken-app", soloAppleToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(127034));
+            mockMvc.perform(delete("/app/member/identities/APPLE").header("satoken-app", soloAppleToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(127025));
+
+            int revokeBeforeUnbind = appleRevokeCount.get();
+            mockMvc.perform(delete("/app/member/identities/APPLE").header("satoken-app", phoneToken1))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.length()").value(1));
+            assertThat(appleRevokeCount.get()).isEqualTo(revokeBeforeUnbind + 1);
+
+            // 4. DELETE_ACCOUNT 短信发码安全守卫：匿名 401、纯三方未绑手机 127004、越权他人手机号 127004
+            mockMvc.perform(post("/app/auth/sms/send")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"phone\":\"13800138801\",\"scene\":\"DELETE_ACCOUNT\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(401));
+            mockMvc.perform(post("/app/auth/sms/send")
+                            .header("satoken-app", soloAppleToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"scene\":\"DELETE_ACCOUNT\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(127004));
+            mockMvc.perform(post("/app/auth/sms/send")
+                            .header("satoken-app", phoneToken1)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"phone\":\"13900139999\",\"scene\":\"DELETE_ACCOUNT\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(127004));
+
+            // 留空 phone 自动向本人手机发送 DELETE_ACCOUNT 验证码
+            mockMvc.perform(post("/app/auth/sms/send")
+                            .header("satoken-app", phoneToken1)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"scene\":\"DELETE_ACCOUNT\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200));
+            String deleteCode = capture.lastCode.get();
+            assertThat(deleteCode).isNotBlank();
+
+            // 5. 真实 ext-mall 同容器在途订单与售后阻断联动（127026）
+            long orderId = 991001L;
+            insertMallOrder(mallOrderMapper, orderId, 0L, "MO_DEL_1", phoneMemberId, "PENDING_PAY");
+            mockMvc.perform(post("/app/member/account/delete")
+                            .header("satoken-app", phoneToken1)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"confirmed\":true,\"smsCode\":\"" + deleteCode + "\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(127026));
+
+            // 重发新码前更新订单状态并确认在途状态全部阻断（直接用 otpStore 写入测试验证码跳过冷却）
+            MemberSmsOtpStore otpStore = ctx.getBean(MemberSmsOtpStore.class);
+            SolidExtMemberProperties memberProps = ctx.getBean(SolidExtMemberProperties.class);
+            for (String blockedOrderStatus : List.of("PENDING_SHIP", "SHIPPED")) {
+                updateMallOrderStatus(mallOrderMapper, orderId, blockedOrderStatus);
+                otpStore.issueCode(0L, io.github.atengk.solid.ext.member.api.enums.MemberSmsScene.DELETE_ACCOUNT,
+                        "13800138801", "127.0.0.1", "654321", memberProps);
+                mockMvc.perform(post("/app/member/account/delete")
+                                .header("satoken-app", phoneToken1)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"confirmed\":true,\"smsCode\":\"654321\"}"))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.code").value(127026));
+            }
+
+            updateMallOrderStatus(mallOrderMapper, orderId, "COMPLETED");
+            long afterSaleId = 992001L;
+            insertMallAfterSale(mallAfterSaleMapper, afterSaleId, 0L, "MA_DEL_1", orderId, "MO_DEL_1", phoneMemberId, "APPLIED");
+            for (String blockedAsStatus : List.of("APPLIED", "APPROVED", "REFUNDING")) {
+                updateMallAfterSaleStatus(mallAfterSaleMapper, afterSaleId, blockedAsStatus);
+                otpStore.issueCode(0L, io.github.atengk.solid.ext.member.api.enums.MemberSmsScene.DELETE_ACCOUNT,
+                        "13800138801", "127.0.0.1", "654321", memberProps);
+                mockMvc.perform(post("/app/member/account/delete")
+                                .header("satoken-app", phoneToken1)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"confirmed\":true,\"smsCode\":\"654321\"}"))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.code").value(127026));
+            }
+
+            // 售后完结为 REFUNDED 后即时注销成功，全端令牌失效、主表匿名化软删、身份物理清空、重登建新号
+            updateMallAfterSaleStatus(mallAfterSaleMapper, afterSaleId, "REFUNDED");
+            otpStore.issueCode(0L, io.github.atengk.solid.ext.member.api.enums.MemberSmsScene.DELETE_ACCOUNT,
+                    "13800138801", "127.0.0.1", "654321", memberProps);
+            mockMvc.perform(post("/app/member/account/delete")
+                            .header("satoken-app", phoneToken1)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"confirmed\":true,\"smsCode\":\"654321\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200));
+
+            mockMvc.perform(get("/app/member/profile").header("satoken-app", phoneToken1))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(401));
+            mockMvc.perform(get("/app/member/profile").header("satoken-app", phoneToken2))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(401));
+
+            Map<String, Object> deletedRow = jdbc.queryForMap(
+                    "SELECT phone, nickname, avatar_url, status, deleted FROM ext_member_user WHERE id = ?",
+                    phoneMemberId
+            );
+            assertThat(deletedRow.get("phone")).isNull();
+            assertThat(deletedRow.get("nickname")).isEqualTo("已注销用户");
+            assertThat(deletedRow.get("avatar_url")).isNull();
+            assertThat(((Number) deletedRow.get("status")).intValue()).isEqualTo(1);
+            assertThat(((Number) deletedRow.get("deleted")).longValue()).isEqualTo(phoneMemberId);
+            assertThat(jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM ext_member_identity WHERE member_id = ?",
+                    Integer.class, phoneMemberId
+            )).isZero();
+
+            MvcResult reRegisterRes = mockMvc.perform(post("/app/auth/mock/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"phone\":\"13800138801\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.newMember").value(true))
+                    .andReturn();
+            long newMemberId = mapper.readTree(reRegisterRes.getResponse().getContentAsString())
+                    .path("data").path("memberId").asLong();
+            assertThat(newMemberId).isNotEqualTo(phoneMemberId);
+
+            // 6. 纯三方 Apple 会员超时 15 分钟重认证拦截（127027）；重登后 /auth/revoke 500 仍不回滚注销且重登建新号
+            SaTerminalInfo soloTerminal = LoginHelper.getTerminalInfoByToken(SolidConstants.APP_LOGIN_TYPE, soloAppleToken);
+            soloTerminal.setExtra("loginAtEpochSec", Instant.now().minusSeconds(1000).getEpochSecond());
+            LoginHelper.getStpLogic(SolidConstants.APP_LOGIN_TYPE)
+                    .getSessionByLoginId(LoginHelper.buildCompositeLoginId("0", String.valueOf(soloAppleMemberId)))
+                    .update();
+
+            mockMvc.perform(post("/app/member/account/delete")
+                            .header("satoken-app", soloAppleToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"confirmed\":true}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(127027));
+
+            MvcResult soloReLogin = mockMvc.perform(post("/app/auth/apple/login")
+                            .header(SolidConstants.CLIENT_APP_ID_HEADER_NAME, "del-agg-app")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of(
+                                    "identityToken", appleJwt2,
+                                    "authorizationCode", "ac-solo-2",
+                                    "rawNonce", rawNonce
+                            ))))
+                    .andExpect(status().isOk())
+                    .andReturn();
+            String freshSoloToken = mapper.readTree(soloReLogin.getResponse().getContentAsString())
+                    .path("data").path("tokenValue").asText();
+
+            appleRevokeReturn500.set(true);
+            int revokeBeforeDel = appleRevokeCount.get();
+            mockMvc.perform(post("/app/member/account/delete")
+                            .header("satoken-app", freshSoloToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"confirmed\":true}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200));
+            assertThat(appleRevokeCount.get()).isEqualTo(revokeBeforeDel + 1);
+            mockMvc.perform(get("/app/member/profile").header("satoken-app", freshSoloToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(401));
+
+            MvcResult soloRecreated = mockMvc.perform(post("/app/auth/apple/login")
+                            .header(SolidConstants.CLIENT_APP_ID_HEADER_NAME, "del-agg-app")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of(
+                                    "identityToken", appleJwt2,
+                                    "rawNonce", rawNonce
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.newMember").value(true))
+                    .andReturn();
+            long recreatedAppleId = mapper.readTree(soloRecreated.getResponse().getContentAsString())
+                    .path("data").path("memberId").asLong();
+            assertThat(recreatedAppleId).isNotEqualTo(soloAppleMemberId);
+        }
+    }
+
+    private static void insertMallOrder(
+            ExtMallOrderMapper orderMapper,
+            long id,
+            long tenantId,
+            String orderNo,
+            long memberId,
+            String status
+    ) {
+        LocalDateTime now = LocalDateTime.now();
+        TenantContextHolder.runWithTenant(tenantId, () -> {
+            ExtMallOrder order = new ExtMallOrder();
+            order.setId(id);
+            order.setTenantId(tenantId);
+            order.setOrderNo(orderNo);
+            order.setMemberId(memberId);
+            order.setStatus(status);
+            order.setAfterSaleStatus("NONE");
+            order.setGoodsAmount(new BigDecimal("10.00"));
+            order.setFreightAmount(BigDecimal.ZERO);
+            order.setPayAmount(new BigDecimal("10.00"));
+            order.setReceiverName("测试收货人");
+            order.setReceiverPhone("13800138801");
+            order.setReceiverRegion("广东省深圳市南山区");
+            order.setReceiverAddress("科苑路 1 号");
+            order.setPayAnomaly(0);
+            order.setExpireTime(now.plusMinutes(30));
+            orderMapper.insert(order);
+        });
+    }
+
+    private static void updateMallOrderStatus(ExtMallOrderMapper orderMapper, long orderId, String status) {
+        TenantContextHolder.runWithTenant(0L, () -> orderMapper.update(
+                new ExtMallOrder(),
+                Wrappers.<ExtMallOrder>lambdaUpdate()
+                        .eq(ExtMallOrder::getId, orderId)
+                        .set(ExtMallOrder::getStatus, status)
+        ));
+    }
+
+    private static void insertMallAfterSale(
+            ExtMallAfterSaleMapper afterSaleMapper,
+            long id,
+            long tenantId,
+            String afterSaleNo,
+            long orderId,
+            String orderNo,
+            long memberId,
+            String status
+    ) {
+        TenantContextHolder.runWithTenant(tenantId, () -> {
+            ExtMallAfterSale as = new ExtMallAfterSale();
+            as.setId(id);
+            as.setTenantId(tenantId);
+            as.setAfterSaleNo(afterSaleNo);
+            as.setOrderId(orderId);
+            as.setOrderNo(orderNo);
+            as.setMemberId(memberId);
+            as.setAfterSaleType("REFUND_ONLY");
+            as.setStatus(status);
+            as.setRefundAmount(new BigDecimal("10.00"));
+            as.setReason("七天无理由");
+            as.setEvidenceJson("[]");
+            as.setRetrySeq(0);
+            afterSaleMapper.insert(as);
+        });
+    }
+
+    private static void updateMallAfterSaleStatus(ExtMallAfterSaleMapper afterSaleMapper, long id, String status) {
+        TenantContextHolder.runWithTenant(0L, () -> afterSaleMapper.update(
+                new ExtMallAfterSale(),
+                Wrappers.<ExtMallAfterSale>lambdaUpdate()
+                        .eq(ExtMallAfterSale::getId, id)
+                        .set(ExtMallAfterSale::getStatus, status)
+        ));
+    }
+
     private static void insertClient(
             ExtMemberClientMapper clientMapper,
             long id,
@@ -910,6 +1356,15 @@ class ExtMemberMonolithIntegrationTest {
     }
 
     private static HttpServer startMockNativeSocialServer(String jwksJson, AtomicInteger tokenSeq) throws IOException {
+        return startMockNativeSocialServer(jwksJson, tokenSeq, new AtomicInteger(0), new AtomicBoolean(false));
+    }
+
+    private static HttpServer startMockNativeSocialServer(
+            String jwksJson,
+            AtomicInteger tokenSeq,
+            AtomicInteger revokeCount,
+            AtomicBoolean revokeReturn500
+    ) throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/sns/oauth2/access_token", exchange -> {
             String query = exchange.getRequestURI().getRawQuery();
@@ -942,6 +1397,16 @@ class ExtMemberMonolithIntegrationTest {
             writeJson(exchange, "{\"access_token\":\"apple-at-" + seq
                     + "\",\"refresh_token\":\"apple-rt-" + seq
                     + "\",\"expires_in\":3600,\"token_type\":\"Bearer\"}");
+        });
+        server.createContext("/auth/revoke", exchange -> {
+            revokeCount.incrementAndGet();
+            byte[] resp = (revokeReturn500.get() ? "{\"error\":\"server_error\"}" : "{}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json;charset=UTF-8");
+            exchange.sendResponseHeaders(revokeReturn500.get() ? 500 : 200, resp.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(resp);
+            }
         });
         server.start();
         return server;

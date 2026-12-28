@@ -1,14 +1,24 @@
 package io.github.atengk.solid.ext.member.storage;
 
+import cn.dev33.satoken.session.SaTerminalInfo;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.mybatisplus.handler.EncryptTypeHandler;
+import io.github.atengk.boot.satoken.util.LoginHelper;
+import io.github.atengk.boot.social.model.SocialCallback;
+import io.github.atengk.boot.social.model.SocialExchangeResult;
+import io.github.atengk.boot.social.model.SocialToken;
+import io.github.atengk.boot.social.model.SocialUser;
+import io.github.atengk.boot.social.template.SocialAuthTemplate;
 import io.github.atengk.boot.storage.model.StorageObject;
 import io.github.atengk.boot.storage.model.StorageUploadRequest;
 import io.github.atengk.boot.storage.template.StorageOperations;
+import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.common.result.CommonBizResultCode;
+import io.github.atengk.solid.common.spi.member.MemberAccountDeletionGuard;
+import io.github.atengk.solid.common.spi.member.MemberDeletionBlockResult;
 import io.github.atengk.solid.ext.member.api.enums.MemberSmsScene;
 import io.github.atengk.solid.ext.member.api.enums.MemberSmsVerifyStatus;
 import io.github.atengk.solid.ext.member.api.properties.SolidExtMemberProperties;
@@ -21,24 +31,38 @@ import io.github.atengk.solid.ext.member.storage.entity.ExtMemberUser;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberClientMapper;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberIdentityMapper;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberUserMapper;
+import io.github.atengk.solid.ext.member.storage.request.MemberBindAppleRequest;
 import io.github.atengk.solid.ext.member.storage.request.MemberBindPhoneRequest;
+import io.github.atengk.solid.ext.member.storage.request.MemberBindWxAppRequest;
+import io.github.atengk.solid.ext.member.storage.request.MemberDeleteAccountRequest;
 import io.github.atengk.solid.ext.member.storage.request.MemberProfileUpdateRequest;
 import io.github.atengk.solid.ext.member.storage.service.MemberProfileService;
 import io.github.atengk.solid.ext.member.storage.service.RemoteMemberAuthServiceImpl;
 import io.github.atengk.solid.ext.member.storage.support.MemberAvatarStorageHelper;
 import io.github.atengk.solid.ext.member.storage.support.MemberAvatarUrlResolver;
+import io.github.atengk.solid.ext.member.storage.support.MemberSocialLoginHelper;
 import io.github.atengk.solid.ext.member.storage.support.MemberTenantRouteResolver;
 import io.github.atengk.solid.ext.member.storage.support.RedisReadOnlyMemberSmsOtpStore;
+import io.github.atengk.solid.ext.member.storage.vo.MemberBoundIdentityVO;
 import io.github.atengk.solid.ext.member.storage.vo.MemberProfileVO;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 
+import java.lang.reflect.Field;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -245,5 +269,256 @@ class MemberProfileAndAvatarTest {
                 .isInstanceOf(UnsupportedOperationException.class);
         assertThatThrownBy(() -> store.rollbackIssuedCode(3L, MemberSmsScene.BIND_PHONE, "13800138000", "123456"))
                 .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    @DisplayName("第三方身份管理：零敏感泄漏、MOCK 过滤、绑定冲突(127024)、最后凭证(127025)与 Apple 解绑尽力吊销")
+    void shouldManageIdentitiesWithoutSensitiveLeaksOrUnsafeUnbind() {
+        assertThat(MemberBoundIdentityVO.class.getDeclaredFields())
+                .extracting(Field::getName)
+                .containsExactlyInAnyOrder("serialVersionUID", "channelType", "boundTime", "lastLoginTime", "unbindable");
+
+        ExtMemberUserMapper userMapper = mock(ExtMemberUserMapper.class);
+        ExtMemberIdentityMapper identityMapper = mock(ExtMemberIdentityMapper.class);
+        ExtMemberClientMapper clientMapper = mock(ExtMemberClientMapper.class);
+        MemberTenantRouteResolver routeResolver = mock(MemberTenantRouteResolver.class);
+        SocialAuthTemplate socialTemplate = mock(SocialAuthTemplate.class);
+        ObjectProvider<SocialAuthTemplate> socialProvider = mock(ObjectProvider.class);
+        when(socialProvider.getIfAvailable()).thenReturn(socialTemplate);
+        MemberSocialLoginHelper socialHelper = new MemberSocialLoginHelper(socialProvider);
+
+        SolidExtMemberProperties props = new SolidExtMemberProperties();
+        props.setEnabled(true);
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-12-28T08:00:00Z"), ZoneOffset.UTC);
+
+        MemberProfileService service = new MemberProfileService(
+                userMapper, identityMapper, clientMapper,
+                new MemberAvatarUrlResolver(mock(ObjectProvider.class)),
+                new MemberAvatarStorageHelper(mock(ObjectProvider.class), new MemberAvatarUrlResolver(mock(ObjectProvider.class)), props),
+                routeResolver, mock(RemoteMemberAuthServiceImpl.class),
+                null, mock(ObjectProvider.class), mock(ObjectProvider.class),
+                props, null, socialHelper, mock(ObjectProvider.class), fixedClock
+        );
+
+        ExtMemberUser memberNoPhone = new ExtMemberUser();
+        memberNoPhone.setId(201L);
+        memberNoPhone.setTenantId(0L);
+        memberNoPhone.setStatus(CommonStatusEnum.NORMAL.getCode());
+        when(userMapper.selectOne(any())).thenReturn(memberNoPhone);
+
+        LocalDateTime t1 = LocalDateTime.of(2026, 12, 28, 7, 0);
+        ExtMemberIdentity mockRow = buildIdentity(1L, 0L, 201L, "MOCK", "mock-app", "m-1", null, null, t1);
+        ExtMemberIdentity appleRow = buildIdentity(2L, 0L, 201L, "APPLE", "com.solid.app", "sub-1", null, "rt-1", t1);
+
+        // 1. 仅剩 1 个正式渠道（忽略 MOCK）且未绑手机 -> unbindable=false，解绑抛 127025
+        when(identityMapper.selectList(any())).thenReturn(List.of(mockRow, appleRow));
+        List<MemberBoundIdentityVO> singleList = service.listIdentities(0L, 201L);
+        assertThat(singleList).hasSize(1);
+        assertThat(singleList.getFirst().getChannelType()).isEqualTo("APPLE");
+        assertThat(singleList.getFirst().isUnbindable()).isFalse();
+
+        assertThatThrownBy(() -> service.unbindIdentity(0L, 201L, "WECHAT_APP"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("code")
+                .isEqualTo(ExtMemberResultCode.IDENTITY_NOT_FOUND.getCode());
+        assertThatThrownBy(() -> service.unbindIdentity(0L, 201L, "APPLE"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("code")
+                .isEqualTo(ExtMemberResultCode.CANNOT_UNBIND_LAST_CREDENTIAL.getCode());
+
+        // 2. 绑定微信 App 命中他人 openId -> 127024
+        ExtMemberClient wxAppClient = new ExtMemberClient();
+        wxAppClient.setTenantId(0L);
+        wxAppClient.setChannelType("WECHAT_APP");
+        wxAppClient.setAppId("wx-app-1");
+        when(routeResolver.resolve(any(), any(), any(), any(), eq(false)))
+                .thenReturn(new MemberTenantRouteResolver.ResolvedRoute(false, 0L, "", null, null));
+        when(routeResolver.requireActiveCredentialClient(any(), eq("WECHAT_APP"), any())).thenReturn(wxAppClient);
+        when(socialTemplate.directExchangeUser(eq("extmember_social_t0_WECHAT_APP_wx-app-1"), any(SocialCallback.class)))
+                .thenReturn(SocialExchangeResult.builder()
+                        .socialUser(SocialUser.builder().openId("o-other").unionId("u-1").build())
+                        .build());
+        when(identityMapper.selectOne(any())).thenReturn(
+                buildIdentity(99L, 0L, 999L, "WECHAT_APP", "wx-app-1", "o-other", "u-1", null, t1)
+        );
+        MemberBindWxAppRequest bindWxReq = new MemberBindWxAppRequest();
+        bindWxReq.setCode("c-1");
+        assertThatThrownBy(() -> service.bindWxApp(0L, 201L, bindWxReq, null, null))
+                .isInstanceOf(BusinessException.class)
+                .extracting("code")
+                .isEqualTo(ExtMemberResultCode.IDENTITY_ALREADY_BOUND.getCode());
+
+        // 3. 绑定 Apple 命中他人 sub -> 127024
+        ExtMemberClient appleClient = new ExtMemberClient();
+        appleClient.setTenantId(0L);
+        appleClient.setChannelType("APPLE");
+        appleClient.setAppId("com.solid.app");
+        when(routeResolver.requireActiveCredentialClient(any(), eq("APPLE"), any())).thenReturn(appleClient);
+        when(socialTemplate.directExchangeUser(eq("extmember_social_t0_APPLE_com.solid.app"), any(SocialCallback.class)))
+                .thenReturn(SocialExchangeResult.builder()
+                        .socialUser(SocialUser.builder().openId("sub-other").token(SocialToken.builder().refreshToken("rt-x").build()).build())
+                        .build());
+        when(identityMapper.selectOne(any())).thenReturn(
+                buildIdentity(98L, 0L, 888L, "APPLE", "com.solid.app", "sub-other", null, "rt-x", t1)
+        );
+        MemberBindAppleRequest bindAppleReq = new MemberBindAppleRequest();
+        bindAppleReq.setIdentityToken("id-token");
+        assertThatThrownBy(() -> service.bindApple(0L, 201L, bindAppleReq, null, null))
+                .isInstanceOf(BusinessException.class)
+                .extracting("code")
+                .isEqualTo(ExtMemberResultCode.IDENTITY_ALREADY_BOUND.getCode());
+
+        // 4. 补齐手机后解绑 Apple -> 允许解绑，触发 revokeToken 且上游异常不阻塞
+        memberNoPhone.setPhone("13800138201");
+        when(clientMapper.selectOne(any())).thenReturn(appleClient);
+        doThrow(new RuntimeException("apple 500")).when(socialTemplate)
+                .revokeToken("extmember_social_t0_APPLE_com.solid.app", "rt-1");
+        List<MemberBoundIdentityVO> afterUnbind = service.unbindIdentity(0L, 201L, "APPLE");
+        assertThat(afterUnbind).isEmpty();
+        verify(identityMapper).delete(any());
+        verify(socialTemplate).revokeToken("extmember_social_t0_APPLE_com.solid.app", "rt-1");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    @DisplayName("即时自助注销：确认校验、双轨认证(127018/127027)、守卫阻断(127026)与匿名化强退收尾")
+    void shouldEnforceTwoTrackDeleteAccountGuardsAndPostCommitCleanup() {
+        ExtMemberUserMapper userMapper = mock(ExtMemberUserMapper.class);
+        ExtMemberIdentityMapper identityMapper = mock(ExtMemberIdentityMapper.class);
+        ExtMemberClientMapper clientMapper = mock(ExtMemberClientMapper.class);
+        StorageOperations storage = mock(StorageOperations.class);
+        ObjectProvider<StorageOperations> storageProvider = mock(ObjectProvider.class);
+        when(storageProvider.getIfAvailable()).thenReturn(storage);
+        MemberSmsOtpStore otpStore = mock(MemberSmsOtpStore.class);
+        ObjectProvider<MemberSmsOtpStore> otpProvider = mock(ObjectProvider.class);
+        when(otpProvider.getIfAvailable()).thenReturn(otpStore);
+        SocialAuthTemplate socialTemplate = mock(SocialAuthTemplate.class);
+        ObjectProvider<SocialAuthTemplate> socialProvider = mock(ObjectProvider.class);
+        when(socialProvider.getIfAvailable()).thenReturn(socialTemplate);
+        MemberAccountDeletionGuard guard = mock(MemberAccountDeletionGuard.class);
+        ObjectProvider<MemberAccountDeletionGuard> guardsProvider = mock(ObjectProvider.class);
+        when(guardsProvider.orderedStream()).thenAnswer(inv -> Stream.of(guard));
+
+        SolidExtMemberProperties props = new SolidExtMemberProperties();
+        props.setEnabled(true);
+        props.getSms().setEnabled(true);
+        props.setAccountDeleteReauthWindow(Duration.ofMinutes(15));
+        Instant now = Instant.parse("2026-12-28T08:00:00Z");
+        Clock fixedClock = Clock.fixed(now, ZoneOffset.UTC);
+
+        MemberAvatarUrlResolver urlResolver = new MemberAvatarUrlResolver(storageProvider);
+        MemberAvatarStorageHelper avatarHelper = new MemberAvatarStorageHelper(storageProvider, urlResolver, props);
+        MemberProfileService service = new MemberProfileService(
+                userMapper, identityMapper, clientMapper, urlResolver, avatarHelper,
+                mock(MemberTenantRouteResolver.class), mock(RemoteMemberAuthServiceImpl.class),
+                null, otpProvider, storageProvider, props, null,
+                new MemberSocialLoginHelper(socialProvider), guardsProvider, fixedClock
+        );
+
+        // 1. 未勾选 confirmed 拒绝
+        MemberDeleteAccountRequest unconfirmed = new MemberDeleteAccountRequest();
+        unconfirmed.setConfirmed(false);
+        assertThatThrownBy(() -> service.deleteAccount(0L, 301L, unconfirmed))
+                .isInstanceOf(BusinessException.class)
+                .extracting("code")
+                .isEqualTo(CommonBizResultCode.PARAM_INVALID.getCode());
+
+        // 2. 纯三方会员超 15 分钟窗口 -> 127027
+        ExtMemberUser socialMember = new ExtMemberUser();
+        socialMember.setId(301L);
+        socialMember.setTenantId(0L);
+        socialMember.setAvatarUrl("member-avatar/0/301/old.png");
+        socialMember.setStatus(CommonStatusEnum.NORMAL.getCode());
+        when(userMapper.selectOne(any())).thenReturn(socialMember);
+
+        MemberDeleteAccountRequest confirmed = new MemberDeleteAccountRequest();
+        confirmed.setConfirmed(true);
+        try (MockedStatic<LoginHelper> helper = Mockito.mockStatic(LoginHelper.class)) {
+            SaTerminalInfo expiredTerminal = new SaTerminalInfo();
+            expiredTerminal.setExtra(MemberProfileService.TERMINAL_EXTRA_LOGIN_AT_EPOCH_SEC,
+                    now.minusSeconds(901).getEpochSecond());
+            helper.when(() -> LoginHelper.getTerminalInfo(SolidConstants.APP_LOGIN_TYPE)).thenReturn(expiredTerminal);
+            assertThatThrownBy(() -> service.deleteAccount(0L, 301L, confirmed))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code")
+                    .isEqualTo(ExtMemberResultCode.ACCOUNT_DELETE_REAUTH_REQUIRED.getCode());
+
+            // 3. 窗口内但下游守卫阻断 -> 127026
+            SaTerminalInfo freshTerminal = new SaTerminalInfo();
+            freshTerminal.setExtra(MemberProfileService.TERMINAL_EXTRA_LOGIN_AT_EPOCH_SEC,
+                    now.minusSeconds(60).getEpochSecond());
+            helper.when(() -> LoginHelper.getTerminalInfo(SolidConstants.APP_LOGIN_TYPE)).thenReturn(freshTerminal);
+            when(guard.checkCanDelete(0L, 301L))
+                    .thenReturn(MemberDeletionBlockResult.blocked("存在未完结的商城订单"));
+            assertThatThrownBy(() -> service.deleteAccount(0L, 301L, confirmed))
+                    .isInstanceOf(BusinessException.class)
+                    .hasMessageContaining("存在未完结的商城订单")
+                    .extracting("code")
+                    .isEqualTo(ExtMemberResultCode.ACCOUNT_DELETE_BLOCKED.getCode());
+
+            // 4. 守卫放行后执行匿名化软删、身份清空、删旧头像、全端强退与 Apple 吊销降级
+            when(guard.checkCanDelete(0L, 301L)).thenReturn(MemberDeletionBlockResult.allowed());
+            ExtMemberIdentity appleIdentity = buildIdentity(
+                    11L, 0L, 301L, "APPLE", "com.solid.app", "sub-301", null, "rt-301", LocalDateTime.now(fixedClock)
+            );
+            when(identityMapper.selectList(any())).thenReturn(List.of(appleIdentity));
+            ExtMemberClient appleClient = new ExtMemberClient();
+            appleClient.setTenantId(0L);
+            when(clientMapper.selectOne(any())).thenReturn(appleClient);
+            doThrow(new RuntimeException("apple down")).when(socialTemplate)
+                    .revokeToken("extmember_social_t0_APPLE_com.solid.app", "rt-301");
+            helper.when(() -> LoginHelper.buildCompositeLoginId("0", "301")).thenReturn("0:301");
+
+            service.deleteAccount(0L, 301L, confirmed);
+            verify(userMapper).update(any(), any());
+            verify(userMapper).deleteById(301L);
+            verify(identityMapper).delete(any());
+            verify(storage).deleteAfterCommit("member-avatar/0/301/old.png");
+            helper.verify(() -> LoginHelper.kickoutByLoginType(SolidConstants.APP_LOGIN_TYPE, "0:301"));
+            verify(socialTemplate).revokeToken("extmember_social_t0_APPLE_com.solid.app", "rt-301");
+        }
+
+        // 5. 手机会员错误短信验证码 -> 127018
+        ExtMemberUser phoneMember = new ExtMemberUser();
+        phoneMember.setId(302L);
+        phoneMember.setTenantId(0L);
+        phoneMember.setPhone("13800138302");
+        phoneMember.setStatus(CommonStatusEnum.NORMAL.getCode());
+        when(userMapper.selectOne(any())).thenReturn(phoneMember);
+        when(otpStore.verifyAndConsume(0L, MemberSmsScene.DELETE_ACCOUNT, "13800138302", "000000"))
+                .thenReturn(MemberSmsVerifyStatus.INVALID);
+        MemberDeleteAccountRequest badSmsReq = new MemberDeleteAccountRequest();
+        badSmsReq.setConfirmed(true);
+        badSmsReq.setSmsCode("000000");
+        assertThatThrownBy(() -> service.deleteAccount(0L, 302L, badSmsReq))
+                .isInstanceOf(BusinessException.class)
+                .extracting("code")
+                .isEqualTo(ExtMemberResultCode.SMS_CODE_INVALID.getCode());
+    }
+
+    private static ExtMemberIdentity buildIdentity(
+            Long id,
+            Long tenantId,
+            Long memberId,
+            String channelType,
+            String appId,
+            String openId,
+            String unionId,
+            String revokeToken,
+            LocalDateTime time
+    ) {
+        ExtMemberIdentity identity = new ExtMemberIdentity();
+        identity.setId(id);
+        identity.setTenantId(tenantId);
+        identity.setMemberId(memberId);
+        identity.setChannelType(channelType);
+        identity.setAppId(appId);
+        identity.setOpenId(openId);
+        identity.setUnionId(unionId);
+        identity.setRevokeToken(revokeToken);
+        identity.setBoundTime(time);
+        identity.setLastLoginTime(time);
+        return identity;
     }
 }

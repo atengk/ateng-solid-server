@@ -71,6 +71,15 @@ public interface RemoteMemberAuthService {
     boolean isPhoneDisabled(Long tenantId, String phone);
 
     /**
+     * 查询指定租户下活跃会员当前已绑定的归一化手机号（供 {@code DELETE_ACCOUNT} 注销发码核对归属，未绑定时返回 {@code null}）。
+     *
+     * @param tenantId 显式定界租户ID
+     * @param memberId 当前登录会员主键ID
+     * @return 已绑定的 11 位手机号；会员未绑定手机号时返回 {@code null}
+     */
+    String getMemberBoundPhone(Long tenantId, Long memberId);
+
+    /**
      * 执行仅限非生产环境使用的 C 端演示模拟登录或建档。
      *
      * @param command 模拟登录命令

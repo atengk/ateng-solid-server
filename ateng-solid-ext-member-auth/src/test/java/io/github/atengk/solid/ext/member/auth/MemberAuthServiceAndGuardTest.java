@@ -1,9 +1,12 @@
 package io.github.atengk.solid.ext.member.auth;
 
+import io.github.atengk.boot.core.code.CommonResultCode;
 import io.github.atengk.boot.core.exception.BusinessException;
+import io.github.atengk.boot.satoken.util.LoginHelper;
 import io.github.atengk.boot.sms.properties.SmsProperties;
 import io.github.atengk.boot.sms.properties.SmsSandboxProperties;
 import io.github.atengk.boot.sms.template.SmsTemplate;
+import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.ext.member.api.command.SmsMemberLoginCommand;
 import io.github.atengk.solid.ext.member.api.dto.MemberBootConfigDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberLoginResultDTO;
@@ -29,6 +32,8 @@ import io.github.atengk.solid.ext.member.auth.vo.MemberSmsSendVO;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -295,6 +300,71 @@ class MemberAuthServiceAndGuardTest {
         assertThat(cmdCaptor.getValue().getClientAppId()).isEqualTo("app-1");
         assertThat(cmdCaptor.getValue().getClientChannel()).isEqualTo("MOBILE_APP");
         assertThat(cmdCaptor.getValue().getDeviceType()).isEqualTo("APP-IOS");
+    }
+
+    @Test
+    @DisplayName("DELETE_ACCOUNT 发码必须拦截匿名(401)、未绑手机(127004)与越权手机号(127004)，留空自动向本人发码")
+    void shouldGuardDeleteAccountSmsSendScene() {
+        SolidExtMemberProperties props = new SolidExtMemberProperties();
+        props.setEnabled(true);
+        props.getSms().setEnabled(true);
+        props.getSms().setDevLogOnly(true);
+        MockEnvironment devEnv = new MockEnvironment();
+        devEnv.setActiveProfiles("dev");
+
+        InMemoryMemberSmsOtpStore store = new InMemoryMemberSmsOtpStore(100);
+        RemoteMemberAuthService remoteAuth = mock(RemoteMemberAuthService.class);
+        MemberSessionService sessionService = mock(MemberSessionService.class);
+        AtomicReference<String> sentPhone = new AtomicReference<>();
+        AtomicReference<String> sentCode = new AtomicReference<>();
+        @SuppressWarnings("unchecked")
+        ObjectProvider<MemberSmsSender> senderProvider = mock(ObjectProvider.class);
+        when(senderProvider.getIfAvailable()).thenReturn((phone, code, smsProps) -> {
+            sentPhone.set(phone);
+            sentCode.set(code);
+        });
+        props.getSms().setDevLogOnly(false);
+
+        MemberSmsAuthService service = new MemberSmsAuthService(
+                props, devEnv, store, senderProvider, remoteAuth, sessionService
+        );
+        SmsSendRequest req = new SmsSendRequest();
+        req.setScene("DELETE_ACCOUNT");
+
+        try (MockedStatic<LoginHelper> helper = Mockito.mockStatic(LoginHelper.class)) {
+            // 1. 匿名未登录 -> 401
+            helper.when(() -> LoginHelper.isLogin(SolidConstants.APP_LOGIN_TYPE)).thenReturn(false);
+            assertThatThrownBy(() -> service.sendCode(req, null, "999", "127.0.0.1"))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code")
+                    .isEqualTo(CommonResultCode.UNAUTHORIZED.getCode());
+
+            // 2. 已登录但未绑手机 -> 127004
+            helper.when(() -> LoginHelper.isLogin(SolidConstants.APP_LOGIN_TYPE)).thenReturn(true);
+            helper.when(() -> LoginHelper.getUserIdAsLong(SolidConstants.APP_LOGIN_TYPE)).thenReturn(50L);
+            helper.when(() -> LoginHelper.getTenantId(SolidConstants.APP_LOGIN_TYPE)).thenReturn("9");
+            when(remoteAuth.getMemberBoundPhone(9L, 50L)).thenReturn(null);
+            assertThatThrownBy(() -> service.sendCode(req, null, "999", "127.0.0.1"))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code")
+                    .isEqualTo(ExtMemberResultCode.PHONE_INVALID.getCode());
+
+            // 3. 传入他人手机号 -> 127004
+            when(remoteAuth.getMemberBoundPhone(9L, 50L)).thenReturn("13800138050");
+            req.setPhone("13900139999");
+            assertThatThrownBy(() -> service.sendCode(req, null, "999", "127.0.0.1"))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code")
+                    .isEqualTo(ExtMemberResultCode.PHONE_INVALID.getCode());
+
+            // 4. 留空 phone 自动采信会话租户 9（忽略伪造头 999）与本人已绑手机发码
+            req.setPhone(null);
+            MemberSmsSendVO vo = service.sendCode(req, null, "999", "127.0.0.1");
+            assertThat(vo.cooldownSeconds()).isEqualTo(60);
+            assertThat(sentPhone.get()).isEqualTo("13800138050");
+            assertThat(store.verifyAndConsume(9L, MemberSmsScene.DELETE_ACCOUNT, "13800138050", sentCode.get()))
+                    .isEqualTo(MemberSmsVerifyStatus.CONSUMED);
+        }
     }
 
     private static void runGuard(

@@ -53,7 +53,7 @@ import static org.mockito.Mockito.when;
 class RemoteMemberDubboFacadesTest {
 
     @Test
-    @DisplayName("双 Dubbo 门面应标注 @DubboService 并 1:1 透传全部 4+8 个方法")
+    @DisplayName("双 Dubbo 门面应标注 @DubboService 并 1:1 透传全部 4+9 个方法")
     void shouldDelegateAllMethodsOneToOne() {
         assertThat(RemoteMemberDubboFacade.class.isAnnotationPresent(DubboService.class)).isTrue();
         assertThat(RemoteMemberAuthDubboFacade.class.isAnnotationPresent(DubboService.class)).isTrue();
@@ -108,6 +108,7 @@ class RemoteMemberDubboFacadesTest {
         when(authDelegate.loginByApple(appleCmd)).thenReturn(loginRes);
         when(authDelegate.loginOrRegisterBySms(smsCmd)).thenReturn(loginRes);
         when(authDelegate.isPhoneDisabled(1L, "13800138000")).thenReturn(true);
+        when(authDelegate.getMemberBoundPhone(1L, 10L)).thenReturn("13800138000");
         when(authDelegate.loginByMock(mockCmd)).thenReturn(loginRes);
         when(authDelegate.checkAppVersion(verCmd)).thenReturn(verRes);
 
@@ -117,6 +118,7 @@ class RemoteMemberDubboFacadesTest {
         assertThat(authFacade.loginByApple(appleCmd)).isSameAs(loginRes);
         assertThat(authFacade.loginOrRegisterBySms(smsCmd)).isSameAs(loginRes);
         assertThat(authFacade.isPhoneDisabled(1L, "13800138000")).isTrue();
+        assertThat(authFacade.getMemberBoundPhone(1L, 10L)).isEqualTo("13800138000");
         assertThat(authFacade.loginByMock(mockCmd)).isSameAs(loginRes);
         assertThat(authFacade.checkAppVersion(verCmd)).isSameAs(verRes);
         verify(authDelegate).resolveBootConfig(bootCmd);
@@ -125,6 +127,7 @@ class RemoteMemberDubboFacadesTest {
         verify(authDelegate).loginByApple(appleCmd);
         verify(authDelegate).loginOrRegisterBySms(smsCmd);
         verify(authDelegate).isPhoneDisabled(1L, "13800138000");
+        verify(authDelegate).getMemberBoundPhone(1L, 10L);
         verify(authDelegate).loginByMock(mockCmd);
         verify(authDelegate).checkAppVersion(verCmd);
         verifyNoMoreInteractions(authDelegate);
@@ -181,6 +184,10 @@ class RemoteMemberDubboFacadesTest {
                     .extracting(ex -> ((BusinessException) ex).getCode())
                     .isEqualTo(CommonResultCode.SERVICE_UNAVAILABLE.getCode());
             assertThatThrownBy(() -> authFacade.checkAppVersion(new CheckAppVersionCommand()))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(ex -> ((BusinessException) ex).getCode())
+                    .isEqualTo(CommonResultCode.SERVICE_UNAVAILABLE.getCode());
+            assertThatThrownBy(() -> authFacade.getMemberBoundPhone(0L, 1L))
                     .isInstanceOf(BusinessException.class)
                     .extracting(ex -> ((BusinessException) ex).getCode())
                     .isEqualTo(CommonResultCode.SERVICE_UNAVAILABLE.getCode());

@@ -13,6 +13,7 @@ import io.github.atengk.boot.wechat.mp.template.WechatMpTemplate;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
 import io.github.atengk.solid.common.spi.extension.ExtensionFlywayConventions;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.common.spi.member.MemberAccountDeletionGuard;
 import io.github.atengk.solid.ext.member.api.properties.SolidExtMemberProperties;
 import io.github.atengk.solid.ext.member.api.service.RemoteMemberAuthService;
 import io.github.atengk.solid.ext.member.api.service.RemoteMemberService;
@@ -56,6 +57,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
+import java.time.Clock;
 import java.util.function.Function;
 
 /**
@@ -357,7 +359,10 @@ public class ExtMemberStorageAutoConfiguration {
             ObjectProvider<MemberSmsOtpStore> otpStoreProvider,
             ObjectProvider<StorageOperations> storageOperationsProvider,
             SolidExtMemberProperties properties,
-            ObjectProvider<TransactionTemplate> transactionTemplateProvider
+            ObjectProvider<TransactionTemplate> transactionTemplateProvider,
+            MemberSocialLoginHelper socialLoginHelper,
+            ObjectProvider<MemberAccountDeletionGuard> deletionGuardsProvider,
+            ObjectProvider<Clock> clockProvider
     ) {
         return new MemberProfileService(
                 userMapper,
@@ -371,7 +376,10 @@ public class ExtMemberStorageAutoConfiguration {
                 otpStoreProvider,
                 storageOperationsProvider,
                 properties,
-                transactionTemplateProvider.getIfAvailable()
+                transactionTemplateProvider.getIfAvailable(),
+                socialLoginHelper,
+                deletionGuardsProvider,
+                clockProvider != null ? clockProvider.getIfAvailable(Clock::systemUTC) : Clock.systemUTC()
         );
     }
 

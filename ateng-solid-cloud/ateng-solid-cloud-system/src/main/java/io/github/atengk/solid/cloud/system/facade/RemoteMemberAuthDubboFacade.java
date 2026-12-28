@@ -61,6 +61,11 @@ public class RemoteMemberAuthDubboFacade implements RemoteMemberAuthService {
     }
 
     @Override
+    public String getMemberBoundPhone(Long tenantId, Long memberId) {
+        return requireDelegate().getMemberBoundPhone(tenantId, memberId);
+    }
+
+    @Override
     public MemberLoginResultDTO loginByMock(MockMemberLoginCommand command) {
         return requireDelegate().loginByMock(command);
     }

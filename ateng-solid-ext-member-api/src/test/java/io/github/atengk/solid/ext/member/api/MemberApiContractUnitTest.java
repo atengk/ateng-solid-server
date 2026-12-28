@@ -6,6 +6,7 @@ import io.github.atengk.solid.ext.member.api.command.WechatAppLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.WechatMpLoginCommand;
 import io.github.atengk.solid.ext.member.api.dto.MemberAppVersionCheckDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberBootConfigDTO;
+import io.github.atengk.solid.ext.member.api.dto.MemberIdentityDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberSummaryDTO;
 import io.github.atengk.solid.ext.member.api.enums.MemberSmsScene;
 import io.github.atengk.solid.ext.member.api.properties.SolidExtMemberProperties;
@@ -77,10 +78,13 @@ class MemberApiContractUnitTest {
         assertThat(MemberSmsScene.fromCode(null)).isEqualTo(MemberSmsScene.LOGIN);
         assertThat(MemberSmsScene.fromCode("  ")).isEqualTo(MemberSmsScene.LOGIN);
         assertThat(MemberSmsScene.fromCode("bind_phone")).isEqualTo(MemberSmsScene.BIND_PHONE);
+        assertThat(MemberSmsScene.fromCode("delete_account")).isEqualTo(MemberSmsScene.DELETE_ACCOUNT);
         assertThatThrownBy(() -> MemberSmsScene.fromCode("UNKNOWN")).isInstanceOf(IllegalArgumentException.class);
 
         assertThat(MemberSmsKeys.codeKey(MemberSmsScene.LOGIN, 2001L, "13800138000"))
                 .isEqualTo("member:sms:login:2001:13800138000");
+        assertThat(MemberSmsKeys.codeKey(MemberSmsScene.DELETE_ACCOUNT, 2001L, "13800138000"))
+                .isEqualTo("member:sms:delete_account:2001:13800138000");
         assertThat(MemberSmsKeys.cooldownKey(MemberSmsScene.BIND_PHONE, 0L, "13800138000"))
                 .isEqualTo("member:sms:cooldown:bind_phone:0:13800138000");
         assertThat(MemberSmsKeys.phoneHourlyRateKey(2001L, "13800138000", "2026122421"))
@@ -168,5 +172,8 @@ class MemberApiContractUnitTest {
         assertThat(verDto.getUpdateType()).isEqualTo("FORCE");
         assertThat(MemberAppVersionCheckDTO.UPDATE_TYPE_OPTIONAL).isEqualTo("OPTIONAL");
         assertThat(MemberAppVersionCheckDTO.UPDATE_TYPE_UP_TO_DATE).isEqualTo("UP_TO_DATE");
+        assertThat(MemberIdentityDTO.class.getDeclaredFields())
+                .extracting(java.lang.reflect.Field::getName)
+                .doesNotContain("revokeToken", "sessionKey");
     }
 }

@@ -135,6 +135,33 @@ public class MemberSocialLoginHelper {
     }
 
     /**
+     * 尽力吊销 Apple 刷新令牌（失败仅记录脱敏 WARN 日志，绝不抛错阻塞解绑或账号注销闭环）。
+     *
+     * @param logicalKey  Apple 隔离逻辑应用键（{@code extmember_social_t{clientTenantId}_APPLE_{appId}}）
+     * @param revokeToken 解密后的 Apple {@code refresh_token}
+     */
+    public void revokeAppleTokenBestEffort(String logicalKey, String revokeToken) {
+        String trimmedKey = trimToNull(logicalKey);
+        String trimmedToken = trimToNull(revokeToken);
+        if (trimmedKey == null || trimmedToken == null) {
+            return;
+        }
+        SocialAuthTemplate template = socialAuthTemplateProvider != null
+                ? socialAuthTemplateProvider.getIfAvailable()
+                : null;
+        if (template == null) {
+            log.warn("Apple 令牌吊销跳过：SocialAuthTemplate 未装配, logicalKey={}", trimmedKey);
+            return;
+        }
+        try {
+            template.revokeToken(trimmedKey, trimmedToken);
+        } catch (RuntimeException ex) {
+            log.warn("Apple 令牌吊销失败（已降级忽略，不回滚解绑/注销）: logicalKey={}, errorType={}",
+                    trimmedKey, ex.getClass().getSimpleName());
+        }
+    }
+
+    /**
      * 清洗首登社交昵称：空值使用兜底文案，超长按 64 字符裁剪。
      *
      * @param rawNickname 原始昵称

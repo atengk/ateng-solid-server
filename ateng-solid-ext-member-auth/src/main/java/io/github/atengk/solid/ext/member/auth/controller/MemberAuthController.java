@@ -251,9 +251,11 @@ public class MemberAuthController {
     }
 
     /**
-     * 发送 C 端一次性短信验证码（支持 {@code LOGIN} 与 {@code BIND_PHONE} 场景隔离）。
+     * 发送 C 端一次性短信验证码（支持 {@code LOGIN}、{@code BIND_PHONE} 与须登录态的 {@code DELETE_ACCOUNT} 场景隔离）。
      *
      * @param request      发码请求载荷
+     * @param clientAppId  请求头 {@code X-Client-App-Id}
+     * @param clientChannel 请求头 {@code X-Client-Channel}
      * @param headerAppId  请求头 {@code X-Mp-App-Id}
      * @param tenantHeader 请求头 {@code X-Tenant-Id}
      * @param httpRequest  当前 HTTP 请求

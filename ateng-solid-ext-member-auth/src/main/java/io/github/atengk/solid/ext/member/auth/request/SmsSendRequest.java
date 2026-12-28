@@ -1,6 +1,5 @@
 package io.github.atengk.solid.ext.member.auth.request;
 
-import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 import lombok.ToString;
 
@@ -14,14 +13,13 @@ import lombok.ToString;
 public class SmsSendRequest {
 
     /**
-     * 接收短信的手机号
+     * 接收短信的手机号（{@code LOGIN} 与 {@code BIND_PHONE} 必填；{@code DELETE_ACCOUNT} 可留空自动取本人已绑手机号）
      */
-    @NotBlank(message = "手机号不能为空")
     @ToString.Exclude
     private String phone;
 
     /**
-     * 业务场景（{@code LOGIN} 或 {@code BIND_PHONE}，默认 {@code LOGIN}）
+     * 业务场景（{@code LOGIN} / {@code BIND_PHONE} / {@code DELETE_ACCOUNT}，默认 {@code LOGIN}）
      */
     private String scene;
 }

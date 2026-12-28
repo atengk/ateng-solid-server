@@ -1,5 +1,6 @@
 package io.github.atengk.solid.ext.member.auth.service;
 
+import io.github.atengk.boot.core.code.CommonResultCode;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.satoken.util.LoginHelper;
 import io.github.atengk.solid.common.constant.SolidConstants;
@@ -91,28 +92,54 @@ public class MemberSmsAuthService {
         if (!sms.isEnabled()) {
             throw new BusinessException(ExtMemberResultCode.SMS_CHANNEL_DISABLED);
         }
-        String phone = requireValidPhone(request != null ? request.getPhone() : null);
         MemberSmsScene scene = parseScene(request != null ? request.getScene() : null);
 
-        String effectiveRequestedTenant = requestedTenantId;
-        if (!StringUtils.hasText(effectiveRequestedTenant)
-                && scene == MemberSmsScene.BIND_PHONE
-                && LoginHelper.isLogin(SolidConstants.APP_LOGIN_TYPE)) {
-            effectiveRequestedTenant = LoginHelper.getTenantId(SolidConstants.APP_LOGIN_TYPE);
-        }
+        long tenantId;
+        String phone;
+        if (scene == MemberSmsScene.DELETE_ACCOUNT) {
+            // 注销发码强制要求已登录 satoken-app 且仅向库中本人已绑定手机号发送，防匿名滥用或越权骚扰
+            if (!LoginHelper.isLogin(SolidConstants.APP_LOGIN_TYPE)) {
+                throw new BusinessException(CommonResultCode.UNAUTHORIZED, "请先登录会员账号后再获取注销验证码");
+            }
+            Long currentMemberId = LoginHelper.getUserIdAsLong(SolidConstants.APP_LOGIN_TYPE);
+            if (currentMemberId == null) {
+                throw new BusinessException(CommonResultCode.UNAUTHORIZED, "未识别当前登录会员身份");
+            }
+            tenantId = parseRequiredSessionTenantId();
+            String boundPhone = trimToNull(remoteMemberAuthService.getMemberBoundPhone(tenantId, currentMemberId));
+            if (boundPhone == null) {
+                throw new BusinessException(ExtMemberResultCode.PHONE_INVALID, "当前会员未绑定手机号");
+            }
+            String requestedPhone = request != null ? trimToNull(request.getPhone()) : null;
+            if (requestedPhone != null) {
+                String normalizedRequested = requireValidPhone(requestedPhone);
+                if (!boundPhone.equals(normalizedRequested)) {
+                    throw new BusinessException(ExtMemberResultCode.PHONE_INVALID, "手机号与当前会员已绑定手机号不匹配");
+                }
+            }
+            phone = boundPhone;
+        } else {
+            phone = requireValidPhone(request != null ? request.getPhone() : null);
+            String effectiveRequestedTenant = requestedTenantId;
+            if (!StringUtils.hasText(effectiveRequestedTenant)
+                    && scene == MemberSmsScene.BIND_PHONE
+                    && LoginHelper.isLogin(SolidConstants.APP_LOGIN_TYPE)) {
+                effectiveRequestedTenant = LoginHelper.getTenantId(SolidConstants.APP_LOGIN_TYPE);
+            }
 
-        MemberBootConfigDTO bootConfig = remoteMemberAuthService.resolveBootConfig(
-                ResolveMemberBootConfigCommand.builder()
-                        .clientAppId(trimToNull(clientAppId))
-                        .clientChannel(trimToNull(clientChannel))
-                        .mpAppId(trimToNull(mpAppId))
-                        .requestedTenantId(trimToNull(effectiveRequestedTenant))
-                        .build()
-        );
-        long tenantId = bootConfig.getEffectiveTenantId();
+            MemberBootConfigDTO bootConfig = remoteMemberAuthService.resolveBootConfig(
+                    ResolveMemberBootConfigCommand.builder()
+                            .clientAppId(trimToNull(clientAppId))
+                            .clientChannel(trimToNull(clientChannel))
+                            .mpAppId(trimToNull(mpAppId))
+                            .requestedTenantId(trimToNull(effectiveRequestedTenant))
+                            .build()
+            );
+            tenantId = bootConfig.getEffectiveTenantId();
 
-        if (scene == MemberSmsScene.LOGIN && remoteMemberAuthService.isPhoneDisabled(tenantId, phone)) {
-            throw new BusinessException(ExtMemberResultCode.MEMBER_DISABLED);
+            if (scene == MemberSmsScene.LOGIN && remoteMemberAuthService.isPhoneDisabled(tenantId, phone)) {
+                throw new BusinessException(ExtMemberResultCode.MEMBER_DISABLED);
+            }
         }
 
         otpStore.checkSendAllowed(tenantId, scene, phone, clientIp, properties);
@@ -265,6 +292,22 @@ public class MemberSmsAuthService {
             }
         }
         return false;
+    }
+
+    private static long parseRequiredSessionTenantId() {
+        String sessionTenant = trimToNull(LoginHelper.getTenantId(SolidConstants.APP_LOGIN_TYPE));
+        if (sessionTenant == null) {
+            return SolidConstants.PLATFORM_TENANT_ID;
+        }
+        try {
+            long parsed = Long.parseLong(sessionTenant);
+            if (parsed < 0L) {
+                throw new BusinessException(CommonResultCode.UNAUTHORIZED, "当前登录会话缺少有效归属租户");
+            }
+            return parsed;
+        } catch (NumberFormatException ex) {
+            throw new BusinessException(CommonResultCode.UNAUTHORIZED, "当前登录会话缺少有效归属租户");
+        }
     }
 
     private static String requireValidPhone(String rawPhone) {

@@ -18,7 +18,12 @@ public enum MemberSmsScene {
     /**
      * 已登录会员自助绑定或更换手机号
      */
-    BIND_PHONE("bind_phone");
+    BIND_PHONE("bind_phone"),
+
+    /**
+     * 已登录会员即时自助注销账号二次确认
+     */
+    DELETE_ACCOUNT("delete_account");
 
     private final String keySegment;
 
@@ -50,6 +55,7 @@ public enum MemberSmsScene {
         return switch (normalized) {
             case "LOGIN" -> LOGIN;
             case "BIND_PHONE" -> BIND_PHONE;
+            case "DELETE_ACCOUNT" -> DELETE_ACCOUNT;
             default -> throw new IllegalArgumentException("不支持的会员短信验证码场景: " + code);
         };
     }
