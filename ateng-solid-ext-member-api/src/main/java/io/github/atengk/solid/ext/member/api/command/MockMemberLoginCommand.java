@@ -61,6 +61,11 @@ public class MockMemberLoginCommand implements Serializable {
     private String openId;
 
     /**
+     * 客户端设备类型（缺省由存储切片回退 {@code MOCK}）
+     */
+    private String deviceType;
+
+    /**
      * 发起请求的客户端来源 IP（可空）
      */
     private String clientIp;

@@ -11,6 +11,7 @@ import io.github.atengk.solid.ext.member.auth.vo.MemberLoginVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.util.StringUtils;
 
+import java.time.Instant;
 import java.util.Collections;
 
 /**
@@ -21,6 +22,11 @@ import java.util.Collections;
  */
 @RequiredArgsConstructor
 public class MemberSessionService {
+
+    /**
+     * 终端会话扩展属性键：签发时刻 Unix 秒级时间戳（供高危操作再认证窗口核验）
+     */
+    public static final String TERMINAL_EXTRA_LOGIN_AT_EPOCH_SEC = "loginAtEpochSec";
 
     private final SolidExtMemberProperties properties;
 
@@ -51,6 +57,7 @@ public class MemberSessionService {
         if (StringUtils.hasText(clientIp)) {
             loginParameter.setTerminalExtra("loginIp", clientIp.trim());
         }
+        loginParameter.setTerminalExtra(TERMINAL_EXTRA_LOGIN_AT_EPOCH_SEC, Instant.now().getEpochSecond());
 
         LoginHelper.login(SolidConstants.APP_LOGIN_TYPE, loginUser, loginParameter);
 

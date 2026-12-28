@@ -6,20 +6,25 @@ import io.github.atengk.boot.core.model.Result;
 import io.github.atengk.boot.satoken.annotation.Anonymous;
 import io.github.atengk.boot.web.util.IpUtil;
 import io.github.atengk.solid.common.constant.SolidConstants;
+import io.github.atengk.solid.ext.member.api.command.AppleLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.MockMemberLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.ResolveMemberBootConfigCommand;
+import io.github.atengk.solid.ext.member.api.command.WechatAppLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.WechatMpLoginCommand;
 import io.github.atengk.solid.ext.member.api.dto.MemberBootConfigDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberLoginResultDTO;
 import io.github.atengk.solid.ext.member.api.properties.SolidExtMemberProperties;
 import io.github.atengk.solid.ext.member.api.result.ExtMemberResultCode;
 import io.github.atengk.solid.ext.member.api.service.RemoteMemberAuthService;
+import io.github.atengk.solid.ext.member.auth.request.AppleLoginRequest;
 import io.github.atengk.solid.ext.member.auth.request.MockLoginRequest;
 import io.github.atengk.solid.ext.member.auth.request.SmsLoginRequest;
 import io.github.atengk.solid.ext.member.auth.request.SmsSendRequest;
+import io.github.atengk.solid.ext.member.auth.request.WxAppLoginRequest;
 import io.github.atengk.solid.ext.member.auth.request.WxMpLoginRequest;
 import io.github.atengk.solid.ext.member.auth.service.MemberSessionService;
 import io.github.atengk.solid.ext.member.auth.service.MemberSmsAuthService;
+import io.github.atengk.solid.ext.member.auth.support.MemberDeviceTypeResolver;
 import io.github.atengk.solid.ext.member.auth.vo.MemberLoginVO;
 import io.github.atengk.solid.ext.member.auth.vo.MemberSmsSendVO;
 import io.github.atengk.solid.system.api.dto.TenantSummaryDTO;
@@ -67,8 +72,10 @@ public class MemberAuthController {
     private final MemberSessionService memberSessionService;
 
     /**
-     * 获取 C 端启动引导公开配置（零密钥，按路由真值表裁决最终有效租户）。
+     * 获取 C 端启动引导公开配置（零密钥，按路由真值表裁决最终有效租户与多端登录能力位）。
      *
+     * @param clientAppId   请求头 {@code X-Client-App-Id}
+     * @param clientChannel 请求头 {@code X-Client-Channel}
      * @param headerAppId   请求头 {@code X-Mp-App-Id}
      * @param queryAppId    可选 query 参数 {@code appId}
      * @param tenantHeader  请求头 {@code X-Tenant-Id}
@@ -162,6 +169,86 @@ public class MemberAuthController {
     }
 
     /**
+     * 微信 App（开放平台移动应用）原生授权码登录，同租户自动经 {@code unionId} 互通微信小程序会员。
+     *
+     * @param request       微信 App 登录请求载荷
+     * @param clientAppId   请求头 {@code X-Client-App-Id}
+     * @param clientChannel 请求头 {@code X-Client-Channel}
+     * @param appPlatform   请求头 {@code X-App-Platform}
+     * @param tenantHeader  请求头 {@code X-Tenant-Id}
+     * @param httpRequest   当前 HTTP 请求
+     * @return C 端登录响应视图
+     */
+    @Anonymous
+    @PostMapping("/wx-app/login")
+    public Result<MemberLoginVO> loginByWechatApp(
+            @Valid @RequestBody WxAppLoginRequest request,
+            @RequestHeader(value = SolidConstants.CLIENT_APP_ID_HEADER_NAME, required = false) String clientAppId,
+            @RequestHeader(value = SolidConstants.CLIENT_CHANNEL_HEADER_NAME, required = false) String clientChannel,
+            @RequestHeader(value = SolidConstants.APP_PLATFORM_HEADER_NAME, required = false) String appPlatform,
+            @RequestHeader(value = SolidConstants.TENANT_HEADER_NAME, required = false) String tenantHeader,
+            HttpServletRequest httpRequest
+    ) {
+        String clientIp = IpUtil.getClientIp(httpRequest);
+        String deviceType = MemberDeviceTypeResolver.resolve(
+                request.getDeviceType(), appPlatform, MemberDeviceTypeResolver.DEFAULT_MOBILE_APP);
+        MemberLoginResultDTO result = remoteMemberAuthService.loginByWechatApp(
+                WechatAppLoginCommand.builder()
+                        .clientAppId(trimToNull(clientAppId))
+                        .clientChannel(trimToNull(clientChannel))
+                        .requestedTenantId(trimToNull(tenantHeader))
+                        .appId(trimToNull(request.getAppId()))
+                        .code(request.getCode())
+                        .deviceType(deviceType)
+                        .clientIp(clientIp)
+                        .build()
+        );
+        return Result.success(memberSessionService.issueAppSession(result, clientIp));
+    }
+
+    /**
+     * Sign in with Apple 原生登录（RS256 JWKS 验签，配置完整 {@code .p8} 时自动换取注销用 {@code refresh_token} 加密落盘）。
+     *
+     * @param request       Apple 登录请求载荷
+     * @param clientAppId   请求头 {@code X-Client-App-Id}
+     * @param clientChannel 请求头 {@code X-Client-Channel}
+     * @param appPlatform   请求头 {@code X-App-Platform}
+     * @param tenantHeader  请求头 {@code X-Tenant-Id}
+     * @param httpRequest   当前 HTTP 请求
+     * @return C 端登录响应视图
+     */
+    @Anonymous
+    @PostMapping("/apple/login")
+    public Result<MemberLoginVO> loginByApple(
+            @Valid @RequestBody AppleLoginRequest request,
+            @RequestHeader(value = SolidConstants.CLIENT_APP_ID_HEADER_NAME, required = false) String clientAppId,
+            @RequestHeader(value = SolidConstants.CLIENT_CHANNEL_HEADER_NAME, required = false) String clientChannel,
+            @RequestHeader(value = SolidConstants.APP_PLATFORM_HEADER_NAME, required = false) String appPlatform,
+            @RequestHeader(value = SolidConstants.TENANT_HEADER_NAME, required = false) String tenantHeader,
+            HttpServletRequest httpRequest
+    ) {
+        String clientIp = IpUtil.getClientIp(httpRequest);
+        String deviceType = MemberDeviceTypeResolver.resolve(
+                request.getDeviceType(), appPlatform, MemberDeviceTypeResolver.DEFAULT_MOBILE_APP);
+        MemberLoginResultDTO result = remoteMemberAuthService.loginByApple(
+                AppleLoginCommand.builder()
+                        .clientAppId(trimToNull(clientAppId))
+                        .clientChannel(trimToNull(clientChannel))
+                        .requestedTenantId(trimToNull(tenantHeader))
+                        .appId(trimToNull(request.getAppId()))
+                        .identityToken(request.getIdentityToken())
+                        .authorizationCode(request.getAuthorizationCode())
+                        .rawNonce(request.getRawNonce())
+                        .nonce(request.getNonce())
+                        .nickname(request.getNickname())
+                        .deviceType(deviceType)
+                        .clientIp(clientIp)
+                        .build()
+        );
+        return Result.success(memberSessionService.issueAppSession(result, clientIp));
+    }
+
+    /**
      * 发送 C 端一次性短信验证码（支持 {@code LOGIN} 与 {@code BIND_PHONE} 场景隔离）。
      *
      * @param request      发码请求载荷
@@ -207,6 +294,7 @@ public class MemberAuthController {
             @RequestHeader(value = SolidConstants.CLIENT_APP_ID_HEADER_NAME, required = false) String clientAppId,
             @RequestHeader(value = SolidConstants.CLIENT_CHANNEL_HEADER_NAME, required = false) String clientChannel,
             @RequestHeader(value = SolidConstants.MP_APP_ID_HEADER_NAME, required = false) String headerAppId,
+            @RequestHeader(value = SolidConstants.APP_PLATFORM_HEADER_NAME, required = false) String appPlatform,
             @RequestHeader(value = SolidConstants.TENANT_HEADER_NAME, required = false) String tenantHeader,
             HttpServletRequest httpRequest
     ) {
@@ -217,6 +305,7 @@ public class MemberAuthController {
                 trimToNull(clientChannel),
                 trimToNull(headerAppId),
                 trimToNull(tenantHeader),
+                trimToNull(appPlatform),
                 clientIp
         ));
     }
@@ -224,10 +313,13 @@ public class MemberAuthController {
     /**
      * 非生产环境 C 端演示模拟登录（支持空体请求，生产环境强制熔断）。
      *
-     * @param request      可选模拟参数
-     * @param headerAppId  请求头 {@code X-Mp-App-Id}
-     * @param tenantHeader 请求头 {@code X-Tenant-Id}
-     * @param httpRequest  当前 HTTP 请求
+     * @param request       可选模拟参数
+     * @param clientAppId   请求头 {@code X-Client-App-Id}
+     * @param clientChannel 请求头 {@code X-Client-Channel}
+     * @param headerAppId   请求头 {@code X-Mp-App-Id}
+     * @param appPlatform   请求头 {@code X-App-Platform}
+     * @param tenantHeader  请求头 {@code X-Tenant-Id}
+     * @param httpRequest   当前 HTTP 请求
      * @return C 端登录响应视图
      */
     @Anonymous
@@ -237,6 +329,7 @@ public class MemberAuthController {
             @RequestHeader(value = SolidConstants.CLIENT_APP_ID_HEADER_NAME, required = false) String clientAppId,
             @RequestHeader(value = SolidConstants.CLIENT_CHANNEL_HEADER_NAME, required = false) String clientChannel,
             @RequestHeader(value = SolidConstants.MP_APP_ID_HEADER_NAME, required = false) String headerAppId,
+            @RequestHeader(value = SolidConstants.APP_PLATFORM_HEADER_NAME, required = false) String appPlatform,
             @RequestHeader(value = SolidConstants.TENANT_HEADER_NAME, required = false) String tenantHeader,
             HttpServletRequest httpRequest
     ) {
@@ -244,6 +337,11 @@ public class MemberAuthController {
             throw new BusinessException(ExtMemberResultCode.MOCK_LOGIN_DISABLED);
         }
         String clientIp = IpUtil.getClientIp(httpRequest);
+        String deviceType = MemberDeviceTypeResolver.resolve(
+                request != null ? request.getDeviceType() : null,
+                appPlatform,
+                MemberDeviceTypeResolver.DEFAULT_MOCK
+        );
         MockMemberLoginCommand command = MockMemberLoginCommand.builder()
                 .requestedTenantId(trimToNull(tenantHeader))
                 .clientAppId(trimToNull(clientAppId))
@@ -252,6 +350,7 @@ public class MemberAuthController {
                 .phone(request != null ? request.getPhone() : null)
                 .nickname(request != null ? request.getNickname() : null)
                 .openId(request != null ? request.getOpenId() : null)
+                .deviceType(deviceType)
                 .clientIp(clientIp)
                 .build();
         MemberLoginResultDTO result = remoteMemberAuthService.loginByMock(command);

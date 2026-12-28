@@ -1,5 +1,6 @@
 package io.github.atengk.solid.cloud.auth;
 
+import cn.dev33.satoken.session.SaTerminalInfo;
 import cn.dev33.satoken.stp.StpLogic;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -7,6 +8,8 @@ import io.github.atengk.boot.satoken.util.LoginHelper;
 import io.github.atengk.solid.cloud.auth.config.ExtMemberDubboReferenceConfiguration;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.ext.member.api.command.AppleLoginCommand;
+import io.github.atengk.solid.ext.member.api.command.WechatAppLoginCommand;
 import io.github.atengk.solid.ext.member.api.dto.MemberBootConfigDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberLoginResultDTO;
 import io.github.atengk.solid.ext.member.api.service.RemoteMemberAuthService;
@@ -178,6 +181,56 @@ class CloudAuthExtMemberIntegrationTest {
             mockMvc.perform(post("/app/auth/logout").header("satoken-app", appToken))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200));
+
+            // 微信 App 与 Apple 原生登录匿名放行、X-App-Platform 推导设备类型并写入 loginAtEpochSec
+            when(remoteAuth.loginByWechatApp(any(WechatAppLoginCommand.class))).thenAnswer(inv -> {
+                WechatAppLoginCommand cmd = inv.getArgument(0);
+                return MemberLoginResultDTO.builder()
+                        .tenantId(2001L)
+                        .memberId(88002L)
+                        .memberNo("M88002")
+                        .nickname("微信App会员")
+                        .deviceType(cmd.getDeviceType())
+                        .build();
+            });
+            when(remoteAuth.loginByApple(any(AppleLoginCommand.class))).thenAnswer(inv -> {
+                AppleLoginCommand cmd = inv.getArgument(0);
+                return MemberLoginResultDTO.builder()
+                        .tenantId(2001L)
+                        .memberId(88003L)
+                        .memberNo("M88003")
+                        .nickname("Apple会员")
+                        .deviceType(cmd.getDeviceType())
+                        .build();
+            });
+
+            MvcResult wxAppRes = mockMvc.perform(post("/app/auth/wx-app/login")
+                            .header(SolidConstants.TENANT_HEADER_NAME, "2001")
+                            .header(SolidConstants.APP_PLATFORM_HEADER_NAME, "ANDROID")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"code\":\"wx-app-code-1\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andReturn();
+            String wxAppToken = mapper.readTree(wxAppRes.getResponse().getContentAsString()).path("data").path("tokenValue").asText();
+            SaTerminalInfo wxTerminal = LoginHelper.getTerminalInfoByToken(SolidConstants.APP_LOGIN_TYPE, wxAppToken);
+            assertThat(wxTerminal).isNotNull();
+            assertThat(wxTerminal.getDeviceType()).isEqualTo("APP-ANDROID");
+            assertThat(((Number) wxTerminal.getExtra("loginAtEpochSec")).longValue()).isPositive();
+
+            MvcResult appleRes = mockMvc.perform(post("/app/auth/apple/login")
+                            .header(SolidConstants.TENANT_HEADER_NAME, "2001")
+                            .header(SolidConstants.APP_PLATFORM_HEADER_NAME, "IOS")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"identityToken\":\"apple-jwt-1\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andReturn();
+            String appleToken = mapper.readTree(appleRes.getResponse().getContentAsString()).path("data").path("tokenValue").asText();
+            SaTerminalInfo appleTerminal = LoginHelper.getTerminalInfoByToken(SolidConstants.APP_LOGIN_TYPE, appleToken);
+            assertThat(appleTerminal).isNotNull();
+            assertThat(appleTerminal.getDeviceType()).isEqualTo("APP-IOS");
+            assertThat(((Number) appleTerminal.getExtra("loginAtEpochSec")).longValue()).isPositive();
         }
     }
 
@@ -209,6 +262,8 @@ class CloudAuthExtMemberIntegrationTest {
             assertThat(ps.getProperty("ateng.boot.satoken.tenant.allow-anonymous-header")).isEqualTo(false);
             assertThat(ps.getProperty("ateng.boot.satoken.tenant.allow-anonymous-header-paths[0]")).isEqualTo("/app/**");
             assertThat(ps.getProperty("ateng.boot.satoken.interceptor.login-type-routes.app[0]")).isEqualTo("/app/**");
+            String raw = Files.readString(path, StandardCharsets.UTF_8);
+            assertThat(raw).contains("identityToken", "authorizationCode", "applePrivateKeyPem", "revokeToken");
         }
     }
 

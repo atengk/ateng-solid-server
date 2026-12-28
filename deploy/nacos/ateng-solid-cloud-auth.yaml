@@ -90,6 +90,10 @@ ateng:
           - phoneCode
           - sessionKey
           - secretConfigJson
+          - identityToken
+          - authorizationCode
+          - applePrivateKeyPem
+          - revokeToken
       shutdown:
         enabled: true
         drain-timeout: 5s

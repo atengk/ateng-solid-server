@@ -49,6 +49,16 @@ public class MemberBootConfigDTO implements Serializable {
     private boolean wechatMpEnabled;
 
     /**
+     * 当前场景是否可用微信 App 登录
+     */
+    private boolean wechatAppEnabled;
+
+    /**
+     * 当前场景是否可用 Sign in with Apple 登录
+     */
+    private boolean appleLoginEnabled;
+
+    /**
      * 当前场景是否可用短信验证码登录
      */
     private boolean smsLoginEnabled;

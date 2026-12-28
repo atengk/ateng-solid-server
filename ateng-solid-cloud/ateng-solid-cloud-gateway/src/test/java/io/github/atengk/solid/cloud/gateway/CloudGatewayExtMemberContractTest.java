@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * {@code ext-member} Cloud 网关三路由、{@code C26} 路径级匿名租户头、
- * {@code login-type-mappings.app} 与精确 6 项匿名排除路径三源同源配置契约测试。
+ * {@code login-type-mappings.app} 与精确 8 项匿名排除路径三源同源配置契约测试。
  *
  * @author Ateng
  * @since 2026-12-24
@@ -37,6 +37,8 @@ class CloudGatewayExtMemberContractTest {
             "/app/auth/boot-config",
             "/app/auth/tenants",
             "/app/auth/wx-mp/login",
+            "/app/auth/wx-app/login",
+            "/app/auth/apple/login",
             "/app/auth/sms/send",
             "/app/auth/sms/login",
             "/app/auth/mock/login"

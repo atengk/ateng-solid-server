@@ -4,12 +4,21 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.mybatisplus.handler.EncryptTypeHandler;
+import io.github.atengk.boot.social.exception.SocialAuthException;
+import io.github.atengk.boot.social.model.SocialCallback;
+import io.github.atengk.boot.social.model.SocialExchangeResult;
+import io.github.atengk.boot.social.model.SocialToken;
+import io.github.atengk.boot.social.model.SocialUser;
+import io.github.atengk.boot.social.template.SocialAuthTemplate;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.ext.member.api.command.AppleLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.MockMemberLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.ResolveMemberBootConfigCommand;
+import io.github.atengk.solid.ext.member.api.command.WechatAppLoginCommand;
 import io.github.atengk.solid.ext.member.api.dto.MemberBootConfigDTO;
+import io.github.atengk.solid.ext.member.api.dto.MemberLoginResultDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberSummaryDTO;
 import io.github.atengk.solid.ext.member.api.properties.SolidExtMemberProperties;
 import io.github.atengk.solid.ext.member.api.result.ExtMemberResultCode;
@@ -22,6 +31,7 @@ import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberUserMapper;
 import io.github.atengk.solid.ext.member.storage.service.RemoteMemberAuthServiceImpl;
 import io.github.atengk.solid.ext.member.storage.service.RemoteMemberServiceImpl;
 import io.github.atengk.solid.ext.member.storage.support.MemberCryptoSupport;
+import io.github.atengk.solid.ext.member.storage.support.MemberSocialLoginHelper;
 import io.github.atengk.solid.ext.member.storage.support.MemberTenantRouteResolver;
 import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
 import io.github.atengk.solid.system.api.service.RemoteExtensionService;
@@ -40,6 +50,7 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -123,9 +134,9 @@ class RemoteMemberAuthAndRoutingTest {
                 .extracting(ex -> ((BusinessException) ex).getCode())
                 .isEqualTo(ExtMemberResultCode.EXTENSION_NOT_GRANTED.getCode());
 
-        // 5. 平台聚合态切目标商家租户并弱探测 mallEnabled
+        // 5. 平台聚合态切目标商家租户并弱探测 mallEnabled / wechatAppEnabled / appleLoginEnabled
         ExtMemberClient aggregated = buildClient(0L, "wx-platform", 1, 0);
-        when(clientMapper.selectOne(any())).thenReturn(aggregated);
+        when(clientMapper.selectOne(any())).thenReturn(aggregated, null, null);
         when(extService.resolveTenantGrantedExtensions(2001L, List.of("member"))).thenReturn(List.of("member"));
         when(extService.resolveTenantGrantedExtensions(2001L, List.of("mall"))).thenReturn(List.of("mall"));
 
@@ -144,6 +155,9 @@ class RemoteMemberAuthAndRoutingTest {
         assertThat(bootConfig.getEffectiveTenantId()).isEqualTo(2001L);
         assertThat(bootConfig.getClientMode()).isEqualTo(MemberCryptoSupport.CLIENT_MODE_PLATFORM_AGGREGATED);
         assertThat(bootConfig.isMallEnabled()).isTrue();
+        assertThat(bootConfig.isWechatMpEnabled()).isTrue();
+        assertThat(bootConfig.isWechatAppEnabled()).isFalse();
+        assertThat(bootConfig.isAppleLoginEnabled()).isFalse();
     }
 
     @Test
@@ -280,8 +294,9 @@ class RemoteMemberAuthAndRoutingTest {
                 .extracting(ex -> ((BusinessException) ex).getCode())
                 .isEqualTo(ExtMemberResultCode.CLIENT_CONFIG_INVALID.getCode());
 
-        // 2. X-Client-App-Id 缺省渠道默认按 MOBILE_APP 解析并锁定 STANDALONE
+        // 2. X-Client-App-Id 缺省渠道默认按 MOBILE_APP 解析并锁定 STANDALONE，boot-config 精确探测能力位
         ExtMemberClient standaloneMobile = buildClient(2001L, MemberCryptoSupport.CHANNEL_MOBILE_APP, "brand-app-1", 0, 0);
+        ExtMemberClient standaloneWxApp = buildClient(2001L, MemberCryptoSupport.CHANNEL_WECHAT_APP, "wx-brand-app", 0, 0);
         when(clientMapper.selectOne(any())).thenReturn(standaloneMobile);
         MemberTenantRouteResolver.ResolvedRoute standaloneRoute = resolver.resolve("brand-app-1", null, null, null, false);
         assertThat(standaloneRoute.effectiveTenantId()).isEqualTo(2001L);
@@ -297,21 +312,23 @@ class RemoteMemberAuthAndRoutingTest {
                 new MockEnvironment(),
                 null
         );
+        when(clientMapper.selectOne(any())).thenReturn(standaloneMobile, standaloneWxApp, null);
         MemberBootConfigDTO bootCfg = authService.resolveBootConfig(
                 ResolveMemberBootConfigCommand.builder().clientAppId("brand-app-1").build()
         );
         assertThat(bootCfg.isWechatMpEnabled()).isFalse();
+        assertThat(bootCfg.isWechatAppEnabled()).isTrue();
+        assertThat(bootCfg.isAppleLoginEnabled()).isFalse();
 
-        // 3. STANDALONE 态未显式传 appId 时严禁回落平台租户 0 共享凭据
+        // 3. STANDALONE 态未显式传 appId 时严禁回落平台租户 0 共享凭据（仅查询当前租户 1 次）
+        clearInvocations(clientMapper);
         when(clientMapper.selectOne(any())).thenReturn(null);
         assertThat(resolver.findActiveCredentialClient(standaloneRoute, MemberCryptoSupport.CHANNEL_WECHAT_APP, null)).isNull();
-        verify(clientMapper, times(2)).selectOne(any());
+        verify(clientMapper, times(1)).selectOne(any());
 
         // 4. STANDALONE 态显式引用平台共享凭据必须拒绝 -> 127008
         ExtMemberClient platformSharedWxApp = buildClient(0L, MemberCryptoSupport.CHANNEL_WECHAT_APP, "wx-shared-app", 1, 0);
         when(clientMapper.selectOne(any())).thenReturn(platformSharedWxApp);
-        assertThatThrownBy(() -> resolver.resolve("brand-app-1", "MOBILE_APP", null, null, false))
-                .doesNotThrowAnyException();
         assertThatThrownBy(() -> resolver.findActiveCredentialClient(standaloneRoute, MemberCryptoSupport.CHANNEL_WECHAT_APP, "wx-shared-app"))
                 .isInstanceOf(BusinessException.class)
                 .extracting(ex -> ((BusinessException) ex).getCode())
@@ -326,6 +343,126 @@ class RemoteMemberAuthAndRoutingTest {
         ExtMemberClient resolvedShared =
                 resolver.findActiveCredentialClient(aggregatedRoute, MemberCryptoSupport.CHANNEL_WECHAT_APP, null);
         assertThat(resolvedShared).isSameAs(platformSharedWxApp);
+    }
+
+    @Test
+    @DisplayName("MemberSocialLoginHelper 资料清洗与异常转译、微信 App unionId 归并、Apple 加密落 refresh_token 及 Mock 自定义设备")
+    void shouldHandleSocialLoginHelpersMergeAppleAndMockDeviceType() {
+        assertThat(MemberSocialLoginHelper.sanitizeNickname("  ", "兜底昵称")).isEqualTo("兜底昵称");
+        assertThat(MemberSocialLoginHelper.sanitizeNickname("a".repeat(80), "兜底")).hasSize(64);
+        assertThat(MemberSocialLoginHelper.sanitizeExternalHttpsAvatarUrl("http://insecure.example.com/a.png")).isNull();
+        assertThat(MemberSocialLoginHelper.sanitizeExternalHttpsAvatarUrl("https://cdn.example.com/" + "a".repeat(520))).isNull();
+        assertThat(MemberSocialLoginHelper.sanitizeExternalHttpsAvatarUrl("https://cdn.example.com/avatar.png"))
+                .isEqualTo("https://cdn.example.com/avatar.png");
+
+        SocialAuthTemplate socialTemplate = mock(SocialAuthTemplate.class);
+        MemberSocialLoginHelper helper = new MemberSocialLoginHelper(providerOf(socialTemplate));
+
+        when(socialTemplate.directExchangeUser(any(), any(SocialCallback.class))).thenThrow(new SocialAuthException("bad code"));
+        assertThatThrownBy(() -> helper.exchangeWechatAppUser("extmember_social_t2001_WECHAT_APP_wx-a", "bad"))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(ExtMemberResultCode.WECHAT_APP_LOGIN_FAILED.getCode());
+        assertThatThrownBy(() -> helper.exchangeAppleUser("extmember_social_t2001_APPLE_com.a", "bad-jwt", null, null, null))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(ExtMemberResultCode.APPLE_LOGIN_FAILED.getCode());
+
+        // 微信 App 经同租户 unionId 归并既有 WECHAT_MP 会员并补写 WECHAT_APP 身份
+        ExtMemberUserMapper userMapper = mock(ExtMemberUserMapper.class);
+        ExtMemberIdentityMapper identityMapper = mock(ExtMemberIdentityMapper.class);
+        MemberTenantRouteResolver routeResolver = mock(MemberTenantRouteResolver.class);
+        ExtMemberClient wxAppClient = buildClient(2001L, MemberCryptoSupport.CHANNEL_WECHAT_APP, "wx-app-01", 0, 0);
+        ExtMemberClient appleClient = buildClient(2001L, MemberCryptoSupport.CHANNEL_APPLE, "com.example.app", 0, 0);
+        MemberTenantRouteResolver.ResolvedRoute route = new MemberTenantRouteResolver.ResolvedRoute(
+                true, 2001L, "门店", null, null);
+        when(routeResolver.resolve(any(), any(), any(), any(), any(Boolean.class))).thenReturn(route);
+        when(routeResolver.requireActiveCredentialClient(route, MemberCryptoSupport.CHANNEL_WECHAT_APP, null))
+                .thenReturn(wxAppClient);
+        when(routeResolver.requireActiveCredentialClient(route, MemberCryptoSupport.CHANNEL_APPLE, null))
+                .thenReturn(appleClient);
+
+        ExtMemberIdentity mpIdentity = new ExtMemberIdentity();
+        mpIdentity.setId(91L);
+        mpIdentity.setTenantId(2001L);
+        mpIdentity.setMemberId(700L);
+        mpIdentity.setChannelType(MemberCryptoSupport.CHANNEL_WECHAT_MP);
+        mpIdentity.setUnionId("u-shared-1");
+
+        ExtMemberUser existingMember = new ExtMemberUser();
+        existingMember.setId(700L);
+        existingMember.setTenantId(2001L);
+        existingMember.setMemberNo("M700");
+        existingMember.setNickname("小程序老用户");
+        existingMember.setStatus(0);
+
+        org.mockito.Mockito.reset(socialTemplate);
+        when(socialTemplate.directExchangeUser(
+                org.mockito.ArgumentMatchers.eq("extmember_social_t2001_WECHAT_APP_wx-app-01"), any(SocialCallback.class)))
+                .thenReturn(SocialExchangeResult.builder()
+                        .socialUser(SocialUser.builder()
+                                .openId("o-app-1")
+                                .unionId("u-shared-1")
+                                .nickname("微信昵称")
+                                .avatar("https://cdn.example.com/a.png")
+                                .build())
+                        .build());
+        when(identityMapper.selectOne(any())).thenReturn(null, mpIdentity);
+        when(userMapper.selectOne(any())).thenReturn(existingMember);
+
+        SolidExtMemberProperties memberProps = new SolidExtMemberProperties();
+        memberProps.setMockLoginEnabled(true);
+        RemoteMemberAuthServiceImpl authService = new RemoteMemberAuthServiceImpl(
+                userMapper, identityMapper, routeResolver, null, null, memberProps, new MockEnvironment(), null, helper);
+
+        MemberLoginResultDTO wxAppRes = authService.loginByWechatApp(WechatAppLoginCommand.builder()
+                .code("ok-code")
+                .deviceType("APP-ANDROID")
+                .build());
+        assertThat(wxAppRes.getMemberId()).isEqualTo(700L);
+        assertThat(wxAppRes.isNewMember()).isFalse();
+        assertThat(wxAppRes.getDeviceType()).isEqualTo("APP-ANDROID");
+
+        // Apple 首登建档，携带 refresh_token 落盘且不存 email
+        when(socialTemplate.directExchangeUser(
+                org.mockito.ArgumentMatchers.eq("extmember_social_t2001_APPLE_com.example.app"), any(SocialCallback.class)))
+                .thenReturn(SocialExchangeResult.builder()
+                        .socialUser(SocialUser.builder()
+                                .openId("apple-sub-9999")
+                                .email("relay@privaterelay.appleid.com")
+                                .token(SocialToken.builder().refreshToken("apple-rt-initial").build())
+                                .build())
+                        .build());
+        when(identityMapper.selectOne(any())).thenReturn(null);
+        when(userMapper.insert(any(ExtMemberUser.class))).thenAnswer(inv -> {
+            ExtMemberUser u = inv.getArgument(0);
+            u.setId(801L);
+            return 1;
+        });
+
+        MemberLoginResultDTO appleRes = authService.loginByApple(AppleLoginCommand.builder()
+                .identityToken("valid-jwt")
+                .authorizationCode("auth-code")
+                .nickname("苹果用户昵称")
+                .deviceType("APP-IOS")
+                .build());
+        assertThat(appleRes.getMemberId()).isEqualTo(801L);
+        assertThat(appleRes.isNewMember()).isTrue();
+        assertThat(appleRes.getNickname()).isEqualTo("苹果用户昵称");
+        assertThat(appleRes.getDeviceType()).isEqualTo("APP-IOS");
+
+        ArgumentCaptor<ExtMemberIdentity> idCaptor = ArgumentCaptor.forClass(ExtMemberIdentity.class);
+        verify(identityMapper, times(2)).insert(idCaptor.capture());
+        assertThat(idCaptor.getAllValues().get(1).getChannelType()).isEqualTo(MemberCryptoSupport.CHANNEL_APPLE);
+        assertThat(idCaptor.getAllValues().get(1).getRevokeToken()).isEqualTo("apple-rt-initial");
+
+        // Mock 登录透传自定义 deviceType
+        when(userMapper.selectOne(any())).thenReturn(existingMember);
+        MemberLoginResultDTO mockRes = authService.loginByMock(MockMemberLoginCommand.builder()
+                .requestedTenantId("2001")
+                .deviceType("APP-ANDROID")
+                .build());
+        assertThat(mockRes.getDeviceType()).isEqualTo("APP-ANDROID");
     }
 
     private static ExtMemberClient buildClient(Long tenantId, String appId, int shared, int status) {

@@ -2,9 +2,11 @@ package io.github.atengk.solid.cloud.system.facade;
 
 import io.github.atengk.boot.core.code.CommonResultCode;
 import io.github.atengk.boot.core.exception.BusinessException;
+import io.github.atengk.solid.ext.member.api.command.AppleLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.MockMemberLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.ResolveMemberBootConfigCommand;
 import io.github.atengk.solid.ext.member.api.command.SmsMemberLoginCommand;
+import io.github.atengk.solid.ext.member.api.command.WechatAppLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.WechatMpLoginCommand;
 import io.github.atengk.solid.ext.member.api.dto.MemberBootConfigDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberLoginResultDTO;
@@ -34,6 +36,16 @@ public class RemoteMemberAuthDubboFacade implements RemoteMemberAuthService {
     @Override
     public MemberLoginResultDTO loginByWechatMp(WechatMpLoginCommand command) {
         return requireDelegate().loginByWechatMp(command);
+    }
+
+    @Override
+    public MemberLoginResultDTO loginByWechatApp(WechatAppLoginCommand command) {
+        return requireDelegate().loginByWechatApp(command);
+    }
+
+    @Override
+    public MemberLoginResultDTO loginByApple(AppleLoginCommand command) {
+        return requireDelegate().loginByApple(command);
     }
 
     @Override

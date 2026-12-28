@@ -1,8 +1,10 @@
 package io.github.atengk.solid.ext.member.api.service;
 
+import io.github.atengk.solid.ext.member.api.command.AppleLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.MockMemberLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.ResolveMemberBootConfigCommand;
 import io.github.atengk.solid.ext.member.api.command.SmsMemberLoginCommand;
+import io.github.atengk.solid.ext.member.api.command.WechatAppLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.WechatMpLoginCommand;
 import io.github.atengk.solid.ext.member.api.dto.MemberBootConfigDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberLoginResultDTO;
@@ -31,6 +33,23 @@ public interface RemoteMemberAuthService {
      * @return 会员登录结果摘要（用于签发 {@code satoken-app} 会话）
      */
     MemberLoginResultDTO loginByWechatMp(WechatMpLoginCommand command);
+
+    /**
+     * 在存储切片侧经由社交底座换取微信 App 身份，并在同租户内执行 {@code openId -> unionId -> 新建} 归并建档。
+     *
+     * @param command 微信 App 原生登录命令
+     * @return 会员登录结果摘要（用于签发 {@code satoken-app} 会话）
+     */
+    MemberLoginResultDTO loginByWechatApp(WechatAppLoginCommand command);
+
+    /**
+     * 在存储切片侧校验 Sign in with Apple 原生 {@code identityToken}（可选换取 {@code refresh_token} 加密落盘），
+     * 并按 {@code (APPLE, appId, sub)} 独立查找或建档会员。
+     *
+     * @param command Sign in with Apple 原生登录命令
+     * @return 会员登录结果摘要（用于签发 {@code satoken-app} 会话）
+     */
+    MemberLoginResultDTO loginByApple(AppleLoginCommand command);
 
     /**
      * 基于认证切片已完成核销的手机号在目标租户内登录或自动建档会员。

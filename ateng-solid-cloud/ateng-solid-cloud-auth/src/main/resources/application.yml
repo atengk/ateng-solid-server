@@ -198,6 +198,10 @@ ateng:
           - phoneCode
           - sessionKey
           - secretConfigJson
+          - identityToken
+          - authorizationCode
+          - applePrivateKeyPem
+          - revokeToken
       security-headers:
         enabled: true
         content-type-options: true

@@ -4,14 +4,17 @@ import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.boot.core.exception.BusinessException;
+import io.github.atengk.boot.social.model.SocialUser;
 import io.github.atengk.boot.wechat.mp.exception.WechatMpException;
 import io.github.atengk.boot.wechat.mp.model.WechatMpPhoneInfo;
 import io.github.atengk.boot.wechat.mp.model.WechatMpSessionResult;
 import io.github.atengk.boot.wechat.mp.template.WechatMpTemplate;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
+import io.github.atengk.solid.ext.member.api.command.AppleLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.MockMemberLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.ResolveMemberBootConfigCommand;
 import io.github.atengk.solid.ext.member.api.command.SmsMemberLoginCommand;
+import io.github.atengk.solid.ext.member.api.command.WechatAppLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.WechatMpLoginCommand;
 import io.github.atengk.solid.ext.member.api.dto.MemberBootConfigDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberLoginResultDTO;
@@ -25,9 +28,9 @@ import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberIdentityMapper;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberUserMapper;
 import io.github.atengk.solid.ext.member.storage.support.MemberAvatarUrlResolver;
 import io.github.atengk.solid.ext.member.storage.support.MemberCryptoSupport;
+import io.github.atengk.solid.ext.member.storage.support.MemberSocialLoginHelper;
 import io.github.atengk.solid.ext.member.storage.support.MemberTenantRouteResolver;
 import io.github.atengk.solid.ext.member.storage.support.MemberWechatExceptionTranslator;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.env.Environment;
@@ -39,6 +42,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -51,12 +55,12 @@ import java.util.Objects;
  * @since 2026-12-24
  */
 @Slf4j
-@RequiredArgsConstructor
 public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
 
     public static final String CHANNEL_SMS = "SMS";
     public static final String CHANNEL_MOCK = "MOCK";
     public static final String DEVICE_MP_WEIXIN = "MP-WEIXIN";
+    public static final String DEVICE_MOBILE_APP = "MOBILE-APP";
     public static final String DEVICE_H5 = "H5";
     public static final String DEVICE_MOCK = "MOCK";
 
@@ -73,6 +77,58 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
     private final SolidExtMemberProperties properties;
     private final Environment environment;
     private final TransactionTemplate transactionTemplate;
+    private final MemberSocialLoginHelper socialLoginHelper;
+
+    /**
+     * 兼容历史 8 参构造器（未传入社交登录协作者时默认构造空 Provider 替身）。
+     */
+    public RemoteMemberAuthServiceImpl(
+            ExtMemberUserMapper userMapper,
+            ExtMemberIdentityMapper identityMapper,
+            MemberTenantRouteResolver routeResolver,
+            MemberAvatarUrlResolver avatarUrlResolver,
+            ObjectProvider<WechatMpTemplate> wechatMpTemplateProvider,
+            SolidExtMemberProperties properties,
+            Environment environment,
+            TransactionTemplate transactionTemplate
+    ) {
+        this(
+                userMapper,
+                identityMapper,
+                routeResolver,
+                avatarUrlResolver,
+                wechatMpTemplateProvider,
+                properties,
+                environment,
+                transactionTemplate,
+                new MemberSocialLoginHelper(null)
+        );
+    }
+
+    /**
+     * 全参构造器（包含微信 App 与 Sign in with Apple 原生登录协作者）。
+     */
+    public RemoteMemberAuthServiceImpl(
+            ExtMemberUserMapper userMapper,
+            ExtMemberIdentityMapper identityMapper,
+            MemberTenantRouteResolver routeResolver,
+            MemberAvatarUrlResolver avatarUrlResolver,
+            ObjectProvider<WechatMpTemplate> wechatMpTemplateProvider,
+            SolidExtMemberProperties properties,
+            Environment environment,
+            TransactionTemplate transactionTemplate,
+            MemberSocialLoginHelper socialLoginHelper
+    ) {
+        this.userMapper = userMapper;
+        this.identityMapper = identityMapper;
+        this.routeResolver = routeResolver;
+        this.avatarUrlResolver = avatarUrlResolver;
+        this.wechatMpTemplateProvider = wechatMpTemplateProvider;
+        this.properties = properties;
+        this.environment = environment;
+        this.transactionTemplate = transactionTemplate;
+        this.socialLoginHelper = socialLoginHelper != null ? socialLoginHelper : new MemberSocialLoginHelper(null);
+    }
 
     @Override
     public MemberBootConfigDTO resolveBootConfig(ResolveMemberBootConfigCommand command) {
@@ -86,12 +142,18 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
         boolean mockAllowed = isMockLoginAllowedNow();
         boolean wechatMpEnabled = route.client() != null
                 && MemberCryptoSupport.CHANNEL_WECHAT_MP.equals(route.client().getChannelType());
+        boolean wechatAppEnabled = routeResolver.findActiveCredentialClient(
+                route, MemberCryptoSupport.CHANNEL_WECHAT_APP, null) != null;
+        boolean appleLoginEnabled = routeResolver.findActiveCredentialClient(
+                route, MemberCryptoSupport.CHANNEL_APPLE, null) != null;
         return MemberBootConfigDTO.builder()
                 .tenantEnabled(route.tenantEnabled())
                 .effectiveTenantId(route.effectiveTenantId())
                 .tenantName(route.tenantName())
                 .clientMode(route.clientMode())
                 .wechatMpEnabled(wechatMpEnabled)
+                .wechatAppEnabled(wechatAppEnabled)
+                .appleLoginEnabled(appleLoginEnabled)
                 .smsLoginEnabled(properties.getSms().isEnabled())
                 .mallEnabled(mallEnabled)
                 .mockLoginEnabled(mockAllowed)
@@ -133,6 +195,68 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
 
         return executeInTenantTx(tenantId, () -> mergeOrRegisterWechatMember(
                 tenantId, appId, openId, unionId, resolvedPhone, clientIp
+        ));
+    }
+
+    @Override
+    public MemberLoginResultDTO loginByWechatApp(WechatAppLoginCommand command) {
+        if (command == null || !StringUtils.hasText(command.getCode())) {
+            throw new BusinessException(ExtMemberResultCode.WECHAT_APP_LOGIN_FAILED, "微信 App 登录凭证不能为空");
+        }
+        MemberTenantRouteResolver.ResolvedRoute route = routeResolver.resolve(
+                command.getClientAppId(), command.getClientChannel(), null, command.getRequestedTenantId(), false);
+        ExtMemberClient client = routeResolver.requireActiveCredentialClient(
+                route, MemberCryptoSupport.CHANNEL_WECHAT_APP, command.getAppId());
+        String logicalKey = MemberCryptoSupport.buildSocialLogicalAppKey(
+                client.getTenantId(), MemberCryptoSupport.CHANNEL_WECHAT_APP, client.getAppId());
+
+        SocialUser socialUser = socialLoginHelper.exchangeWechatAppUser(logicalKey, command.getCode());
+        String openId = MemberSocialLoginHelper.firstNonBlank(socialUser.getOpenId(), socialUser.getProviderUserId());
+        String unionId = trimToNull(socialUser.getUnionId());
+        String rawNickname = socialUser.getNickname();
+        String rawAvatar = socialUser.getAvatar();
+        String deviceType = normalizeDeviceType(command.getDeviceType(), DEVICE_MOBILE_APP);
+        String clientIp = trimToNull(command.getClientIp());
+        long tenantId = route.effectiveTenantId();
+        String appId = client.getAppId();
+
+        return executeInTenantTx(tenantId, () -> mergeOrRegisterWechatAppMember(
+                tenantId, appId, openId, unionId, rawNickname, rawAvatar, deviceType, clientIp
+        ));
+    }
+
+    @Override
+    public MemberLoginResultDTO loginByApple(AppleLoginCommand command) {
+        if (command == null || !StringUtils.hasText(command.getIdentityToken())) {
+            throw new BusinessException(ExtMemberResultCode.APPLE_LOGIN_FAILED, "Apple 身份令牌不能为空");
+        }
+        MemberTenantRouteResolver.ResolvedRoute route = routeResolver.resolve(
+                command.getClientAppId(), command.getClientChannel(), null, command.getRequestedTenantId(), false);
+        ExtMemberClient client = routeResolver.requireActiveCredentialClient(
+                route, MemberCryptoSupport.CHANNEL_APPLE, command.getAppId());
+        String logicalKey = MemberCryptoSupport.buildSocialLogicalAppKey(
+                client.getTenantId(), MemberCryptoSupport.CHANNEL_APPLE, client.getAppId());
+
+        SocialUser socialUser = socialLoginHelper.exchangeAppleUser(
+                logicalKey,
+                command.getIdentityToken(),
+                command.getAuthorizationCode(),
+                command.getRawNonce(),
+                command.getNonce()
+        );
+        String sub = MemberSocialLoginHelper.firstNonBlank(socialUser.getOpenId(), socialUser.getProviderUserId());
+        // 严禁读取或落盘 Apple 隐私中继邮箱，仅在换得非空 refresh_token 时加密保存供账号注销吊销使用
+        String refreshToken = socialUser.getToken() != null
+                ? trimToNull(socialUser.getToken().getRefreshToken())
+                : null;
+        String requestedNickname = command.getNickname();
+        String deviceType = normalizeDeviceType(command.getDeviceType(), DEVICE_MOBILE_APP);
+        String clientIp = trimToNull(command.getClientIp());
+        long tenantId = route.effectiveTenantId();
+        String appId = client.getAppId();
+
+        return executeInTenantTx(tenantId, () -> loginOrRegisterAppleMember(
+                tenantId, appId, sub, refreshToken, requestedNickname, deviceType, clientIp
         ));
     }
 
@@ -215,6 +339,7 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
                 ? command.getOpenId().trim()
                 : (DEFAULT_MOCK_PHONE.equals(rawPhone) ? DEFAULT_MOCK_OPEN_ID : deriveMockOpenId(rawPhone));
         String clientIp = command != null ? trimToNull(command.getClientIp()) : null;
+        String deviceType = normalizeDeviceType(command != null ? command.getDeviceType() : null, DEVICE_MOCK);
 
         return executeInTenantTx(tenantId, () -> {
             LocalDateTime now = LocalDateTime.now();
@@ -222,11 +347,11 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
             if (existing != null) {
                 assertMemberEnabled(existing);
                 touchLastLogin(existing, now, clientIp);
-                return toLoginResult(existing, false, DEVICE_MOCK);
+                return toLoginResult(existing, false, deviceType);
             }
-            ExtMemberUser created = createMember(tenantId, rawPhone, nickname, CHANNEL_MOCK, now, clientIp);
-            upsertIdentity(tenantId, created.getId(), CHANNEL_MOCK, "mock-app", openId, null, now);
-            return toLoginResult(created, true, DEVICE_MOCK);
+            ExtMemberUser created = createMember(tenantId, rawPhone, nickname, null, CHANNEL_MOCK, now, clientIp);
+            upsertIdentity(tenantId, created.getId(), CHANNEL_MOCK, "mock-app", openId, null, null, now);
+            return toLoginResult(created, true, deviceType);
         });
     }
 
@@ -325,7 +450,7 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
             if (resolvedPhone != null) {
                 attachPhoneWithoutMerge(tenantId, member, resolvedPhone);
             }
-            refreshIdentityLogin(byOpenId, unionId, now);
+            refreshIdentityLogin(byOpenId, unionId, null, now);
             touchLastLogin(member, now, clientIp);
             return toLoginResult(member, false, DEVICE_MP_WEIXIN);
         }
@@ -345,7 +470,7 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
                 if (resolvedPhone != null) {
                     attachPhoneWithoutMerge(tenantId, member, resolvedPhone);
                 }
-                upsertIdentity(tenantId, member.getId(), MemberCryptoSupport.CHANNEL_WECHAT_MP, appId, openId, unionId, now);
+                upsertIdentity(tenantId, member.getId(), MemberCryptoSupport.CHANNEL_WECHAT_MP, appId, openId, unionId, null, now);
                 touchLastLogin(member, now, clientIp);
                 return toLoginResult(member, false, DEVICE_MP_WEIXIN);
             }
@@ -356,7 +481,7 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
             ExtMemberUser byPhone = findUserByPhone(tenantId, resolvedPhone);
             if (byPhone != null) {
                 assertMemberEnabled(byPhone);
-                upsertIdentity(tenantId, byPhone.getId(), MemberCryptoSupport.CHANNEL_WECHAT_MP, appId, openId, unionId, now);
+                upsertIdentity(tenantId, byPhone.getId(), MemberCryptoSupport.CHANNEL_WECHAT_MP, appId, openId, unionId, null, now);
                 touchLastLogin(byPhone, now, clientIp);
                 return toLoginResult(byPhone, false, DEVICE_MP_WEIXIN);
             }
@@ -366,12 +491,119 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
                 tenantId,
                 resolvedPhone,
                 "微信用户_" + tail4(openId),
+                null,
                 MemberCryptoSupport.CHANNEL_WECHAT_MP,
                 now,
                 clientIp
         );
-        upsertIdentity(tenantId, created.getId(), MemberCryptoSupport.CHANNEL_WECHAT_MP, appId, openId, unionId, now);
+        upsertIdentity(tenantId, created.getId(), MemberCryptoSupport.CHANNEL_WECHAT_MP, appId, openId, unionId, null, now);
         return toLoginResult(created, true, DEVICE_MP_WEIXIN);
+    }
+
+    private MemberLoginResultDTO mergeOrRegisterWechatAppMember(
+            long tenantId,
+            String appId,
+            String openId,
+            String unionId,
+            String rawNickname,
+            String rawAvatar,
+            String deviceType,
+            String clientIp
+    ) {
+        LocalDateTime now = LocalDateTime.now();
+        ExtMemberIdentity byOpenId = identityMapper.selectOne(
+                Wrappers.<ExtMemberIdentity>lambdaQuery()
+                        .eq(ExtMemberIdentity::getTenantId, tenantId)
+                        .eq(ExtMemberIdentity::getChannelType, MemberCryptoSupport.CHANNEL_WECHAT_APP)
+                        .eq(ExtMemberIdentity::getAppId, appId)
+                        .eq(ExtMemberIdentity::getOpenId, openId)
+                        .last("LIMIT 1")
+        );
+        if (byOpenId != null) {
+            ExtMemberUser member = requireMember(tenantId, byOpenId.getMemberId());
+            assertMemberEnabled(member);
+            refreshIdentityLogin(byOpenId, unionId, null, now);
+            touchLastLogin(member, now, clientIp);
+            return toLoginResult(member, false, deviceType);
+        }
+
+        // 未命中 openId 时按同租户微信生态（WECHAT_MP / WECHAT_APP）unionId 自动归并并补写 WECHAT_APP 身份行
+        if (unionId != null) {
+            ExtMemberIdentity byUnionId = identityMapper.selectOne(
+                    Wrappers.<ExtMemberIdentity>lambdaQuery()
+                            .eq(ExtMemberIdentity::getTenantId, tenantId)
+                            .in(ExtMemberIdentity::getChannelType,
+                                    List.of(MemberCryptoSupport.CHANNEL_WECHAT_MP, MemberCryptoSupport.CHANNEL_WECHAT_APP))
+                            .eq(ExtMemberIdentity::getUnionId, unionId)
+                            .orderByAsc(ExtMemberIdentity::getBoundTime)
+                            .last("LIMIT 1")
+            );
+            if (byUnionId != null) {
+                ExtMemberUser member = requireMember(tenantId, byUnionId.getMemberId());
+                assertMemberEnabled(member);
+                upsertIdentity(tenantId, member.getId(), MemberCryptoSupport.CHANNEL_WECHAT_APP,
+                        appId, openId, unionId, null, now);
+                touchLastLogin(member, now, clientIp);
+                return toLoginResult(member, false, deviceType);
+            }
+        }
+
+        String nickname = MemberSocialLoginHelper.sanitizeNickname(rawNickname, "微信用户_" + tail4(openId));
+        String avatarUrl = MemberSocialLoginHelper.sanitizeExternalHttpsAvatarUrl(rawAvatar);
+        ExtMemberUser created = createMember(
+                tenantId,
+                null,
+                nickname,
+                avatarUrl,
+                MemberCryptoSupport.CHANNEL_WECHAT_APP,
+                now,
+                clientIp
+        );
+        upsertIdentity(tenantId, created.getId(), MemberCryptoSupport.CHANNEL_WECHAT_APP,
+                appId, openId, unionId, null, now);
+        return toLoginResult(created, true, deviceType);
+    }
+
+    private MemberLoginResultDTO loginOrRegisterAppleMember(
+            long tenantId,
+            String appId,
+            String sub,
+            String refreshToken,
+            String requestedNickname,
+            String deviceType,
+            String clientIp
+    ) {
+        LocalDateTime now = LocalDateTime.now();
+        ExtMemberIdentity bySub = identityMapper.selectOne(
+                Wrappers.<ExtMemberIdentity>lambdaQuery()
+                        .eq(ExtMemberIdentity::getTenantId, tenantId)
+                        .eq(ExtMemberIdentity::getChannelType, MemberCryptoSupport.CHANNEL_APPLE)
+                        .eq(ExtMemberIdentity::getAppId, appId)
+                        .eq(ExtMemberIdentity::getOpenId, sub)
+                        .last("LIMIT 1")
+        );
+        if (bySub != null) {
+            ExtMemberUser member = requireMember(tenantId, bySub.getMemberId());
+            assertMemberEnabled(member);
+            refreshIdentityLogin(bySub, null, refreshToken, now);
+            touchLastLogin(member, now, clientIp);
+            return toLoginResult(member, false, deviceType);
+        }
+
+        // Apple 身份独立建档，不与微信生态跨渠道自动归并，且不持久化隐私中继邮箱
+        String nickname = MemberSocialLoginHelper.sanitizeNickname(requestedNickname, "Apple用户_" + tail4(sub));
+        ExtMemberUser created = createMember(
+                tenantId,
+                null,
+                nickname,
+                null,
+                MemberCryptoSupport.CHANNEL_APPLE,
+                now,
+                clientIp
+        );
+        upsertIdentity(tenantId, created.getId(), MemberCryptoSupport.CHANNEL_APPLE,
+                appId, sub, null, refreshToken, now);
+        return toLoginResult(created, true, deviceType);
     }
 
     private void attachPhoneWithoutMerge(long tenantId, ExtMemberUser member, String resolvedPhone) {
@@ -401,11 +633,24 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
             LocalDateTime now,
             String clientIp
     ) {
+        return createMember(tenantId, phoneOrNull, nickname, null, registerChannel, now, clientIp);
+    }
+
+    private ExtMemberUser createMember(
+            long tenantId,
+            String phoneOrNull,
+            String nickname,
+            String avatarUrl,
+            String registerChannel,
+            LocalDateTime now,
+            String clientIp
+    ) {
         ExtMemberUser entity = new ExtMemberUser();
         entity.setTenantId(tenantId);
         entity.setMemberNo("M" + IdWorker.getIdStr());
         entity.setPhone(MemberCryptoSupport.normalizePhoneOrNull(phoneOrNull));
         entity.setNickname(nickname);
+        entity.setAvatarUrl(avatarUrl);
         entity.setGender(GENDER_UNKNOWN);
         entity.setStatus(CommonStatusEnum.NORMAL.getCode());
         entity.setRegisterChannel(registerChannel);
@@ -422,6 +667,7 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
             String appId,
             String openId,
             String unionId,
+            String revokeToken,
             LocalDateTime now
     ) {
         ExtMemberIdentity identity = new ExtMemberIdentity();
@@ -433,18 +679,33 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
         identity.setUnionId(unionId);
         identity.setBoundTime(now);
         identity.setLastLoginTime(now);
+        // 通过实体 insert 落盘，自动经 StrictEncryptTypeHandler 透明加密 revoke_token
+        identity.setRevokeToken(trimToNull(revokeToken));
         identityMapper.insert(identity);
     }
 
-    private void refreshIdentityLogin(ExtMemberIdentity identity, String unionId, LocalDateTime now) {
-        var update = Wrappers.<ExtMemberIdentity>lambdaUpdate()
-                .eq(ExtMemberIdentity::getTenantId, identity.getTenantId())
-                .eq(ExtMemberIdentity::getId, identity.getId())
-                .set(ExtMemberIdentity::getLastLoginTime, now);
+    private void refreshIdentityLogin(
+            ExtMemberIdentity identity,
+            String unionId,
+            String revokeToken,
+            LocalDateTime now
+    ) {
+        // 使用实体补丁对象触发 StrictEncryptTypeHandler，避免 LambdaUpdateWrapper#set 绕过加密写入明文
+        ExtMemberIdentity patch = new ExtMemberIdentity();
+        patch.setLastLoginTime(now);
         if (!StringUtils.hasText(identity.getUnionId()) && StringUtils.hasText(unionId)) {
-            update.set(ExtMemberIdentity::getUnionId, unionId);
+            patch.setUnionId(unionId);
         }
-        identityMapper.update(new ExtMemberIdentity(), update);
+        String trimmedRevokeToken = trimToNull(revokeToken);
+        if (trimmedRevokeToken != null) {
+            patch.setRevokeToken(trimmedRevokeToken);
+        }
+        identityMapper.update(
+                patch,
+                Wrappers.<ExtMemberIdentity>lambdaUpdate()
+                        .eq(ExtMemberIdentity::getTenantId, identity.getTenantId())
+                        .eq(ExtMemberIdentity::getId, identity.getId())
+        );
     }
 
     private void touchLastLogin(ExtMemberUser member, LocalDateTime now, String clientIp) {
@@ -543,6 +804,12 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException("JDK 缺少 SHA-256 摘要算法", ex);
         }
+    }
+
+    private static String normalizeDeviceType(String deviceType, String fallback) {
+        return StringUtils.hasText(deviceType)
+                ? deviceType.trim().toUpperCase(Locale.ROOT)
+                : fallback;
     }
 
     private static String tail4(String value) {

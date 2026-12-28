@@ -191,7 +191,8 @@ class ConfigurationBaselineIntegrationTest {
                         "code", "codeVerifier", "code_verifier", "idToken", "id_token",
                         "idTokenHint", "id_token_hint", "rawSecret", "refreshToken",
                         "refresh_token", "accessToken", "access_token",
-                        "jsCode", "phoneCode", "sessionKey", "secretConfigJson");
+                        "jsCode", "phoneCode", "sessionKey", "secretConfigJson",
+                        "identityToken", "authorizationCode", "applePrivateKeyPem", "revokeToken");
 
         ObservabilityProperties observabilityProperties = Binder.get(environment)
                 .bind("ateng.boot.observability", ObservabilityProperties.class)

@@ -1,5 +1,6 @@
 package io.github.atengk.solid;
 
+import cn.dev33.satoken.session.SaTerminalInfo;
 import cn.dev33.satoken.stp.StpLogic;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -8,6 +9,7 @@ import com.sun.net.httpserver.HttpServer;
 import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.boot.core.context.UserContextHolder;
 import io.github.atengk.boot.core.exception.BusinessException;
+import io.github.atengk.boot.core.util.DigestUtil;
 import io.github.atengk.boot.mybatisplus.context.DataPermissionContextHolder;
 import io.github.atengk.boot.satoken.interceptor.AtengSaTokenInterceptor;
 import io.github.atengk.boot.satoken.spi.TenantHeaderSwitchValidator;
@@ -15,13 +17,18 @@ import io.github.atengk.boot.satoken.util.LoginHelper;
 import io.github.atengk.boot.sms.model.SmsRequest;
 import io.github.atengk.boot.sms.model.SmsResult;
 import io.github.atengk.boot.sms.template.SmsTemplate;
+import io.github.atengk.boot.social.template.SocialAuthTemplate;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
 import io.github.atengk.solid.ext.member.api.properties.SolidExtMemberProperties;
 import io.github.atengk.solid.ext.member.api.store.MemberSmsOtpStore;
 import io.github.atengk.solid.ext.member.storage.entity.ExtMemberClient;
+import io.github.atengk.solid.ext.member.storage.entity.ExtMemberIdentity;
+import io.github.atengk.solid.ext.member.storage.entity.ExtMemberUser;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberClientMapper;
+import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberIdentityMapper;
+import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberUserMapper;
 import io.github.atengk.solid.system.entity.SysLoginLog;
 import io.github.atengk.solid.system.entity.SysTenant;
 import io.github.atengk.solid.system.mapper.SysLoginLogMapper;
@@ -44,16 +51,30 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.math.BigInteger;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.PrivateKey;
+import java.security.Signature;
+import java.security.interfaces.RSAPublicKey;
+import java.security.spec.ECGenParameterSpec;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -386,6 +407,426 @@ class ExtMemberMonolithIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(401));
         }
+    }
+
+    @Test
+    @DisplayName("微信 App 与 Sign in with Apple 原生登录：能力位探测、unionId 归并、RS256 JWKS 验签、revoke_token 加密与统一设备会话")
+    void shouldPassWechatAppAppleNativeLoginAndUnifiedSessionLifecycle() throws Exception {
+        KeyPairGenerator rsaGen = KeyPairGenerator.getInstance("RSA");
+        rsaGen.initialize(2048);
+        KeyPair appleRsaKeyPair = rsaGen.generateKeyPair();
+
+        KeyPairGenerator ecGen = KeyPairGenerator.getInstance("EC");
+        ecGen.initialize(new ECGenParameterSpec("secp256r1"));
+        KeyPair appleP8KeyPair = ecGen.generateKeyPair();
+        String applePrivateKeyPem = toPkcs8Pem(appleP8KeyPair.getPrivate());
+
+        AtomicInteger appleTokenSeq = new AtomicInteger(0);
+        AtomicReference<String> mockIssuerRef = new AtomicReference<>();
+        String appleKid = "apple-test-kid-1";
+        String jwksJson = buildRsaJwksJson((RSAPublicKey) appleRsaKeyPair.getPublic(), appleKid);
+
+        mockWechatServer = startMockNativeSocialServer(jwksJson, appleTokenSeq);
+        int socialPort = mockWechatServer.getAddress().getPort();
+        String baseUrl = "http://127.0.0.1:" + socialPort;
+        mockIssuerRef.set(baseUrl);
+
+        String dbUrl = "jdbc:h2:mem:ext_mem_native_" + System.nanoTime()
+                + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
+        try (ConfigurableApplicationContext ctx = new SpringApplicationBuilder(SolidApplication.class)
+                .profiles("test")
+                .run(
+                        "--spring.profiles.active=test",
+                        "--server.port=0",
+                        "--spring.flyway.enabled=true",
+                        "--spring.datasource.url=" + dbUrl,
+                        "--ateng.solid.init.enabled=true",
+                        "--ateng.solid.init.super-admin-password=Ateng@Test2026",
+                        "--ateng.solid.auth.captcha-enabled=false",
+                        "--ateng.solid.tenant.enabled=true",
+                        "--ateng.boot.mybatis-plus.tenant.enabled=true",
+                        "--ateng.solid.ext.member.enabled=true",
+                        "--ateng.solid.ext.member.mock-login-enabled=true",
+                        "--ateng.solid.ext.member.wechat-open-base-url=" + baseUrl,
+                        "--ateng.solid.ext.member.apple.issuer-uri=" + baseUrl,
+                        "--ateng.solid.ext.member.apple.jwks-uri=" + baseUrl + "/auth/keys",
+                        "--ateng.solid.ext.member.apple.token-uri=" + baseUrl + "/auth/token",
+                        "--ateng.solid.ext.member.apple.revocation-uri=" + baseUrl + "/auth/revoke",
+                        "--ateng.solid.ext.member.apple.allow-insecure-http=true"
+                )) {
+            assertThat(ctx.getBean(SocialAuthTemplate.class)).isNotNull();
+            MockMvc mockMvc = Spec4TestFixtures.buildMockMvc(ctx);
+            ObjectMapper mapper = ctx.getBean(ObjectMapper.class);
+
+            Spec4TestFixtures.TenantMappers tenantMappers = new Spec4TestFixtures.TenantMappers(
+                    ctx.getBean(SysTenantPackageMapper.class),
+                    ctx.getBean(SysTenantPackageMenuMapper.class),
+                    ctx.getBean(SysTenantMapper.class),
+                    ctx.getBean(SysRoleMapper.class),
+                    ctx.getBean(SysRoleMenuMapper.class),
+                    ctx.getBean(SysUserMapper.class),
+                    ctx.getBean(SysUserRoleMapper.class)
+            );
+            Spec4TestFixtures.seedTenantWithUser(
+                    tenantMappers,
+                    new Spec4TestFixtures.TenantSeed(
+                            20010L, "原生测试套餐A",
+                            2001L, "M2001", "独立品牌店",
+                            20011L, "店长A", "shop_admin_a",
+                            20012L, "owner_a", "张三", "Ateng@Test2026",
+                            List.of(66000L, 66100L, 66200L)
+                    )
+            );
+            Spec4TestFixtures.seedTenantWithUser(
+                    tenantMappers,
+                    new Spec4TestFixtures.TenantSeed(
+                            20020L, "原生测试套餐B",
+                            2002L, "M2002", "聚合门店",
+                            20021L, "店长B", "shop_admin_b",
+                            20022L, "owner_b", "李四", "Ateng@Test2026",
+                            List.of(66000L, 66100L, 66200L)
+                    )
+            );
+
+            ExtMemberClientMapper clientMapper = ctx.getBean(ExtMemberClientMapper.class);
+            ExtMemberUserMapper userMapper = ctx.getBean(ExtMemberUserMapper.class);
+            ExtMemberIdentityMapper identityMapper = ctx.getBean(ExtMemberIdentityMapper.class);
+            JdbcTemplate jdbcTemplate = ctx.getBean(JdbcTemplate.class);
+
+            String appleSecretJson = mapper.writeValueAsString(Map.of("applePrivateKeyPem", applePrivateKeyPem));
+            insertClient(clientMapper, 6001L, 0L, "MOBILE_APP", "聚合壳", "agg-mobile-app", "{}", "{}", null, 1, 1);
+            insertClient(clientMapper, 6002L, 0L, "WECHAT_APP", "共享微信App", "wx-app-shared", "{}",
+                    "{\"appSecret\":\"shared-wx-secret\"}", "shar****cret", 1, 1);
+            insertClient(clientMapper, 6003L, 2001L, "MOBILE_APP", "独立品牌壳", "brand-mobile-app", "{}", "{}", null, 0, 1);
+            insertClient(clientMapper, 6004L, 2001L, "WECHAT_APP", "品牌微信App", "wx-app-t1", "{}",
+                    "{\"appSecret\":\"brand-wx-secret\"}", "bran****cret", 0, 1);
+            insertClient(clientMapper, 6005L, 2001L, "APPLE", "品牌Apple", "com.solid.brand.app",
+                    "{\"appleTeamId\":\"TEAM123456\",\"appleKeyId\":\"KEY1234567\"}",
+                    appleSecretJson, "P8****已配置", 0, 1);
+
+            // 预埋同租户既有 WECHAT_MP 会员（用于 unionId 自动归并）
+            LocalDateTime now = LocalDateTime.now();
+            TenantContextHolder.runWithTenant(2001L, () -> {
+                ExtMemberUser existingMpUser = new ExtMemberUser();
+                existingMpUser.setId(9101L);
+                existingMpUser.setTenantId(2001L);
+                existingMpUser.setMemberNo("M9101");
+                existingMpUser.setNickname("小程序老会员");
+                existingMpUser.setGender(2);
+                existingMpUser.setStatus(CommonStatusEnum.NORMAL.getCode());
+                existingMpUser.setRegisterChannel("WECHAT_MP");
+                existingMpUser.setLastLoginTime(now);
+                userMapper.insert(existingMpUser);
+
+                ExtMemberIdentity existingMpId = new ExtMemberIdentity();
+                existingMpId.setId(9201L);
+                existingMpId.setTenantId(2001L);
+                existingMpId.setMemberId(9101L);
+                existingMpId.setChannelType("WECHAT_MP");
+                existingMpId.setAppId("wx-mp-t1");
+                existingMpId.setOpenId("o-mp-9101");
+                existingMpId.setUnionId("u-shared-2001");
+                existingMpId.setBoundTime(now);
+                existingMpId.setLastLoginTime(now);
+                identityMapper.insert(existingMpId);
+            });
+
+            // 1. 启动引导多端能力位：独立品牌态与平台聚合态
+            mockMvc.perform(get("/app/auth/boot-config")
+                            .header(SolidConstants.CLIENT_APP_ID_HEADER_NAME, "brand-mobile-app"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.effectiveTenantId").value(2001))
+                    .andExpect(jsonPath("$.data.clientMode").value("STANDALONE"))
+                    .andExpect(jsonPath("$.data.wechatMpEnabled").value(false))
+                    .andExpect(jsonPath("$.data.wechatAppEnabled").value(true))
+                    .andExpect(jsonPath("$.data.appleLoginEnabled").value(true));
+
+            mockMvc.perform(get("/app/auth/boot-config")
+                            .header(SolidConstants.CLIENT_APP_ID_HEADER_NAME, "agg-mobile-app")
+                            .header(SolidConstants.TENANT_HEADER_NAME, "2002"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.effectiveTenantId").value(2002))
+                    .andExpect(jsonPath("$.data.clientMode").value("PLATFORM_AGGREGATED"))
+                    .andExpect(jsonPath("$.data.wechatMpEnabled").value(false))
+                    .andExpect(jsonPath("$.data.wechatAppEnabled").value(true))
+                    .andExpect(jsonPath("$.data.appleLoginEnabled").value(false));
+
+            // 2. 微信 App 同租户 unionId 归并既有 WECHAT_MP 会员 + 补写 WECHAT_APP 身份行
+            MvcResult mergeRes = mockMvc.perform(post("/app/auth/wx-app/login")
+                            .header(SolidConstants.CLIENT_APP_ID_HEADER_NAME, "brand-mobile-app")
+                            .header(SolidConstants.APP_PLATFORM_HEADER_NAME, "ANDROID")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"code\":\"code-merge-mp\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.memberId").value(9101))
+                    .andExpect(jsonPath("$.data.newMember").value(false))
+                    .andReturn();
+            String mergedToken = mapper.readTree(mergeRes.getResponse().getContentAsString())
+                    .path("data").path("tokenValue").asText();
+            SaTerminalInfo mergedTerminal = LoginHelper.getTerminalInfoByToken(SolidConstants.APP_LOGIN_TYPE, mergedToken);
+            assertThat(mergedTerminal.getDeviceType()).isEqualTo("APP-ANDROID");
+            assertThat(((Number) mergedTerminal.getExtra("loginAtEpochSec")).longValue()).isPositive();
+
+            ExtMemberIdentity appendedWxAppId = TenantContextHolder.runWithTenant(2001L, () -> identityMapper.selectOne(
+                    Wrappers.<ExtMemberIdentity>lambdaQuery()
+                            .eq(ExtMemberIdentity::getTenantId, 2001L)
+                            .eq(ExtMemberIdentity::getChannelType, "WECHAT_APP")
+                            .eq(ExtMemberIdentity::getOpenId, "o-wxapp-merge")
+            ));
+            assertThat(appendedWxAppId).isNotNull();
+            assertThat(appendedWxAppId.getMemberId()).isEqualTo(9101L);
+
+            // 微信 App 首登新建（超长昵称裁剪至 64 + 合法 https:// 头像落盘）与错误凭证 127033
+            MvcResult newWxAppRes = mockMvc.perform(post("/app/auth/wx-app/login")
+                            .header(SolidConstants.CLIENT_APP_ID_HEADER_NAME, "brand-mobile-app")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"code\":\"code-new-app\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.newMember").value(true))
+                    .andReturn();
+            JsonNode newWxAppData = mapper.readTree(newWxAppRes.getResponse().getContentAsString()).path("data");
+            assertThat(newWxAppData.path("nickname").asText()).hasSize(64);
+            assertThat(newWxAppData.path("avatarUrl").asText()).isEqualTo("https://cdn.example.com/new.png");
+            SaTerminalInfo defaultWxTerminal = LoginHelper.getTerminalInfoByToken(
+                    SolidConstants.APP_LOGIN_TYPE, newWxAppData.path("tokenValue").asText());
+            assertThat(defaultWxTerminal.getDeviceType()).isEqualTo("MOBILE-APP");
+
+            mockMvc.perform(post("/app/auth/wx-app/login")
+                            .header(SolidConstants.CLIENT_APP_ID_HEADER_NAME, "brand-mobile-app")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"code\":\"code-bad\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(127033));
+
+            // 3. Apple 原生首登建档、RS256 JWKS + rawNonce 验签、ES256 .p8 换 refresh_token 加密落盘与刷新
+            String rawNonce = "solid-apple-raw-nonce-1";
+            String appleJwt = signAppleIdToken(
+                    appleRsaKeyPair.getPrivate(), appleKid, mockIssuerRef.get(),
+                    "com.solid.brand.app", "apple-sub-0001", DigestUtil.sha256Hex(rawNonce)
+            );
+            MvcResult appleRes1 = mockMvc.perform(post("/app/auth/apple/login")
+                            .header(SolidConstants.CLIENT_APP_ID_HEADER_NAME, "brand-mobile-app")
+                            .header(SolidConstants.APP_PLATFORM_HEADER_NAME, "IOS")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of(
+                                    "identityToken", appleJwt,
+                                    "authorizationCode", "apple-auth-code-1",
+                                    "rawNonce", rawNonce,
+                                    "nickname", "Apple新会员"
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.newMember").value(true))
+                    .andExpect(jsonPath("$.data.nickname").value("Apple新会员"))
+                    .andReturn();
+            JsonNode appleData1 = mapper.readTree(appleRes1.getResponse().getContentAsString()).path("data");
+            long appleMemberId = appleData1.path("memberId").asLong();
+            SaTerminalInfo appleTerminal = LoginHelper.getTerminalInfoByToken(
+                    SolidConstants.APP_LOGIN_TYPE, appleData1.path("tokenValue").asText());
+            assertThat(appleTerminal.getDeviceType()).isEqualTo("APP-IOS");
+            assertThat(((Number) appleTerminal.getExtra("loginAtEpochSec")).longValue()).isPositive();
+
+            String rawCipher1 = jdbcTemplate.queryForObject(
+                    "SELECT revoke_token FROM ext_member_identity WHERE tenant_id = 2001 AND channel_type = 'APPLE' AND open_id = 'apple-sub-0001'",
+                    String.class
+            );
+            assertThat(rawCipher1).isNotBlank().isNotEqualTo("apple-rt-1");
+            ExtMemberIdentity decrypted1 = TenantContextHolder.runWithTenant(2001L, () -> identityMapper.selectOne(
+                    Wrappers.<ExtMemberIdentity>lambdaQuery()
+                            .eq(ExtMemberIdentity::getTenantId, 2001L)
+                            .eq(ExtMemberIdentity::getChannelType, "APPLE")
+                            .eq(ExtMemberIdentity::getOpenId, "apple-sub-0001")
+            ));
+            assertThat(decrypted1.getRevokeToken()).isEqualTo("apple-rt-1");
+
+            // 二次登录刷新 revoke_token 为 apple-rt-2，并测试 body.deviceType 最高优先级
+            MvcResult appleRes2 = mockMvc.perform(post("/app/auth/apple/login")
+                            .header(SolidConstants.CLIENT_APP_ID_HEADER_NAME, "brand-mobile-app")
+                            .header(SolidConstants.APP_PLATFORM_HEADER_NAME, "IOS")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of(
+                                    "identityToken", appleJwt,
+                                    "authorizationCode", "apple-auth-code-2",
+                                    "rawNonce", rawNonce,
+                                    "deviceType", "CUSTOM-IPAD"
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.newMember").value(false))
+                    .andExpect(jsonPath("$.data.memberId").value(appleMemberId))
+                    .andReturn();
+            String appleToken2 = mapper.readTree(appleRes2.getResponse().getContentAsString())
+                    .path("data").path("tokenValue").asText();
+            assertThat(LoginHelper.getTerminalInfoByToken(SolidConstants.APP_LOGIN_TYPE, appleToken2).getDeviceType())
+                    .isEqualTo("CUSTOM-IPAD");
+            ExtMemberIdentity decrypted2 = TenantContextHolder.runWithTenant(2001L, () -> identityMapper.selectOne(
+                    Wrappers.<ExtMemberIdentity>lambdaQuery()
+                            .eq(ExtMemberIdentity::getTenantId, 2001L)
+                            .eq(ExtMemberIdentity::getChannelType, "APPLE")
+                            .eq(ExtMemberIdentity::getOpenId, "apple-sub-0001")
+            ));
+            assertThat(decrypted2.getRevokeToken()).isEqualTo("apple-rt-2");
+
+            // 错误 identityToken 映射为 127032
+            mockMvc.perform(post("/app/auth/apple/login")
+                            .header(SolidConstants.CLIENT_APP_ID_HEADER_NAME, "brand-mobile-app")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"identityToken\":\"not-a-valid-jwt\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(127032));
+
+            // 4. 停用会员通过 wx-app 与 apple 登录均拒绝并返回 127002
+            TenantContextHolder.runWithTenant(2001L, () -> {
+                userMapper.update(new ExtMemberUser(), Wrappers.<ExtMemberUser>lambdaUpdate()
+                        .eq(ExtMemberUser::getTenantId, 2001L)
+                        .in(ExtMemberUser::getId, List.of(9101L, appleMemberId))
+                        .set(ExtMemberUser::getStatus, CommonStatusEnum.DISABLED.getCode()));
+            });
+            mockMvc.perform(post("/app/auth/wx-app/login")
+                            .header(SolidConstants.CLIENT_APP_ID_HEADER_NAME, "brand-mobile-app")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"code\":\"code-merge-mp\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(127002));
+            mockMvc.perform(post("/app/auth/apple/login")
+                            .header(SolidConstants.CLIENT_APP_ID_HEADER_NAME, "brand-mobile-app")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of("identityToken", appleJwt, "rawNonce", rawNonce))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(127002));
+        }
+    }
+
+    private static void insertClient(
+            ExtMemberClientMapper clientMapper,
+            long id,
+            long tenantId,
+            String channelType,
+            String name,
+            String appId,
+            String publicConfigJson,
+            String secretConfigJson,
+            String secretMasked,
+            int platformShared,
+            int isDefault
+    ) {
+        TenantContextHolder.runWithTenant(tenantId, () -> {
+            ExtMemberClient c = new ExtMemberClient();
+            c.setId(id);
+            c.setTenantId(tenantId);
+            c.setChannelType(channelType);
+            c.setClientName(name);
+            c.setAppId(appId);
+            c.setPublicConfigJson(publicConfigJson);
+            c.setSecretConfigJson(secretConfigJson);
+            c.setSecretMasked(secretMasked);
+            c.setPlatformShared(platformShared);
+            c.setIsDefault(isDefault);
+            c.setStatus(CommonStatusEnum.NORMAL.getCode());
+            clientMapper.insert(c);
+        });
+    }
+
+    private static HttpServer startMockNativeSocialServer(String jwksJson, AtomicInteger tokenSeq) throws IOException {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/sns/oauth2/access_token", exchange -> {
+            String query = exchange.getRequestURI().getRawQuery();
+            if (query != null && query.contains("code=code-merge-mp")) {
+                writeJson(exchange, "{\"access_token\":\"at-merge\",\"expires_in\":7200,\"openid\":\"o-wxapp-merge\",\"unionid\":\"u-shared-2001\"}");
+            } else if (query != null && query.contains("code=code-new-app")) {
+                writeJson(exchange, "{\"access_token\":\"at-new\",\"expires_in\":7200,\"openid\":\"o-wxapp-new\",\"unionid\":\"u-wxapp-only\"}");
+            } else {
+                writeJson(exchange, "{\"errcode\":40029,\"errmsg\":\"invalid code\"}");
+            }
+        });
+        server.createContext("/sns/userinfo", exchange -> {
+            String query = exchange.getRequestURI().getRawQuery();
+            if (query != null && query.contains("access_token=at-new")) {
+                String longNick = "新".repeat(80);
+                writeJson(exchange, "{\"openid\":\"o-wxapp-new\",\"unionid\":\"u-wxapp-only\",\"nickname\":\""
+                        + longNick + "\",\"headimgurl\":\"https://cdn.example.com/new.png\"}");
+            } else {
+                writeJson(exchange, "{\"openid\":\"o-wxapp-merge\",\"unionid\":\"u-shared-2001\",\"nickname\":\"合并用户\",\"headimgurl\":\"https://cdn.example.com/m.png\"}");
+            }
+        });
+        server.createContext("/auth/keys", exchange -> writeJson(exchange, jwksJson));
+        server.createContext("/auth/token", exchange -> {
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            if (!body.contains("grant_type=authorization_code") || !body.contains("client_secret=")) {
+                writeJson(exchange, "{\"error\":\"invalid_request\"}");
+                return;
+            }
+            int seq = tokenSeq.incrementAndGet();
+            writeJson(exchange, "{\"access_token\":\"apple-at-" + seq
+                    + "\",\"refresh_token\":\"apple-rt-" + seq
+                    + "\",\"expires_in\":3600,\"token_type\":\"Bearer\"}");
+        });
+        server.start();
+        return server;
+    }
+
+    private static String signAppleIdToken(
+            PrivateKey privateKey,
+            String kid,
+            String issuer,
+            String audience,
+            String subject,
+            String hashedNonce
+    ) throws Exception {
+        Base64.Encoder b64 = Base64.getUrlEncoder().withoutPadding();
+        ObjectMapper om = new ObjectMapper();
+        String header = b64.encodeToString(om.writeValueAsBytes(Map.of("alg", "RS256", "kid", kid, "typ", "JWT")));
+        long nowSec = Instant.now().getEpochSecond();
+        Map<String, Object> claims = new LinkedHashMap<>();
+        claims.put("iss", issuer);
+        claims.put("aud", audience);
+        claims.put("sub", subject);
+        claims.put("iat", nowSec - 5);
+        claims.put("exp", nowSec + 300);
+        claims.put("nonce", hashedNonce);
+        claims.put("email", "relay@privaterelay.appleid.com");
+        claims.put("email_verified", true);
+        String payload = b64.encodeToString(om.writeValueAsBytes(claims));
+        String signingInput = header + "." + payload;
+        Signature signer = Signature.getInstance("SHA256withRSA");
+        signer.initSign(privateKey);
+        signer.update(signingInput.getBytes(StandardCharsets.US_ASCII));
+        return signingInput + "." + b64.encodeToString(signer.sign());
+    }
+
+    private static String buildRsaJwksJson(RSAPublicKey publicKey, String kid) throws IOException {
+        Base64.Encoder b64 = Base64.getUrlEncoder().withoutPadding();
+        String n = b64.encodeToString(toUnsignedBytes(publicKey.getModulus()));
+        String e = b64.encodeToString(toUnsignedBytes(publicKey.getPublicExponent()));
+        return new ObjectMapper().writeValueAsString(Map.of(
+                "keys", List.of(Map.of(
+                        "kty", "RSA",
+                        "kid", kid,
+                        "use", "sig",
+                        "alg", "RS256",
+                        "n", n,
+                        "e", e
+                ))
+        ));
+    }
+
+    private static byte[] toUnsignedBytes(BigInteger value) {
+        byte[] raw = value.toByteArray();
+        if (raw.length > 1 && raw[0] == 0) {
+            byte[] stripped = new byte[raw.length - 1];
+            System.arraycopy(raw, 1, stripped, 0, stripped.length);
+            return stripped;
+        }
+        return raw;
+    }
+
+    private static String toPkcs8Pem(PrivateKey privateKey) {
+        String encoded = Base64.getMimeEncoder(64, new byte[]{'\n'}).encodeToString(privateKey.getEncoded());
+        return "-----BEGIN PRIVATE KEY-----\n" + encoded + "\n-----END PRIVATE KEY-----";
     }
 
     private static HttpServer startMockWechatServer(String watermarkAppId, AtomicReference<String> phoneRef) throws IOException {

@@ -17,6 +17,7 @@ import io.github.atengk.solid.ext.member.api.store.MemberSmsOtpStore;
 import io.github.atengk.solid.ext.member.auth.request.SmsLoginRequest;
 import io.github.atengk.solid.ext.member.auth.request.SmsSendRequest;
 import io.github.atengk.solid.ext.member.auth.sender.MemberSmsSender;
+import io.github.atengk.solid.ext.member.auth.support.MemberDeviceTypeResolver;
 import io.github.atengk.solid.ext.member.auth.vo.MemberLoginVO;
 import io.github.atengk.solid.ext.member.auth.vo.MemberSmsSendVO;
 import lombok.RequiredArgsConstructor;
@@ -178,6 +179,30 @@ public class MemberSmsAuthService {
             String requestedTenantId,
             String clientIp
     ) {
+        return loginBySms(request, clientAppId, clientChannel, mpAppId, requestedTenantId, null, clientIp);
+    }
+
+    /**
+     * 原子核销登录短信验证码并委托存储切片登录或自动建档（支持多端通用客户端头与平台头推导设备类型）。
+     *
+     * @param request           短信登录请求
+     * @param clientAppId       可选通用客户端标识头 {@code X-Client-App-Id}
+     * @param clientChannel     可选通用客户端渠道头 {@code X-Client-Channel}
+     * @param mpAppId           可选小程序 AppID
+     * @param requestedTenantId 可选租户头
+     * @param appPlatform       可选平台头 {@code X-App-Platform}
+     * @param clientIp          客户端来源 IP
+     * @return C 端登录响应视图
+     */
+    public MemberLoginVO loginBySms(
+            SmsLoginRequest request,
+            String clientAppId,
+            String clientChannel,
+            String mpAppId,
+            String requestedTenantId,
+            String appPlatform,
+            String clientIp
+    ) {
         if (!properties.getSms().isEnabled()) {
             throw new BusinessException(ExtMemberResultCode.SMS_CHANNEL_DISABLED);
         }
@@ -202,11 +227,15 @@ public class MemberSmsAuthService {
             throw new BusinessException(ExtMemberResultCode.SMS_CODE_INVALID);
         }
 
+        String resolvedDeviceType = MemberDeviceTypeResolver.resolve(
+                request.getDeviceType(), appPlatform, MemberDeviceTypeResolver.DEFAULT_H5);
         MemberLoginResultDTO loginResult = remoteMemberAuthService.loginOrRegisterBySms(
                 SmsMemberLoginCommand.builder()
                         .requestedTenantId(String.valueOf(tenantId))
+                        .clientAppId(trimToNull(clientAppId))
+                        .clientChannel(trimToNull(clientChannel))
                         .phone(phone)
-                        .deviceType(trimToNull(request.getDeviceType()))
+                        .deviceType(resolvedDeviceType)
                         .clientIp(trimToNull(clientIp))
                         .build()
         );

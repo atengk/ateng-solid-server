@@ -416,6 +416,8 @@ class CloudConfigTemplatesContractTest {
                 "/app/auth/boot-config",
                 "/app/auth/tenants",
                 "/app/auth/wx-mp/login",
+                "/app/auth/wx-app/login",
+                "/app/auth/apple/login",
                 "/app/auth/sms/send",
                 "/app/auth/sms/login",
                 "/app/auth/mock/login",
@@ -492,7 +494,8 @@ class CloudConfigTemplatesContractTest {
                         "code", "codeVerifier", "code_verifier", "idToken", "id_token",
                         "idTokenHint", "id_token_hint", "rawSecret", "refreshToken",
                         "refresh_token", "accessToken", "access_token",
-                        "jsCode", "phoneCode", "sessionKey", "secretConfigJson");
+                        "jsCode", "phoneCode", "sessionKey", "secretConfigJson",
+                        "identityToken", "authorizationCode", "applePrivateKeyPem", "revokeToken");
         assertForbiddenPrefixes(auth, "spring.datasource.", "ateng.boot.mybatis-plus.", "ateng.boot.storage.");
     }
 
@@ -628,7 +631,8 @@ class CloudConfigTemplatesContractTest {
                         "sourcePassword", "ownerPassword", "userPassword",
                         "newOwnerPassword", "newUserPassword", "pdfPassword", "decryptPassword",
                         "apiKey", "customHeaders", "customHeadersJson",
-                        "jsCode", "phoneCode", "sessionKey", "secretConfigJson");
+                        "jsCode", "phoneCode", "sessionKey", "secretConfigJson",
+                        "identityToken", "authorizationCode", "applePrivateKeyPem", "revokeToken");
         // === EXT:PAY_CFG:START ===
         assertListEquals(system, "ateng.boot.web.xss.exclude-urls", "/public/ext/pay/notify/**");
         // === EXT:PAY_CFG:END ===

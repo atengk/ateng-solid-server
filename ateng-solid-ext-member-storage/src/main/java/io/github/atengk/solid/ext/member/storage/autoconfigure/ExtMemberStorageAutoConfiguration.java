@@ -6,6 +6,7 @@ import io.github.atengk.boot.social.factory.SocialAppFactory;
 import io.github.atengk.boot.social.http.SocialHttpClient;
 import io.github.atengk.boot.social.properties.AtengSocialProperties;
 import io.github.atengk.boot.social.spi.SocialAppConfigProvider;
+import io.github.atengk.boot.social.template.SocialAuthTemplate;
 import io.github.atengk.boot.storage.template.StorageOperations;
 import io.github.atengk.boot.wechat.mp.spi.WechatMpConfigProvider;
 import io.github.atengk.boot.wechat.mp.template.WechatMpTemplate;
@@ -32,6 +33,7 @@ import io.github.atengk.solid.ext.member.storage.service.RemoteMemberAuthService
 import io.github.atengk.solid.ext.member.storage.service.RemoteMemberServiceImpl;
 import io.github.atengk.solid.ext.member.storage.support.MemberAvatarStorageHelper;
 import io.github.atengk.solid.ext.member.storage.support.MemberAvatarUrlResolver;
+import io.github.atengk.solid.ext.member.storage.support.MemberSocialLoginHelper;
 import io.github.atengk.solid.ext.member.storage.support.MemberTenantRouteResolver;
 import io.github.atengk.solid.ext.member.storage.support.MemberWechatEvictSupport;
 import io.github.atengk.solid.system.api.service.RemoteExtensionService;
@@ -265,6 +267,14 @@ public class ExtMemberStorageAutoConfiguration {
     }
 
     @Bean
+    @ConditionalOnMissingBean
+    public MemberSocialLoginHelper memberSocialLoginHelper(
+            ObjectProvider<SocialAuthTemplate> socialAuthTemplateProvider
+    ) {
+        return new MemberSocialLoginHelper(socialAuthTemplateProvider);
+    }
+
+    @Bean
     @ConditionalOnMissingBean(RemoteMemberAuthService.class)
     public RemoteMemberAuthServiceImpl remoteMemberAuthService(
             ExtMemberUserMapper userMapper,
@@ -274,7 +284,8 @@ public class ExtMemberStorageAutoConfiguration {
             ObjectProvider<WechatMpTemplate> wechatMpTemplateProvider,
             SolidExtMemberProperties properties,
             Environment environment,
-            ObjectProvider<TransactionTemplate> transactionTemplateProvider
+            ObjectProvider<TransactionTemplate> transactionTemplateProvider,
+            MemberSocialLoginHelper socialLoginHelper
     ) {
         return new RemoteMemberAuthServiceImpl(
                 userMapper,
@@ -284,7 +295,8 @@ public class ExtMemberStorageAutoConfiguration {
                 wechatMpTemplateProvider,
                 properties,
                 environment,
-                transactionTemplateProvider.getIfAvailable()
+                transactionTemplateProvider.getIfAvailable(),
+                socialLoginHelper
         );
     }
 

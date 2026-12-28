@@ -32,4 +32,9 @@ public class MockLoginRequest {
      * 可选终端小程序 AppID
      */
     private String appId;
+
+    /**
+     * 可选客户端设备类型（优先于 {@code X-App-Platform} 请求头与端点默认值 {@code MOCK}）
+     */
+    private String deviceType;
 }

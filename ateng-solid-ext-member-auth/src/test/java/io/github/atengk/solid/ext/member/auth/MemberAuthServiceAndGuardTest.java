@@ -4,6 +4,7 @@ import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.sms.properties.SmsProperties;
 import io.github.atengk.boot.sms.properties.SmsSandboxProperties;
 import io.github.atengk.boot.sms.template.SmsTemplate;
+import io.github.atengk.solid.ext.member.api.command.SmsMemberLoginCommand;
 import io.github.atengk.solid.ext.member.api.dto.MemberBootConfigDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberLoginResultDTO;
 import io.github.atengk.solid.ext.member.api.enums.MemberSmsScene;
@@ -13,17 +14,21 @@ import io.github.atengk.solid.ext.member.api.result.ExtMemberResultCode;
 import io.github.atengk.solid.ext.member.api.service.RemoteMemberAuthService;
 import io.github.atengk.solid.ext.member.api.store.MemberSmsOtpStore;
 import io.github.atengk.solid.ext.member.auth.guard.ExtMemberAuthProdFailFastGuard;
+import io.github.atengk.solid.ext.member.auth.request.AppleLoginRequest;
 import io.github.atengk.solid.ext.member.auth.request.SmsLoginRequest;
 import io.github.atengk.solid.ext.member.auth.request.SmsSendRequest;
+import io.github.atengk.solid.ext.member.auth.request.WxAppLoginRequest;
 import io.github.atengk.solid.ext.member.auth.sender.MemberSmsSender;
 import io.github.atengk.solid.ext.member.auth.service.MemberSessionService;
 import io.github.atengk.solid.ext.member.auth.service.MemberSmsAuthService;
 import io.github.atengk.solid.ext.member.auth.store.InMemoryMemberSmsOtpStore;
 import io.github.atengk.solid.ext.member.auth.store.RedisMemberSmsOtpStore;
+import io.github.atengk.solid.ext.member.auth.support.MemberDeviceTypeResolver;
 import io.github.atengk.solid.ext.member.auth.vo.MemberLoginVO;
 import io.github.atengk.solid.ext.member.auth.vo.MemberSmsSendVO;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -235,6 +240,61 @@ class MemberAuthServiceAndGuardTest {
         // 全合规配置放行
         assertThatCode(() -> runGuard(smsProps, prodEnv, validSmsFactory(validSmsProperties()), redisOtpStore()))
                 .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("统一设备类型推导、新登录请求体敏感字段脱敏与短信登录平台头透传")
+    void shouldResolveDeviceTypesExcludeSecretsAndForwardSmsPlatform() {
+        assertThat(MemberDeviceTypeResolver.resolve(" custom-pad ", "IOS", MemberDeviceTypeResolver.DEFAULT_MOBILE_APP))
+                .isEqualTo("CUSTOM-PAD");
+        assertThat(MemberDeviceTypeResolver.resolve(null, "android", MemberDeviceTypeResolver.DEFAULT_MOBILE_APP))
+                .isEqualTo("APP-ANDROID");
+        assertThat(MemberDeviceTypeResolver.resolve(" ", "IOS", MemberDeviceTypeResolver.DEFAULT_H5))
+                .isEqualTo("APP-IOS");
+        assertThat(MemberDeviceTypeResolver.resolve(null, "HARMONY", MemberDeviceTypeResolver.DEFAULT_MOBILE_APP))
+                .isEqualTo("MOBILE-APP");
+        assertThat(MemberDeviceTypeResolver.resolve(null, null, MemberDeviceTypeResolver.DEFAULT_MOCK))
+                .isEqualTo("MOCK");
+        assertThat(MemberSessionService.TERMINAL_EXTRA_LOGIN_AT_EPOCH_SEC).isEqualTo("loginAtEpochSec");
+
+        WxAppLoginRequest wxAppReq = new WxAppLoginRequest();
+        wxAppReq.setCode("secret-code-123");
+        assertThat(wxAppReq.toString()).doesNotContain("secret-code-123");
+
+        AppleLoginRequest appleReq = new AppleLoginRequest();
+        appleReq.setIdentityToken("secret-id-token");
+        appleReq.setAuthorizationCode("secret-auth-code");
+        appleReq.setRawNonce("secret-raw-nonce");
+        appleReq.setNonce("secret-nonce");
+        assertThat(appleReq.toString())
+                .doesNotContain("secret-id-token")
+                .doesNotContain("secret-auth-code")
+                .doesNotContain("secret-raw-nonce")
+                .doesNotContain("secret-nonce");
+
+        SolidExtMemberProperties props = new SolidExtMemberProperties();
+        props.setEnabled(true);
+        props.getSms().setEnabled(true);
+        InMemoryMemberSmsOtpStore store = new InMemoryMemberSmsOtpStore(100);
+        store.issueCode(7L, MemberSmsScene.LOGIN, "13800138099", "127.0.0.1", "654321", props);
+        RemoteMemberAuthService remoteAuth = mock(RemoteMemberAuthService.class);
+        when(remoteAuth.resolveBootConfig(any())).thenReturn(MemberBootConfigDTO.builder().effectiveTenantId(7L).build());
+        when(remoteAuth.loginOrRegisterBySms(any())).thenReturn(MemberLoginResultDTO.builder().tenantId(7L).memberId(88L).build());
+        MemberSessionService sessionService = mock(MemberSessionService.class);
+        when(sessionService.issueAppSession(any(), any())).thenReturn(MemberLoginVO.builder().tokenValue("tk-sms").build());
+
+        MemberSmsAuthService smsAuthService = new MemberSmsAuthService(
+                props, new MockEnvironment(), store, mock(ObjectProvider.class), remoteAuth, sessionService);
+        SmsLoginRequest loginReq = new SmsLoginRequest();
+        loginReq.setPhone("13800138099");
+        loginReq.setCode("654321");
+
+        smsAuthService.loginBySms(loginReq, "app-1", "MOBILE_APP", null, "7", "IOS", "10.0.0.1");
+        ArgumentCaptor<SmsMemberLoginCommand> cmdCaptor = ArgumentCaptor.forClass(SmsMemberLoginCommand.class);
+        org.mockito.Mockito.verify(remoteAuth).loginOrRegisterBySms(cmdCaptor.capture());
+        assertThat(cmdCaptor.getValue().getClientAppId()).isEqualTo("app-1");
+        assertThat(cmdCaptor.getValue().getClientChannel()).isEqualTo("MOBILE_APP");
+        assertThat(cmdCaptor.getValue().getDeviceType()).isEqualTo("APP-IOS");
     }
 
     private static void runGuard(

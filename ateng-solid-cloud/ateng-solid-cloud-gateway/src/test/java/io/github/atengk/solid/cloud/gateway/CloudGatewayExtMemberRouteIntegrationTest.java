@@ -164,6 +164,21 @@ class CloudGatewayExtMemberRouteIntegrationTest {
         JsonNode adminAnonEcho = objectMapper.readTree(adminAnonRes.getResponseBody());
         assertThat(adminAnonEcho.path("service").asText()).isEqualTo(AUTH_SERVICE_ID);
         assertThat(adminAnonEcho.path("tenantId").asText()).isEmpty();
+
+        // 4. 微信 App 与 Apple 原生登录匿名访问放行至 cloud-auth 并透传 X-Tenant-Id + SA-SAME-TOKEN
+        for (String loginPath : List.of("/app/auth/wx-app/login", "/app/auth/apple/login")) {
+            EntityExchangeResult<byte[]> nativeRes = webTestClient.post()
+                    .uri(loginPath)
+                    .header(TENANT_HEADER, "2001")
+                    .exchange()
+                    .expectStatus().isOk()
+                    .expectBody().returnResult();
+            JsonNode nativeEcho = objectMapper.readTree(nativeRes.getResponseBody());
+            assertThat(nativeEcho.path("service").asText()).isEqualTo(AUTH_SERVICE_ID);
+            assertThat(nativeEcho.path("path").asText()).isEqualTo(loginPath);
+            assertThat(nativeEcho.path("tenantId").asText()).isEqualTo("2001");
+            assertThat(SaSameUtil.isValid(nativeEcho.path("sameToken").asText())).isTrue();
+        }
     }
 
     @Test

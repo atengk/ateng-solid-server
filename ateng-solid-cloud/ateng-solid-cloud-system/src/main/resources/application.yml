@@ -256,6 +256,10 @@ ateng:
           - phoneCode
           - sessionKey
           - secretConfigJson
+          - identityToken
+          - authorizationCode
+          - applePrivateKeyPem
+          - revokeToken
           # === EXT:MALL_CFG:START ===
           - receiverPhone
           - clientOrderToken

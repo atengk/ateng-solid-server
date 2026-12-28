@@ -1,6 +1,9 @@
 package io.github.atengk.solid.ext.member.api;
 
+import io.github.atengk.solid.ext.member.api.command.AppleLoginCommand;
+import io.github.atengk.solid.ext.member.api.command.WechatAppLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.WechatMpLoginCommand;
+import io.github.atengk.solid.ext.member.api.dto.MemberBootConfigDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberSummaryDTO;
 import io.github.atengk.solid.ext.member.api.enums.MemberSmsScene;
 import io.github.atengk.solid.ext.member.api.properties.SolidExtMemberProperties;
@@ -116,5 +119,35 @@ class MemberApiContractUnitTest {
                 .phone("13800138000")
                 .build();
         assertThat(summary.toString()).doesNotContain("13800138000");
+
+        WechatAppLoginCommand wxAppCmd = WechatAppLoginCommand.builder()
+                .appId("wx-open-app-01")
+                .code("secret-wx-app-code")
+                .deviceType("APP-ANDROID")
+                .build();
+        assertThat(wxAppCmd.toString()).doesNotContain("secret-wx-app-code");
+
+        AppleLoginCommand appleCmd = AppleLoginCommand.builder()
+                .appId("com.example.solid")
+                .identityToken("secret-apple-id-token")
+                .authorizationCode("secret-apple-auth-code")
+                .rawNonce("secret-raw-nonce")
+                .nonce("secret-hashed-nonce")
+                .nickname("Apple测试昵称")
+                .build();
+        assertThat(appleCmd.toString())
+                .doesNotContain("secret-apple-id-token")
+                .doesNotContain("secret-apple-auth-code")
+                .doesNotContain("secret-raw-nonce")
+                .doesNotContain("secret-hashed-nonce");
+
+        MemberBootConfigDTO bootCfg = MemberBootConfigDTO.builder()
+                .wechatMpEnabled(false)
+                .wechatAppEnabled(true)
+                .appleLoginEnabled(true)
+                .build();
+        assertThat(bootCfg.isWechatMpEnabled()).isFalse();
+        assertThat(bootCfg.isWechatAppEnabled()).isTrue();
+        assertThat(bootCfg.isAppleLoginEnabled()).isTrue();
     }
 }

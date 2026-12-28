@@ -5,9 +5,11 @@ import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
 import io.github.atengk.solid.cloud.system.facade.RemoteMemberAuthDubboFacade;
 import io.github.atengk.solid.cloud.system.facade.RemoteMemberDubboFacade;
+import io.github.atengk.solid.ext.member.api.command.AppleLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.MockMemberLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.ResolveMemberBootConfigCommand;
 import io.github.atengk.solid.ext.member.api.command.SmsMemberLoginCommand;
+import io.github.atengk.solid.ext.member.api.command.WechatAppLoginCommand;
 import io.github.atengk.solid.ext.member.api.command.WechatMpLoginCommand;
 import io.github.atengk.solid.ext.member.api.dto.MemberBootConfigDTO;
 import io.github.atengk.solid.ext.member.api.dto.MemberIdentityDTO;
@@ -49,7 +51,7 @@ import static org.mockito.Mockito.when;
 class RemoteMemberDubboFacadesTest {
 
     @Test
-    @DisplayName("双 Dubbo 门面应标注 @DubboService 并 1:1 透传全部 4+5 个方法")
+    @DisplayName("双 Dubbo 门面应标注 @DubboService 并 1:1 透传全部 4+7 个方法")
     void shouldDelegateAllMethodsOneToOne() {
         assertThat(RemoteMemberDubboFacade.class.isAnnotationPresent(DubboService.class)).isTrue();
         assertThat(RemoteMemberAuthDubboFacade.class.isAnnotationPresent(DubboService.class)).isTrue();
@@ -89,6 +91,8 @@ class RemoteMemberDubboFacadesTest {
 
         ResolveMemberBootConfigCommand bootCmd = ResolveMemberBootConfigCommand.builder().requestedTenantId("1").build();
         WechatMpLoginCommand wxCmd = WechatMpLoginCommand.builder().mpAppId("wx-1").jsCode("jc").build();
+        WechatAppLoginCommand wxAppCmd = WechatAppLoginCommand.builder().appId("wx-app-1").code("c1").build();
+        AppleLoginCommand appleCmd = AppleLoginCommand.builder().appId("com.solid.app").identityToken("it-1").build();
         SmsMemberLoginCommand smsCmd = SmsMemberLoginCommand.builder().requestedTenantId("1").phone("13800138000").build();
         MockMemberLoginCommand mockCmd = MockMemberLoginCommand.builder().requestedTenantId("1").build();
         MemberBootConfigDTO bootCfg = MemberBootConfigDTO.builder().effectiveTenantId(1L).build();
@@ -96,17 +100,23 @@ class RemoteMemberDubboFacadesTest {
 
         when(authDelegate.resolveBootConfig(bootCmd)).thenReturn(bootCfg);
         when(authDelegate.loginByWechatMp(wxCmd)).thenReturn(loginRes);
+        when(authDelegate.loginByWechatApp(wxAppCmd)).thenReturn(loginRes);
+        when(authDelegate.loginByApple(appleCmd)).thenReturn(loginRes);
         when(authDelegate.loginOrRegisterBySms(smsCmd)).thenReturn(loginRes);
         when(authDelegate.isPhoneDisabled(1L, "13800138000")).thenReturn(true);
         when(authDelegate.loginByMock(mockCmd)).thenReturn(loginRes);
 
         assertThat(authFacade.resolveBootConfig(bootCmd)).isSameAs(bootCfg);
         assertThat(authFacade.loginByWechatMp(wxCmd)).isSameAs(loginRes);
+        assertThat(authFacade.loginByWechatApp(wxAppCmd)).isSameAs(loginRes);
+        assertThat(authFacade.loginByApple(appleCmd)).isSameAs(loginRes);
         assertThat(authFacade.loginOrRegisterBySms(smsCmd)).isSameAs(loginRes);
         assertThat(authFacade.isPhoneDisabled(1L, "13800138000")).isTrue();
         assertThat(authFacade.loginByMock(mockCmd)).isSameAs(loginRes);
         verify(authDelegate).resolveBootConfig(bootCmd);
         verify(authDelegate).loginByWechatMp(wxCmd);
+        verify(authDelegate).loginByWechatApp(wxAppCmd);
+        verify(authDelegate).loginByApple(appleCmd);
         verify(authDelegate).loginOrRegisterBySms(smsCmd);
         verify(authDelegate).isPhoneDisabled(1L, "13800138000");
         verify(authDelegate).loginByMock(mockCmd);
@@ -154,6 +164,14 @@ class RemoteMemberDubboFacadesTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting(ex -> ((BusinessException) ex).getCode())
                     .isEqualTo(CommonResultCode.SERVICE_UNAVAILABLE.getCode());
+            assertThatThrownBy(() -> authFacade.loginByWechatApp(new WechatAppLoginCommand()))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(ex -> ((BusinessException) ex).getCode())
+                    .isEqualTo(CommonResultCode.SERVICE_UNAVAILABLE.getCode());
+            assertThatThrownBy(() -> authFacade.loginByApple(new AppleLoginCommand()))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(ex -> ((BusinessException) ex).getCode())
+                    .isEqualTo(CommonResultCode.SERVICE_UNAVAILABLE.getCode());
         }
     }
 
@@ -178,6 +196,8 @@ class RemoteMemberDubboFacadesTest {
             assertThat(ps.getProperty("ateng.boot.satoken.tenant.allow-anonymous-header")).isEqualTo(false);
             assertThat(ps.getProperty("ateng.boot.satoken.tenant.allow-anonymous-header-paths[0]")).isEqualTo("/app/**");
             assertThat(ps.getProperty("ateng.boot.satoken.interceptor.login-type-routes.app[0]")).isEqualTo("/app/**");
+            String raw = Files.readString(path, StandardCharsets.UTF_8);
+            assertThat(raw).contains("identityToken", "authorizationCode", "applePrivateKeyPem", "revokeToken");
         }
     }
 

@@ -91,6 +91,8 @@ class GatewayYamlBaselineTest {
                 "/app/auth/boot-config",
                 "/app/auth/tenants",
                 "/app/auth/wx-mp/login",
+                "/app/auth/wx-app/login",
+                "/app/auth/apple/login",
                 "/app/auth/sms/send",
                 "/app/auth/sms/login",
                 "/app/auth/mock/login",
