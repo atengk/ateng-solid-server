@@ -1,8 +1,11 @@
 package io.github.atengk.solid.ext.member.storage.entity;
 
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
+import io.github.atengk.boot.mybatisplus.annotation.FieldEncrypt;
 import io.github.atengk.boot.mybatisplus.entity.BaseEntity;
 import io.github.atengk.boot.mybatisplus.entity.TenantAware;
+import io.github.atengk.boot.mybatisplus.handler.StrictEncryptTypeHandler;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -20,8 +23,8 @@ import java.time.LocalDateTime;
 @Getter
 @Setter
 @NoArgsConstructor
-@ToString(callSuper = true)
-@TableName("ext_member_identity")
+@ToString(callSuper = true, exclude = {"revokeToken"})
+@TableName(value = "ext_member_identity", autoResultMap = true)
 public class ExtMemberIdentity extends BaseEntity implements TenantAware<Long> {
 
     @Serial
@@ -66,4 +69,11 @@ public class ExtMemberIdentity extends BaseEntity implements TenantAware<Long> {
      * 最近经该身份登录时间
      */
     private LocalDateTime lastLoginTime;
+
+    /**
+     * Apple 注销吊销专用加密刷新令牌（仅限 Apple refresh_token，严禁存放微信 session_key）
+     */
+    @FieldEncrypt(failOnDecryptError = true)
+    @TableField(typeHandler = StrictEncryptTypeHandler.class)
+    private String revokeToken;
 }

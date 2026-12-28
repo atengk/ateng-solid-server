@@ -141,6 +141,8 @@ class PayCommonSpiTest {
             assertThat(closeResult.status()).isNull();
             assertThat(service.refund(null).available()).isFalse();
             assertThat(service.queryRefund(null).available()).isFalse();
+            assertThat(service.listAvailableChannels(1L)).isEmpty();
+            assertThat(service.listAvailableChannels(1L, "m1")).isEmpty();
         });
 
         contextRunner
@@ -180,6 +182,8 @@ class PayCommonSpiTest {
                     PayGatewayService service = context.getBean(PayGatewayService.class);
                     assertThat(service).isNotInstanceOf(NoopPayGatewayService.class);
                     assertThat(service.isAvailable()).isTrue();
+                    assertThat(service.listAvailableChannels(1L)).isEmpty();
+                    assertThat(service.listAvailableChannels(1L, "m1")).isEmpty();
                 });
     }
 }

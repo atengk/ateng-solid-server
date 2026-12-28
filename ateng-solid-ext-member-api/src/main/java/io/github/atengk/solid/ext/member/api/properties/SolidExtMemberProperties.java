@@ -62,6 +62,21 @@ public class SolidExtMemberProperties implements InitializingBean {
     private Avatar avatar = new Avatar();
 
     /**
+     * 纯三方未绑手机会员注销近期重认证窗口，默认 15 分钟
+     */
+    private Duration accountDeleteReauthWindow = Duration.ofMinutes(15);
+
+    /**
+     * 仅供非生产联调/E2E 使用的微信开放平台基址覆写（生产环境强熔断禁止配置）
+     */
+    private String wechatOpenBaseUrl = "";
+
+    /**
+     * 仅供非生产联调/E2E 使用的 Sign in with Apple 端点覆写配置（生产环境强熔断禁止非默认端点与明文 HTTP）
+     */
+    private Apple apple = new Apple();
+
+    /**
      * 返回用于 Sa-Token {@code timeout} 参数的秒数（须为正整数）。
      *
      * @return 令牌绝对有效秒数
@@ -96,6 +111,14 @@ public class SolidExtMemberProperties implements InitializingBean {
         sms.validate();
         if (avatar == null || avatar.getMaxSizeBytes() <= 0) {
             throw new IllegalArgumentException("ateng.solid.ext.member.avatar.max-size-bytes 必须大于 0");
+        }
+        if (accountDeleteReauthWindow == null
+                || accountDeleteReauthWindow.isZero()
+                || accountDeleteReauthWindow.isNegative()) {
+            throw new IllegalArgumentException("ateng.solid.ext.member.account-delete-reauth-window 必须为正数时长");
+        }
+        if (apple == null) {
+            throw new IllegalArgumentException("ateng.solid.ext.member.apple 配置块不能为空");
         }
     }
 
@@ -237,5 +260,37 @@ public class SolidExtMemberProperties implements InitializingBean {
          * 单个头像文件最大字节数，默认 2MB（2097152 字节）
          */
         private long maxSizeBytes = DEFAULT_AVATAR_MAX_SIZE_BYTES;
+    }
+
+    /**
+     * 仅供非生产联调与 E2E 使用的 Sign in with Apple 协议端点覆写配置。
+     */
+    @Data
+    public static class Apple {
+
+        /**
+         * 可选 Issuer URI 覆写（留空回退 Apple 官方默认值）
+         */
+        private String issuerUri = "";
+
+        /**
+         * 可选 JWKS URI 覆写（留空回退 Apple 官方默认值）
+         */
+        private String jwksUri = "";
+
+        /**
+         * 可选 Token URI 覆写（留空回退 Apple 官方默认值）
+         */
+        private String tokenUri = "";
+
+        /**
+         * 可选 Revocation URI 覆写（留空回退 Apple 官方默认值）
+         */
+        private String revocationUri = "";
+
+        /**
+         * 非生产环境是否允许明文 HTTP 端点（生产环境必须保持 {@code false}）
+         */
+        private boolean allowInsecureHttp = false;
     }
 }

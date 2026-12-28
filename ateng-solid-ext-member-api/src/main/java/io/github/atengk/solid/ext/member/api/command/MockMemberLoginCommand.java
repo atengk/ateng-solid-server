@@ -35,6 +35,16 @@ public class MockMemberLoginCommand implements Serializable {
     private String mpAppId;
 
     /**
+     * 通用多端客户端 AppID（来源于请求头 {@code X-Client-App-Id}，可空）
+     */
+    private String clientAppId;
+
+    /**
+     * 通用多端客户端渠道类型（来源于请求头 {@code X-Client-Channel}，缺省按 {@code MOBILE_APP}）
+     */
+    private String clientChannel;
+
+    /**
      * 可选模拟手机号（缺省由服务端填确定性演示值）
      */
     @ToString.Exclude

@@ -30,6 +30,16 @@ public class SmsMemberLoginCommand implements Serializable {
     private String requestedTenantId;
 
     /**
+     * 通用多端客户端 AppID（来源于请求头 {@code X-Client-App-Id}，可空）
+     */
+    private String clientAppId;
+
+    /**
+     * 通用多端客户端渠道类型（来源于请求头 {@code X-Client-Channel}，缺省按 {@code MOBILE_APP}）
+     */
+    private String clientChannel;
+
+    /**
      * 经短信验证码核销通过后的归一化手机号
      */
     @ToString.Exclude

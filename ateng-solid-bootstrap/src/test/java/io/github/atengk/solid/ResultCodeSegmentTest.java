@@ -244,7 +244,7 @@ class ResultCodeSegmentTest {
             if (belongsToExtMember) {
                 assertSegment(constants, memberMin, memberMax);
                 if ("ExtMemberResultCode".equals(clazz.getSimpleName())) {
-                    assertThat(constants).hasSize(23);
+                    assertThat(constants).hasSize(34);
                 }
             } else {
                 for (IResultCode item : constants) {

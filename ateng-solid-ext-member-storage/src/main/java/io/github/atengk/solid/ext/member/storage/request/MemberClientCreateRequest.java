@@ -23,7 +23,7 @@ public class MemberClientCreateRequest implements Serializable {
     private static final long serialVersionUID = 1L;
 
     /**
-     * 渠道类型（首期仅支持 WECHAT_MP，创建后不可变）
+     * 渠道类型（支持 WECHAT_MP / WECHAT_APP / APPLE / MOBILE_APP，创建后不可变）
      */
     @NotBlank(message = "渠道类型不能为空")
     @Size(max = 32, message = "渠道类型长度不能超过 32")
@@ -44,11 +44,30 @@ public class MemberClientCreateRequest implements Serializable {
     private String appId;
 
     /**
-     * 终端应用密钥（新增必填，加密落库）
+     * 终端应用密钥（WECHAT_MP / WECHAT_APP 新增必填，加密落库）
      */
     @ToString.Exclude
     @Size(max = 256, message = "AppSecret 长度不能超过 256")
     private String appSecret;
+
+    /**
+     * Apple 团队 ID（仅 APPLE 渠道使用，与 keyId/privateKeyPem 需全空或全填）
+     */
+    @Size(max = 64, message = "Apple Team ID 长度不能超过 64")
+    private String appleTeamId;
+
+    /**
+     * Apple 私钥 Key ID（仅 APPLE 渠道使用，与 teamId/privateKeyPem 需全空或全填）
+     */
+    @Size(max = 64, message = "Apple Key ID 长度不能超过 64")
+    private String appleKeyId;
+
+    /**
+     * Apple .p8 私钥 PEM 原文（仅写加密落库，永不明文回显，排除出 toString）
+     */
+    @ToString.Exclude
+    @Size(max = 4096, message = "Apple 私钥长度不能超过 4096")
+    private String applePrivateKeyPem;
 
     /**
      * 非敏感公开配置 JSON（可选）

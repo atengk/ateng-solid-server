@@ -44,6 +44,11 @@ public class ExtMemberEnvironmentPostProcessor implements EnvironmentPostProcess
     public static final String SHARED_MESSAGING_DEFAULTS_PROPERTY_SOURCE_NAME = "atengSolidSharedMessagingDefaults";
 
     /**
+     * 共享社交底座低优先级默认属性源名称（与 {@code ExtAuthSocialEnvironmentPostProcessor} 对称共用）
+     */
+    public static final String SHARED_SOCIAL_DEFAULTS_PROPERTY_SOURCE_NAME = "atengSolidSharedSocialDefaults";
+
+    /**
      * 执行优先级（紧随 {@code ExtMessageEnvironmentPostProcessor} 之后执行）
      */
     public static final int ORDER = Ordered.LOWEST_PRECEDENCE - 18;
@@ -70,6 +75,12 @@ public class ExtMemberEnvironmentPostProcessor implements EnvironmentPostProcess
     static final String BOOT_SMS_ENABLED_KEY = "ateng.boot.sms.enabled";
     static final String BOOT_MAIL_ENABLED_KEY = "ateng.boot.mail.enabled";
     static final String BOOT_NOTIFICATION_ENABLED_KEY = "ateng.boot.notification.enabled";
+
+    static final String AUTH_SOCIAL_ENABLED_KEY = "ateng.solid.ext.auth-social.enabled";
+    static final String LEGACY_SOLID_SOCIAL_BOOT_ENABLED_KEY = "SOLID_SOCIAL_BOOT_ENABLED";
+    static final String BOOT_SOCIAL_ENABLED_KEY = "ateng.boot.social.enabled";
+    static final String BOOT_SOCIAL_CONTROLLER_ENABLED_KEY = "ateng.boot.social.controller.enabled";
+    static final String BOOT_SOCIAL_SESSION_AUTO_ISSUE_KEY = "ateng.boot.social.session.auto-issue";
 
     @Override
     public int getOrder() {
@@ -119,6 +130,16 @@ public class ExtMemberEnvironmentPostProcessor implements EnvironmentPostProcess
         messagingDefaults.put(BOOT_MAIL_ENABLED_KEY, otpMailOn || msgOn || hasStaticMail);
         messagingDefaults.put(BOOT_NOTIFICATION_ENABLED_KEY, msgOn);
         propertySources.addLast(new MapPropertySource(SHARED_MESSAGING_DEFAULTS_PROPERTY_SOURCE_NAME, messagingDefaults));
+
+        // 3. 对称更新共享社交底座默认属性源（ext-member || ext-auth-social，压制 matchIfMissing=true 并默认关闭高危开关）
+        boolean authSocialEnabled = isTrue(environment, AUTH_SOCIAL_ENABLED_KEY);
+        boolean legacySocialBootOn = isRawEnvTrue(environment, LEGACY_SOLID_SOCIAL_BOOT_ENABLED_KEY);
+        propertySources.remove(SHARED_SOCIAL_DEFAULTS_PROPERTY_SOURCE_NAME);
+        Map<String, Object> socialDefaults = new LinkedHashMap<>(4);
+        socialDefaults.put(BOOT_SOCIAL_ENABLED_KEY, memberEnabled || authSocialEnabled || legacySocialBootOn);
+        socialDefaults.put(BOOT_SOCIAL_CONTROLLER_ENABLED_KEY, false);
+        socialDefaults.put(BOOT_SOCIAL_SESSION_AUTO_ISSUE_KEY, false);
+        propertySources.addLast(new MapPropertySource(SHARED_SOCIAL_DEFAULTS_PROPERTY_SOURCE_NAME, socialDefaults));
     }
 
     private static String resolveRedisKeyPrefix(ConfigurableEnvironment environment) {

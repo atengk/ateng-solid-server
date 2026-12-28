@@ -253,11 +253,90 @@ class RemoteMemberAuthAndRoutingTest {
         assertThat(openId1).isNotEqualTo(openId2);
     }
 
+    @Test
+    @DisplayName("多端请求头归一、独立态禁回落平台共享凭据与 MOBILE_APP 下 wechatMpEnabled=false")
+    void shouldRouteMultiClientHeadersAndEnforceStandaloneCredentialBoundary() {
+        ExtMemberClientMapper clientMapper = mock(ExtMemberClientMapper.class);
+        SolidTenantProperties tenantProps = new SolidTenantProperties();
+        tenantProps.setEnabled(true);
+        RemoteTenantService tenantService = mock(RemoteTenantService.class);
+        RemoteExtensionService extService = mock(RemoteExtensionService.class);
+        when(tenantService.isTenantAvailable(2001L)).thenReturn(true);
+        when(tenantService.getTenantById(2001L)).thenReturn(TenantAuthDTO.builder().tenantId(2001L).tenantName("独立品牌店").build());
+        when(extService.resolveTenantGrantedExtensions(2001L, List.of("member"))).thenReturn(List.of("member"));
+        when(extService.resolveTenantGrantedExtensions(2001L, List.of("mall"))).thenReturn(List.of());
+
+        MemberTenantRouteResolver resolver = new MemberTenantRouteResolver(
+                clientMapper,
+                providerOf(tenantProps),
+                providerOf(tenantService),
+                providerOf(extService),
+                streamProviderOf(mock(SolidExtensionDescriptor.class))
+        );
+
+        // 1. 非法渠道头拒绝 -> 127012
+        assertThatThrownBy(() -> resolver.resolve("brand-app-1", "UNKNOWN_CH", null, null, false))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(ExtMemberResultCode.CLIENT_CONFIG_INVALID.getCode());
+
+        // 2. X-Client-App-Id 缺省渠道默认按 MOBILE_APP 解析并锁定 STANDALONE
+        ExtMemberClient standaloneMobile = buildClient(2001L, MemberCryptoSupport.CHANNEL_MOBILE_APP, "brand-app-1", 0, 0);
+        when(clientMapper.selectOne(any())).thenReturn(standaloneMobile);
+        MemberTenantRouteResolver.ResolvedRoute standaloneRoute = resolver.resolve("brand-app-1", null, null, null, false);
+        assertThat(standaloneRoute.effectiveTenantId()).isEqualTo(2001L);
+        assertThat(standaloneRoute.clientMode()).isEqualTo(MemberCryptoSupport.CLIENT_MODE_STANDALONE);
+
+        RemoteMemberAuthServiceImpl authService = new RemoteMemberAuthServiceImpl(
+                mock(ExtMemberUserMapper.class),
+                mock(ExtMemberIdentityMapper.class),
+                resolver,
+                null,
+                null,
+                new SolidExtMemberProperties(),
+                new MockEnvironment(),
+                null
+        );
+        MemberBootConfigDTO bootCfg = authService.resolveBootConfig(
+                ResolveMemberBootConfigCommand.builder().clientAppId("brand-app-1").build()
+        );
+        assertThat(bootCfg.isWechatMpEnabled()).isFalse();
+
+        // 3. STANDALONE 态未显式传 appId 时严禁回落平台租户 0 共享凭据
+        when(clientMapper.selectOne(any())).thenReturn(null);
+        assertThat(resolver.findActiveCredentialClient(standaloneRoute, MemberCryptoSupport.CHANNEL_WECHAT_APP, null)).isNull();
+        verify(clientMapper, times(2)).selectOne(any());
+
+        // 4. STANDALONE 态显式引用平台共享凭据必须拒绝 -> 127008
+        ExtMemberClient platformSharedWxApp = buildClient(0L, MemberCryptoSupport.CHANNEL_WECHAT_APP, "wx-shared-app", 1, 0);
+        when(clientMapper.selectOne(any())).thenReturn(platformSharedWxApp);
+        assertThatThrownBy(() -> resolver.resolve("brand-app-1", "MOBILE_APP", null, null, false))
+                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> resolver.findActiveCredentialClient(standaloneRoute, MemberCryptoSupport.CHANNEL_WECHAT_APP, "wx-shared-app"))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(ExtMemberResultCode.CLIENT_TENANT_MISMATCH.getCode());
+
+        // 5. PLATFORM_AGGREGATED 态在租户 2001 无私有凭据时允许回落平台共享凭据
+        MemberTenantRouteResolver.ResolvedRoute aggregatedRoute = new MemberTenantRouteResolver.ResolvedRoute(
+                true, 2001L, "门店", buildClient(0L, MemberCryptoSupport.CHANNEL_MOBILE_APP, "agg-app", 1, 0),
+                MemberCryptoSupport.CLIENT_MODE_PLATFORM_AGGREGATED
+        );
+        when(clientMapper.selectOne(any())).thenReturn(null).thenReturn(platformSharedWxApp);
+        ExtMemberClient resolvedShared =
+                resolver.findActiveCredentialClient(aggregatedRoute, MemberCryptoSupport.CHANNEL_WECHAT_APP, null);
+        assertThat(resolvedShared).isSameAs(platformSharedWxApp);
+    }
+
     private static ExtMemberClient buildClient(Long tenantId, String appId, int shared, int status) {
+        return buildClient(tenantId, MemberCryptoSupport.CHANNEL_WECHAT_MP, appId, shared, status);
+    }
+
+    private static ExtMemberClient buildClient(Long tenantId, String channelType, String appId, int shared, int status) {
         ExtMemberClient c = new ExtMemberClient();
         c.setId(1L);
         c.setTenantId(tenantId);
-        c.setChannelType(MemberCryptoSupport.CHANNEL_WECHAT_MP);
+        c.setChannelType(channelType);
         c.setAppId(appId);
         c.setPlatformShared(shared);
         c.setStatus(status);

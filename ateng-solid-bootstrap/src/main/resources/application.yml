@@ -422,8 +422,8 @@ ateng:
           enabled: ${SOLID_EXT_JOB_LOCAL_CLUSTER_SYNC_ENABLED:true}
     # === EXT:JOB_LOCAL_CFG:END ===
     # === EXT:AUTH_SOCIAL_CFG:START ===
-    social:
-      enabled: ${SOLID_SOCIAL_BOOT_ENABLED:false}
+    # ateng.boot.social.enabled 由 ExtAuthSocial / ExtMember EnvironmentPostProcessor
+    # 联合自动推导（默认全关，向下兼容显式 SOLID_SOCIAL_BOOT_ENABLED=true 及显式 YAML/环境变量覆盖）
     # === EXT:AUTH_SOCIAL_CFG:END ===
     # === EXT:AUTH_MFA_CFG:START ===
     mfa:

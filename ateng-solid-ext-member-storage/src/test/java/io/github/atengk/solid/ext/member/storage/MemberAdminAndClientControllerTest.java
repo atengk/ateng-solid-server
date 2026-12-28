@@ -7,6 +7,7 @@ import io.github.atengk.boot.satoken.annotation.Anonymous;
 import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.satoken.util.LoginHelper;
+import io.github.atengk.boot.social.factory.SocialAppFactory;
 import io.github.atengk.boot.wechat.mp.model.WechatMpQrCodeResult;
 import io.github.atengk.boot.wechat.mp.template.WechatMpTemplate;
 import io.github.atengk.solid.common.constant.SolidConstants;
@@ -183,5 +184,131 @@ class MemberAdminAndClientControllerTest {
         ResponseEntity<byte[]> response = controller.qrcode(55L, qrReq);
         assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.IMAGE_PNG);
         assertThat(response.getBody()).isEqualTo(png);
+    }
+
+    @Test
+    @DisplayName("四渠道治理：Apple 三件套全空/全填/留空保留/半成品拦截、MOBILE_APP 零密钥、非 WECHAT_MP 禁探活与二维码及社交驱逐")
+    void shouldGovernFourClientChannelsAndEvictSocialHttpClient() {
+        ExtMemberClientMapper clientMapper = mock(ExtMemberClientMapper.class);
+        ExtMemberIdentityMapper identityMapper = mock(ExtMemberIdentityMapper.class);
+        WechatMpTemplate template = mock(WechatMpTemplate.class);
+        SocialAppFactory socialAppFactory = mock(SocialAppFactory.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<WechatMpTemplate> templateProvider = mock(ObjectProvider.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<SocialAppFactory> socialFactoryProvider = mock(ObjectProvider.class);
+        when(templateProvider.getIfAvailable()).thenReturn(template);
+        when(socialFactoryProvider.getIfAvailable()).thenReturn(socialAppFactory);
+        MemberWechatEvictSupport evictSupport = new MemberWechatEvictSupport(templateProvider, socialFactoryProvider);
+        MemberClientAdminService clientService =
+                new MemberClientAdminService(clientMapper, identityMapper, evictSupport, templateProvider, null);
+
+        TenantContextHolder.setTenantId(0L);
+        when(clientMapper.selectCount(any())).thenReturn(0L);
+
+        // 1. Apple 半成品提交 -> 127012
+        MemberClientCreateRequest partialApple = new MemberClientCreateRequest();
+        partialApple.setChannelType("APPLE");
+        partialApple.setClientName("Apple 半成品");
+        partialApple.setAppId("com.ateng.partial");
+        partialApple.setAppleTeamId("TEAM000001");
+        assertThatThrownBy(() -> clientService.createClient(partialApple))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(ExtMemberResultCode.CLIENT_CONFIG_INVALID.getCode());
+
+        // 2. Apple 全空模式创建成功（仅 identityToken 验签）
+        MemberClientCreateRequest emptyApple = new MemberClientCreateRequest();
+        emptyApple.setChannelType("APPLE");
+        emptyApple.setClientName("Apple 仅验签");
+        emptyApple.setAppId("com.ateng.verifyonly");
+        MemberClientVO emptyAppleVo = clientService.createClient(emptyApple);
+        assertThat(emptyAppleVo.getSecretMasked()).isNull();
+        assertThat(emptyAppleVo.getAppleTeamId()).isNull();
+        verify(socialAppFactory).unregisterAppRestClient("extmember_social_t0_APPLE_com.ateng.verifyonly");
+
+        // 3. Apple 三项全填创建成功且私钥不回显
+        MemberClientCreateRequest fullApple = new MemberClientCreateRequest();
+        fullApple.setChannelType("APPLE");
+        fullApple.setClientName("Apple 完整");
+        fullApple.setAppId("com.ateng.full");
+        fullApple.setAppleTeamId("TEAM123456");
+        fullApple.setAppleKeyId("KEY1234567");
+        fullApple.setApplePrivateKeyPem("-----BEGIN PRIVATE KEY-----\nDEMO\n-----END PRIVATE KEY-----");
+        MemberClientVO fullAppleVo = clientService.createClient(fullApple);
+        assertThat(fullAppleVo.getAppleTeamId()).isEqualTo("TEAM123456");
+        assertThat(fullAppleVo.getAppleKeyId()).isEqualTo("KEY1234567");
+        assertThat(fullAppleVo.getSecretMasked()).isEqualTo("P8****已配置");
+        verify(socialAppFactory).unregisterAppRestClient("extmember_social_t0_APPLE_com.ateng.full");
+
+        // 4. Apple 编辑态保留原私钥（只传 teamId 与 keyId）
+        ExtMemberClient existingApple = new ExtMemberClient();
+        existingApple.setId(88L);
+        existingApple.setTenantId(0L);
+        existingApple.setChannelType("APPLE");
+        existingApple.setAppId("com.ateng.full");
+        existingApple.setClientName("Apple 完整");
+        existingApple.setPublicConfigJson("{\"appleTeamId\":\"TEAM123456\",\"appleKeyId\":\"KEY1234567\"}");
+        existingApple.setSecretConfigJson("{\"applePrivateKeyPem\":\"-----BEGIN PRIVATE KEY-----\\nOLD\\n-----END PRIVATE KEY-----\"}");
+        existingApple.setSecretMasked("P8****已配置");
+        existingApple.setPlatformShared(1);
+        existingApple.setIsDefault(1);
+        existingApple.setStatus(0);
+        when(clientMapper.selectOne(any())).thenReturn(existingApple);
+
+        MemberClientUpdateRequest appleUpdate = new MemberClientUpdateRequest();
+        appleUpdate.setClientName("Apple 新名");
+        appleUpdate.setAppleTeamId("TEAM999999");
+        appleUpdate.setAppleKeyId("KEY9999999");
+        MemberClientVO updatedApple = clientService.updateClient(88L, appleUpdate);
+        assertThat(updatedApple.getAppleTeamId()).isEqualTo("TEAM999999");
+        assertThat(updatedApple.getSecretMasked()).isEqualTo("P8****已配置");
+
+        // 5. MOBILE_APP 拒绝携带密钥，零密钥创建成功
+        MemberClientCreateRequest badMobile = new MemberClientCreateRequest();
+        badMobile.setChannelType("MOBILE_APP");
+        badMobile.setClientName("非法壳");
+        badMobile.setAppId("solid-app-bad");
+        badMobile.setAppSecret("forbidden-secret");
+        assertThatThrownBy(() -> clientService.createClient(badMobile))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(ExtMemberResultCode.CLIENT_CONFIG_INVALID.getCode());
+
+        MemberClientCreateRequest okMobile = new MemberClientCreateRequest();
+        okMobile.setChannelType("MOBILE_APP");
+        okMobile.setClientName("官方聚合 App 壳");
+        okMobile.setAppId("solid-app-main");
+        okMobile.setPlatformShared(1);
+        MemberClientVO mobileVo = clientService.createClient(okMobile);
+        assertThat(mobileVo.getChannelType()).isEqualTo("MOBILE_APP");
+        assertThat(mobileVo.getSecretMasked()).isNull();
+
+        // 6. WECHAT_APP 创建后驱逐社交客户端，且禁用 probe / qrcode
+        MemberClientCreateRequest wxAppReq = new MemberClientCreateRequest();
+        wxAppReq.setChannelType("WECHAT_APP");
+        wxAppReq.setClientName("微信移动应用");
+        wxAppReq.setAppId("wxopen-001");
+        wxAppReq.setAppSecret("open-secret-1234");
+        MemberClientVO wxAppVo = clientService.createClient(wxAppReq);
+        assertThat(wxAppVo.getSecretMasked()).isEqualTo("open****1234");
+        verify(socialAppFactory).unregisterAppRestClient("extmember_social_t0_WECHAT_APP_wxopen-001");
+
+        ExtMemberClient existingMobile = new ExtMemberClient();
+        existingMobile.setId(99L);
+        existingMobile.setTenantId(0L);
+        existingMobile.setChannelType("MOBILE_APP");
+        existingMobile.setAppId("solid-app-main");
+        when(clientMapper.selectOne(any())).thenReturn(existingMobile);
+        assertThatThrownBy(() -> clientService.probeClient(99L))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(ExtMemberResultCode.CLIENT_CONFIG_INVALID.getCode());
+        MemberClientQrCodeRequest qrReq = new MemberClientQrCodeRequest();
+        qrReq.setScene("s=1");
+        assertThatThrownBy(() -> clientService.generateQrCode(99L, qrReq))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(ExtMemberResultCode.CLIENT_CONFIG_INVALID.getCode());
     }
 }

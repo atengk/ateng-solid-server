@@ -21,6 +21,8 @@ public class MemberClientVO {
     String clientName;
     String appId;
     String publicConfigJson;
+    String appleTeamId;
+    String appleKeyId;
     String secretMasked;
     Integer platformShared;
     Integer isDefault;

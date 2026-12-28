@@ -64,6 +64,28 @@ public class MemberSmsAuthService {
             String requestedTenantId,
             String clientIp
     ) {
+        return sendCode(request, null, null, mpAppId, requestedTenantId, clientIp);
+    }
+
+    /**
+     * 发送 C 端一次性短信验证码（支持多端通用客户端头与历史小程序头）。
+     *
+     * @param request           发码请求
+     * @param clientAppId       可选通用客户端标识头 {@code X-Client-App-Id}
+     * @param clientChannel     可选通用客户端渠道头 {@code X-Client-Channel}
+     * @param mpAppId           可选小程序 AppID
+     * @param requestedTenantId 可选租户头
+     * @param clientIp          客户端来源 IP
+     * @return 冷却与有效期提示
+     */
+    public MemberSmsSendVO sendCode(
+            SmsSendRequest request,
+            String clientAppId,
+            String clientChannel,
+            String mpAppId,
+            String requestedTenantId,
+            String clientIp
+    ) {
         SolidExtMemberProperties.Sms sms = properties.getSms();
         if (!sms.isEnabled()) {
             throw new BusinessException(ExtMemberResultCode.SMS_CHANNEL_DISABLED);
@@ -80,6 +102,8 @@ public class MemberSmsAuthService {
 
         MemberBootConfigDTO bootConfig = remoteMemberAuthService.resolveBootConfig(
                 ResolveMemberBootConfigCommand.builder()
+                        .clientAppId(trimToNull(clientAppId))
+                        .clientChannel(trimToNull(clientChannel))
                         .mpAppId(trimToNull(mpAppId))
                         .requestedTenantId(trimToNull(effectiveRequestedTenant))
                         .build()
@@ -132,6 +156,28 @@ public class MemberSmsAuthService {
             String requestedTenantId,
             String clientIp
     ) {
+        return loginBySms(request, null, null, mpAppId, requestedTenantId, clientIp);
+    }
+
+    /**
+     * 原子核销登录短信验证码并委托存储切片登录或自动建档（支持多端通用客户端头与历史小程序头）。
+     *
+     * @param request           短信登录请求
+     * @param clientAppId       可选通用客户端标识头 {@code X-Client-App-Id}
+     * @param clientChannel     可选通用客户端渠道头 {@code X-Client-Channel}
+     * @param mpAppId           可选小程序 AppID
+     * @param requestedTenantId 可选租户头
+     * @param clientIp          客户端来源 IP
+     * @return C 端登录响应视图
+     */
+    public MemberLoginVO loginBySms(
+            SmsLoginRequest request,
+            String clientAppId,
+            String clientChannel,
+            String mpAppId,
+            String requestedTenantId,
+            String clientIp
+    ) {
         if (!properties.getSms().isEnabled()) {
             throw new BusinessException(ExtMemberResultCode.SMS_CHANNEL_DISABLED);
         }
@@ -143,6 +189,8 @@ public class MemberSmsAuthService {
 
         MemberBootConfigDTO bootConfig = remoteMemberAuthService.resolveBootConfig(
                 ResolveMemberBootConfigCommand.builder()
+                        .clientAppId(trimToNull(clientAppId))
+                        .clientChannel(trimToNull(clientChannel))
                         .mpAppId(trimToNull(mpAppId))
                         .requestedTenantId(trimToNull(requestedTenantId))
                         .build()

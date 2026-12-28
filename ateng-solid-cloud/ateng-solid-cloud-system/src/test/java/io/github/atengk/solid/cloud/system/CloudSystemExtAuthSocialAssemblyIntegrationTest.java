@@ -2,6 +2,7 @@ package io.github.atengk.solid.cloud.system;
 
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
+import io.github.atengk.boot.social.factory.SocialAppFactory;
 import io.github.atengk.solid.cloud.system.facade.RemoteSocialBindingDubboFacade;
 import io.github.atengk.solid.ext.auth.social.api.command.BindSocialAccountCommand;
 import io.github.atengk.solid.ext.auth.social.api.command.TouchSocialLoginCommand;
@@ -67,7 +68,7 @@ class CloudSystemExtAuthSocialAssemblyIntegrationTest {
     }
 
     @Test
-    @DisplayName("Cloud 系统壳关闭 ext-auth-social 时应当保持零装配、零建表且 Dubbo 门面 Fail-Closed 抛 113001")
+    @DisplayName("Cloud 系统壳关闭 ext-auth-social 与 ext-member 时应当零装配、零建表、社交底座关闭且门面 Fail-Closed 抛 113001")
     void shouldStayAbsentAndFailClosedInCloudSystemWhenDisabled() {
         String dbUrl = "jdbc:h2:mem:cloud_system_ext_social_off_" + System.nanoTime()
                 + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
@@ -80,12 +81,15 @@ class CloudSystemExtAuthSocialAssemblyIntegrationTest {
                         "--spring.datasource.url=" + dbUrl,
                         "--ateng.solid.init.enabled=true",
                         "--ateng.solid.init.super-admin-password=Ateng@Test2026",
-                        "--ateng.solid.ext.auth-social.enabled=false"
+                        "--ateng.solid.ext.auth-social.enabled=false",
+                        "--ateng.solid.ext.member.enabled=false"
                 )) {
             assertThat(ctx.getBeansOfType(FlywayModuleRegistration.class))
                     .doesNotContainKey("extAuthSocialFlywayRegistration");
             assertThat(ctx.containsBean("socialBindingController")).isFalse();
             assertThat(ctx.containsBean("socialBindingStorageService")).isFalse();
+            assertThat(ctx.getEnvironment().getProperty("ateng.boot.social.enabled", Boolean.class)).isFalse();
+            assertThat(ctx.getBeansOfType(SocialAppFactory.class)).isEmpty();
 
             JdbcTemplate jdbc = ctx.getBean(JdbcTemplate.class);
             Integer tableCount = jdbc.queryForObject(
@@ -94,6 +98,39 @@ class CloudSystemExtAuthSocialAssemblyIntegrationTest {
                     Integer.class
             );
             assertThat(tableCount).isZero();
+
+            RemoteSocialBindingDubboFacade facade = ctx.getBean(RemoteSocialBindingDubboFacade.class);
+            assertThatThrownBy(() -> facade.findByIdentity(0L, "github", "", "gh-1"))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(ex -> ((BusinessException) ex).getCode())
+                    .isEqualTo(ExtAuthSocialResultCode.SOCIAL_EXTENSION_DISABLED.getCode());
+        }
+    }
+
+    @Test
+    @DisplayName("Cloud 系统壳仅开启 ext-member 时应自动共享装配 ateng-boot-social 动态供给器并保持 B 端社交零装配")
+    void shouldEnableSharedSocialDynamicallyWhenOnlyExtMemberEnabled() {
+        String dbUrl = "jdbc:h2:mem:cloud_system_ext_member_social_on_" + System.nanoTime()
+                + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
+        try (ConfigurableApplicationContext ctx = new SpringApplicationBuilder(SolidCloudSystemApplication.class)
+                .run(
+                        "--spring.profiles.active=test",
+                        "--server.port=0",
+                        "--spring.main.banner-mode=off",
+                        "--spring.flyway.enabled=true",
+                        "--spring.datasource.url=" + dbUrl,
+                        "--ateng.solid.init.enabled=true",
+                        "--ateng.solid.init.super-admin-password=Ateng@Test2026",
+                        "--ateng.solid.ext.auth-social.enabled=false",
+                        "--ateng.solid.ext.member.enabled=true"
+                )) {
+            assertThat(ctx.getEnvironment().getProperty("ateng.boot.social.enabled", Boolean.class)).isTrue();
+            assertThat(ctx.getEnvironment().getProperty("ateng.boot.social.controller.enabled", Boolean.class)).isFalse();
+            assertThat(ctx.getEnvironment().getProperty("ateng.boot.social.session.auto-issue", Boolean.class)).isFalse();
+            assertThat(ctx.getBeansOfType(SocialAppFactory.class)).hasSize(1);
+            assertThat(ctx.containsBean("dbMemberSocialAppConfigProvider")).isTrue();
+            assertThat(ctx.containsBean("socialBindingController")).isFalse();
+            assertThat(ctx.containsBean("socialBindingStorageService")).isFalse();
 
             RemoteSocialBindingDubboFacade facade = ctx.getBean(RemoteSocialBindingDubboFacade.class);
             assertThatThrownBy(() -> facade.findByIdentity(0L, "github", "", "gh-1"))
@@ -162,7 +199,7 @@ class CloudSystemExtAuthSocialAssemblyIntegrationTest {
     private static void assertZeroOAuthSecrets(PropertySource<?> source) {
         assertThat(source).isInstanceOf(EnumerablePropertySource.class);
         for (String name : ((EnumerablePropertySource<?>) source).getPropertyNames()) {
-            assertThat(name).doesNotStartWith("ateng.boot.social.");
+            assertThat(name).doesNotStartWith("ateng.boot.social.apps");
             assertThat(name).doesNotStartWith("ateng.solid.ext.auth-social.providers");
         }
     }

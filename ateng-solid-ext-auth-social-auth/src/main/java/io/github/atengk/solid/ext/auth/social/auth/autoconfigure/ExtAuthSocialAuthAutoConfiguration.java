@@ -139,7 +139,7 @@ public class ExtAuthSocialAuthAutoConfiguration {
      * @return 社交渠道配置提供器
      */
     @Bean
-    @ConditionalOnMissingBean(SocialAppConfigProvider.class)
+    @ConditionalOnMissingBean(SolidSocialAppConfigProvider.class)
     public SocialAppConfigProvider solidSocialAppConfigProvider(SolidExtAuthSocialProperties socialProperties) {
         return new SolidSocialAppConfigProvider(socialProperties);
     }

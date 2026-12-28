@@ -25,8 +25,23 @@ public class MemberClientSecretConfig implements Serializable {
     private static final long serialVersionUID = 1L;
 
     /**
-     * 微信小程序或其他终端渠道 AppSecret
+     * 微信小程序或微信 App 渠道 AppSecret
      */
     @ToString.Exclude
     private String appSecret;
+
+    /**
+     * Sign in with Apple 注销吊销专用 .p8 私钥 PEM 原文（加密落库，永不明文回显）
+     */
+    @ToString.Exclude
+    private String applePrivateKeyPem;
+
+    /**
+     * 仅含 {@code appSecret} 的兼容构造器。
+     *
+     * @param appSecret 渠道密钥
+     */
+    public MemberClientSecretConfig(String appSecret) {
+        this.appSecret = appSecret;
+    }
 }

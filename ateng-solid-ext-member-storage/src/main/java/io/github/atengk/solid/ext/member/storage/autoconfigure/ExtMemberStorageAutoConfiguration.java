@@ -2,6 +2,10 @@ package io.github.atengk.solid.ext.member.storage.autoconfigure;
 
 import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
 import io.github.atengk.boot.mybatisplus.properties.MybatisPlusProperties;
+import io.github.atengk.boot.social.factory.SocialAppFactory;
+import io.github.atengk.boot.social.http.SocialHttpClient;
+import io.github.atengk.boot.social.properties.AtengSocialProperties;
+import io.github.atengk.boot.social.spi.SocialAppConfigProvider;
 import io.github.atengk.boot.storage.template.StorageOperations;
 import io.github.atengk.boot.wechat.mp.spi.WechatMpConfigProvider;
 import io.github.atengk.boot.wechat.mp.template.WechatMpTemplate;
@@ -19,6 +23,7 @@ import io.github.atengk.solid.ext.member.storage.guard.ExtMemberStorageProdFailF
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberClientMapper;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberIdentityMapper;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberUserMapper;
+import io.github.atengk.solid.ext.member.storage.provider.DbMemberSocialAppConfigProvider;
 import io.github.atengk.solid.ext.member.storage.provider.DbWechatMpConfigProvider;
 import io.github.atengk.solid.ext.member.storage.service.MemberAdminService;
 import io.github.atengk.solid.ext.member.storage.service.MemberClientAdminService;
@@ -34,6 +39,7 @@ import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -43,6 +49,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.util.StringUtils;
+
+import java.util.function.Function;
 
 /**
  * {@code ext-member-storage} 持久层、微信小程序动态配置托管、后台 14 端点与生产守卫自动装配入口。
@@ -71,6 +80,10 @@ import org.springframework.transaction.support.TransactionTemplate;
         MemberProfileController.class
 })
 public class ExtMemberStorageAutoConfiguration {
+
+    private static final String WECHAT_OPEN_ORIGIN = "https://api.weixin.qq.com";
+    private static final String WECHAT_OPEN_OAUTH2_PREFIX = WECHAT_OPEN_ORIGIN + "/sns/oauth2/";
+    private static final String WECHAT_OPEN_USERINFO_PREFIX = WECHAT_OPEN_ORIGIN + "/sns/userinfo";
 
     /**
      * 扩展唯一标识
@@ -137,9 +150,74 @@ public class ExtMemberStorageAutoConfiguration {
     }
 
     @Bean
+    @ConditionalOnClass(SocialAppConfigProvider.class)
+    @ConditionalOnMissingBean(DbMemberSocialAppConfigProvider.class)
+    public DbMemberSocialAppConfigProvider dbMemberSocialAppConfigProvider(
+            ExtMemberClientMapper clientMapper,
+            SolidExtMemberProperties properties
+    ) {
+        return new DbMemberSocialAppConfigProvider(clientMapper, properties);
+    }
+
+    @Bean
     @ConditionalOnMissingBean
-    public MemberWechatEvictSupport memberWechatEvictSupport(ObjectProvider<WechatMpTemplate> wechatMpTemplateProvider) {
-        return new MemberWechatEvictSupport(wechatMpTemplateProvider);
+    public MemberWechatEvictSupport memberWechatEvictSupport(
+            ObjectProvider<WechatMpTemplate> wechatMpTemplateProvider,
+            ObjectProvider<SocialAppFactory> socialAppFactoryProvider
+    ) {
+        return new MemberWechatEvictSupport(wechatMpTemplateProvider, socialAppFactoryProvider);
+    }
+
+    /**
+     * 仅在非生产环境且显式配置 {@code wechat-open-base-url} 时，
+     * 向 {@link SocialHttpClient} 挂载精准微信开放平台前缀重写器以支持本地回环替身联调与 E2E。
+     *
+     * @param properties  会员扩展配置
+     * @param environment Spring 运行环境
+     * @param httpClients 社交 HTTP 客户端提供器
+     * @return 启动后初始化回调
+     */
+    @Bean
+    @ConditionalOnClass(SocialHttpClient.class)
+    @ConditionalOnMissingBean(name = "memberWechatOpenUrlRewriterInitializer")
+    public SmartInitializingSingleton memberWechatOpenUrlRewriterInitializer(
+            SolidExtMemberProperties properties,
+            Environment environment,
+            ObjectProvider<SocialHttpClient> httpClients
+    ) {
+        return () -> {
+            if (ExtMemberStorageProdFailFastGuard.isProdProfileActive(environment)
+                    || !StringUtils.hasText(properties.getWechatOpenBaseUrl())) {
+                return;
+            }
+            SocialHttpClient httpClient = httpClients.getIfAvailable();
+            if (httpClient == null) {
+                return;
+            }
+            httpClient.setUrlRewriter(buildWechatOpenUrlRewriter(properties.getWechatOpenBaseUrl()));
+        };
+    }
+
+    /**
+     * 构建仅命中微信开放平台 {@code /sns/oauth2/} 与 {@code /sns/userinfo} 的精准前缀 URL 重写器。
+     *
+     * @param baseUrl 目标回环或代理基址
+     * @return URL 重写函数（非目标前缀原样透传）
+     */
+    public static Function<String, String> buildWechatOpenUrlRewriter(String baseUrl) {
+        String trimmed = baseUrl.trim();
+        String normalizedBase = trimmed.endsWith("/")
+                ? trimmed.substring(0, trimmed.length() - 1)
+                : trimmed;
+        return url -> {
+            if (!StringUtils.hasText(url)) {
+                return url;
+            }
+            if (url.startsWith(WECHAT_OPEN_OAUTH2_PREFIX) || url.startsWith(WECHAT_OPEN_USERINFO_PREFIX)) {
+                return normalizedBase + url.substring(WECHAT_OPEN_ORIGIN.length());
+            }
+            return url;
+        };
     }
 
     @Bean
@@ -276,13 +354,15 @@ public class ExtMemberStorageAutoConfiguration {
             SolidExtMemberProperties properties,
             Environment environment,
             ListableBeanFactory beanFactory,
-            ObjectProvider<MybatisPlusProperties> mybatisPlusPropertiesProvider
+            ObjectProvider<MybatisPlusProperties> mybatisPlusPropertiesProvider,
+            ObjectProvider<AtengSocialProperties> atengSocialPropertiesProvider
     ) {
         return new ExtMemberStorageProdFailFastGuard(
                 properties,
                 environment,
                 beanFactory,
-                mybatisPlusPropertiesProvider
+                mybatisPlusPropertiesProvider,
+                atengSocialPropertiesProvider
         );
     }
 }

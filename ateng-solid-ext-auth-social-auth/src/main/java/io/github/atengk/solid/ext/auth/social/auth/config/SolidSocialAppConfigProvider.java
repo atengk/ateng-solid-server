@@ -5,6 +5,8 @@ import io.github.atengk.boot.social.spi.SocialAppConfigProvider;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.ext.auth.social.auth.properties.SolidExtAuthSocialProperties;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
@@ -18,10 +20,18 @@ import java.util.Map;
  * @author Ateng
  * @since 2026-12-08
  */
+@Order(Ordered.LOWEST_PRECEDENCE - 200)
 @RequiredArgsConstructor
-public class SolidSocialAppConfigProvider implements SocialAppConfigProvider {
+public class SolidSocialAppConfigProvider implements SocialAppConfigProvider, Ordered {
+
+    private static final int ORDER = Ordered.LOWEST_PRECEDENCE - 200;
 
     private final SolidExtAuthSocialProperties socialProperties;
+
+    @Override
+    public int getOrder() {
+        return ORDER;
+    }
 
     @Override
     public SocialAppConfig getAppConfig(String appKey) {

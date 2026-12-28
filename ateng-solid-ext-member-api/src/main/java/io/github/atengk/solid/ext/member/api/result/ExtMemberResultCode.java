@@ -127,7 +127,62 @@ public enum ExtMemberResultCode implements IResultCode {
     /**
      * 当前门店未开通会员服务
      */
-    EXTENSION_NOT_GRANTED(127023, "当前门店未开通会员服务");
+    EXTENSION_NOT_GRANTED(127023, "当前门店未开通会员服务"),
+
+    /**
+     * 第三方账号已被当前门店其他会员绑定
+     */
+    IDENTITY_ALREADY_BOUND(127024, "该第三方账号已被当前门店其他会员绑定"),
+
+    /**
+     * 禁止解绑最后一种可用登录凭证
+     */
+    CANNOT_UNBIND_LAST_CREDENTIAL(127025, "至少需保留一种可用登录方式，禁止解绑最后登录凭证"),
+
+    /**
+     * 存在在途交易或售后单据阻断账号注销
+     */
+    ACCOUNT_DELETE_BLOCKED(127026, "存在未完结的在途交易或售后单据，暂不可注销账号"),
+
+    /**
+     * 纯三方注销超出近期认证窗口需重新登录
+     */
+    ACCOUNT_DELETE_REAUTH_REQUIRED(127027, "为了保障账号安全，请重新登录后再执行注销操作"),
+
+    /**
+     * 应用版本记录不存在
+     */
+    APP_VERSION_NOT_FOUND(127028, "应用版本记录不存在"),
+
+    /**
+     * 已发布版本禁止直接删除
+     */
+    VERSION_PUBLISHED_CANNOT_DELETE(127029, "已发布版本禁止直接删除，请先下线后再操作"),
+
+    /**
+     * 同平台版本构建号重复
+     */
+    APP_VERSION_DUPLICATE(127030, "同一平台下的版本构建号已存在"),
+
+    /**
+     * 应用版本参数或下载链接不合法
+     */
+    APP_VERSION_INVALID(127031, "应用版本参数或下载链接不合法"),
+
+    /**
+     * Apple 登录凭证校验失败
+     */
+    APPLE_LOGIN_FAILED(127032, "Apple 登录凭证校验失败"),
+
+    /**
+     * 微信 App 登录凭证校验失败
+     */
+    WECHAT_APP_LOGIN_FAILED(127033, "微信 App 登录凭证校验失败"),
+
+    /**
+     * 未绑定目标第三方渠道身份
+     */
+    IDENTITY_NOT_FOUND(127034, "未绑定该第三方渠道身份");
 
     private final Integer code;
     private final String msg;

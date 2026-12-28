@@ -87,6 +87,26 @@ public final class SolidConstants {
     public static final String MP_APP_ID_HEADER_NAME = "X-Mp-App-Id";
 
     /**
+     * C 端多终端通用客户端应用标识请求头名称（避开网关开放平台已占用的 X-App-Id）
+     */
+    public static final String CLIENT_APP_ID_HEADER_NAME = "X-Client-App-Id";
+
+    /**
+     * C 端多终端客户端渠道类型请求头名称（WECHAT_MP / WECHAT_APP / APPLE / MOBILE_APP）
+     */
+    public static final String CLIENT_CHANNEL_HEADER_NAME = "X-Client-Channel";
+
+    /**
+     * 原生 App 运行平台请求头名称（ANDROID / IOS）
+     */
+    public static final String APP_PLATFORM_HEADER_NAME = "X-App-Platform";
+
+    /**
+     * 原生 App 版本标识请求头名称
+     */
+    public static final String APP_VERSION_HEADER_NAME = "X-App-Version";
+
+    /**
      * 链路追踪请求头名称
      */
     public static final String TRACE_HEADER_NAME = "X-Trace-Id";

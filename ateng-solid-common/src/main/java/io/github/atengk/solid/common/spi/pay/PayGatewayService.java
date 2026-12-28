@@ -1,5 +1,7 @@
 package io.github.atengk.solid.common.spi.pay;
 
+import java.util.List;
+
 /**
  * 面向核心域与远期多端（小程序/App/门户/业务域）开放的统一支付网关口 SPI。
  * <p>
@@ -69,5 +71,26 @@ public interface PayGatewayService {
      */
     default PayMockConfirmResult confirmMockPayment(PayMockConfirmCommand command) {
         return PayMockConfirmResult.unavailable();
+    }
+
+    /**
+     * 查询指定租户当前可用且已启用的支付渠道列表（只读探测，缺省返回空列表）。
+     *
+     * @param tenantId 目标租户主键ID
+     * @return 可用支付渠道列表（无可用渠道时返回空不可变列表）
+     */
+    default List<PayChannelType> listAvailableChannels(long tenantId) {
+        return listAvailableChannels(tenantId, null);
+    }
+
+    /**
+     * 按租户与可选显式商户编码查询当前可用支付渠道列表（与实际下单路由保持同源，缺省返回空列表）。
+     *
+     * @param tenantId     目标租户主键ID
+     * @param merchantCode 可选指定商户编码（为空时按租户默认启用商户探测）
+     * @return 可用支付渠道列表（无可用渠道时返回空不可变列表）
+     */
+    default List<PayChannelType> listAvailableChannels(long tenantId, String merchantCode) {
+        return List.of();
     }
 }

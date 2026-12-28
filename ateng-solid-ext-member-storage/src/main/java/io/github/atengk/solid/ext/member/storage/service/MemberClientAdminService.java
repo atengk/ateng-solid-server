@@ -6,7 +6,6 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.core.model.PageResult;
-import io.github.atengk.boot.core.util.JsonUtil;
 import io.github.atengk.boot.wechat.mp.enums.WechatMpEnvVersion;
 import io.github.atengk.boot.wechat.mp.exception.WechatMpException;
 import io.github.atengk.boot.wechat.mp.model.WechatMpQrCodeRequest;
@@ -19,12 +18,13 @@ import io.github.atengk.solid.ext.member.storage.entity.ExtMemberClient;
 import io.github.atengk.solid.ext.member.storage.entity.ExtMemberIdentity;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberClientMapper;
 import io.github.atengk.solid.ext.member.storage.mapper.ExtMemberIdentityMapper;
-import io.github.atengk.solid.ext.member.storage.model.MemberClientSecretConfig;
+import io.github.atengk.solid.ext.member.storage.model.MemberClientPublicConfig;
 import io.github.atengk.solid.ext.member.storage.request.MemberClientCreateRequest;
 import io.github.atengk.solid.ext.member.storage.request.MemberClientPageQuery;
 import io.github.atengk.solid.ext.member.storage.request.MemberClientQrCodeRequest;
 import io.github.atengk.solid.ext.member.storage.request.MemberClientUpdateRequest;
 import io.github.atengk.solid.ext.member.storage.request.MemberStatusUpdateRequest;
+import io.github.atengk.solid.ext.member.storage.support.MemberClientConfigSupport;
 import io.github.atengk.solid.ext.member.storage.support.MemberCryptoSupport;
 import io.github.atengk.solid.ext.member.storage.support.MemberWechatEvictSupport;
 import io.github.atengk.solid.ext.member.storage.support.MemberWechatExceptionTranslator;
@@ -49,8 +49,6 @@ import java.util.Objects;
  */
 @RequiredArgsConstructor
 public class MemberClientAdminService {
-
-    private static final String EMPTY_JSON = "{}";
 
     private final ExtMemberClientMapper clientMapper;
     private final ExtMemberIdentityMapper identityMapper;
@@ -114,19 +112,14 @@ public class MemberClientAdminService {
      */
     public MemberClientVO createClient(MemberClientCreateRequest request) {
         long tenantId = currentTenantId();
-        String channelType = normalizeAndValidateChannel(request.getChannelType());
+        String channelType = MemberClientConfigSupport.normalizeAndValidateChannel(request.getChannelType());
         String appId = request.getAppId().trim();
-        if (!StringUtils.hasText(request.getAppSecret())) {
-            throw new BusinessException(ExtMemberResultCode.CLIENT_SECRET_REQUIRED);
-        }
         int platformShared = normalizeBinaryFlag(request.getPlatformShared());
         assertPlatformSharedAllowed(tenantId, platformShared);
         int isDefault = normalizeBinaryFlag(request.getIsDefault());
         int status = request.getStatus() != null ? request.getStatus() : CommonStatusEnum.NORMAL.getCode();
-        String publicConfigJson = normalizePublicConfigJson(request.getPublicConfigJson());
-        String appSecret = request.getAppSecret().trim();
-        String secretConfigJson = JsonUtil.toJsonString(new MemberClientSecretConfig(appSecret));
-        String secretMasked = MemberCryptoSupport.maskSecret(appSecret);
+        MemberClientConfigSupport.ResolvedClientConfig resolvedConfig =
+                MemberClientConfigSupport.resolveForCreate(channelType, request);
 
         assertGlobalAppIdUnique(channelType, appId, null);
 
@@ -139,15 +132,15 @@ public class MemberClientAdminService {
             entity.setChannelType(channelType);
             entity.setClientName(request.getClientName().trim());
             entity.setAppId(appId);
-            entity.setPublicConfigJson(publicConfigJson);
-            entity.setSecretConfigJson(secretConfigJson);
-            entity.setSecretMasked(secretMasked);
+            entity.setPublicConfigJson(resolvedConfig.publicConfigJson());
+            entity.setSecretConfigJson(resolvedConfig.secretConfigJson());
+            entity.setSecretMasked(resolvedConfig.secretMasked());
             entity.setPlatformShared(platformShared);
             entity.setIsDefault(isDefault);
             entity.setStatus(status);
             entity.setRemark(trimToNull(request.getRemark()));
             clientMapper.insert(entity);
-            evictSupport.evictAfterCommit(tenantId, appId);
+            evictSupport.evictAfterCommit(tenantId, channelType, appId);
             return entity;
         });
         return toVO(saved);
@@ -178,36 +171,22 @@ public class MemberClientAdminService {
         int isDefault = request.getIsDefault() != null
                 ? normalizeBinaryFlag(request.getIsDefault())
                 : existing.getIsDefault();
-        String publicConfigJson = StringUtils.hasText(request.getPublicConfigJson())
-                ? normalizePublicConfigJson(request.getPublicConfigJson())
-                : existing.getPublicConfigJson();
+        MemberClientConfigSupport.ResolvedClientConfig resolvedConfig =
+                MemberClientConfigSupport.resolveForUpdate(existing, request);
 
-        boolean rotateSecret = StringUtils.hasText(request.getAppSecret());
-        String nextSecretJson = existing.getSecretConfigJson();
-        String nextMasked = existing.getSecretMasked();
-        if (rotateSecret) {
-            String trimmedSecret = request.getAppSecret().trim();
-            nextSecretJson = JsonUtil.toJsonString(new MemberClientSecretConfig(trimmedSecret));
-            nextMasked = MemberCryptoSupport.maskSecret(trimmedSecret);
-        }
-
-        final String finalSecretJson = nextSecretJson;
-        final String finalMasked = nextMasked;
         executeInTenantTx(tenantId, () -> {
             if (isDefault == 1) {
                 clearDefaultInTenant(tenantId, existing.getChannelType(), existing.getId());
             }
             existing.setClientName(request.getClientName().trim());
-            existing.setPublicConfigJson(publicConfigJson);
-            if (rotateSecret) {
-                existing.setSecretConfigJson(finalSecretJson);
-                existing.setSecretMasked(finalMasked);
-            }
+            existing.setPublicConfigJson(resolvedConfig.publicConfigJson());
+            existing.setSecretConfigJson(resolvedConfig.secretConfigJson());
+            existing.setSecretMasked(resolvedConfig.secretMasked());
             existing.setPlatformShared(platformShared);
             existing.setIsDefault(isDefault);
             existing.setRemark(trimToNull(request.getRemark()));
             clientMapper.updateById(existing);
-            evictSupport.evictAfterCommit(tenantId, existing.getAppId());
+            evictSupport.evictAfterCommit(tenantId, existing.getChannelType(), existing.getAppId());
             return null;
         });
         return getClientDetail(id);
@@ -231,7 +210,7 @@ public class MemberClientAdminService {
         }
         executeInTenantTx(tenantId, () -> {
             clientMapper.deleteById(existing.getId());
-            evictSupport.evictAfterCommit(tenantId, existing.getAppId());
+            evictSupport.evictAfterCommit(tenantId, existing.getChannelType(), existing.getAppId());
             return null;
         });
     }
@@ -254,7 +233,7 @@ public class MemberClientAdminService {
                             .eq(ExtMemberClient::getId, existing.getId())
                             .set(ExtMemberClient::getStatus, request.getStatus())
             );
-            evictSupport.evictAfterCommit(tenantId, existing.getAppId());
+            evictSupport.evictAfterCommit(tenantId, existing.getChannelType(), existing.getAppId());
             return null;
         });
         return getClientDetail(id);
@@ -278,7 +257,7 @@ public class MemberClientAdminService {
                             .eq(ExtMemberClient::getId, existing.getId())
                             .set(ExtMemberClient::getIsDefault, 1)
             );
-            evictSupport.evictAfterCommit(tenantId, existing.getAppId());
+            evictSupport.evictAfterCommit(tenantId, existing.getChannelType(), existing.getAppId());
             return null;
         });
         return getClientDetail(id);
@@ -293,6 +272,7 @@ public class MemberClientAdminService {
     public MemberClientProbeVO probeClient(Long id) {
         long tenantId = currentTenantId();
         ExtMemberClient existing = requireClient(tenantId, id);
+        assertWechatMpOnly(existing, "连通性探活仅支持 WECHAT_MP 微信小程序渠道");
         String logicalKey = MemberCryptoSupport.buildLogicalAppKey(existing.getTenantId(), existing.getAppId());
         WechatMpTemplate template = requireWechatTemplate();
         long startNanos = System.nanoTime();
@@ -331,6 +311,7 @@ public class MemberClientAdminService {
     public byte[] generateQrCode(Long id, MemberClientQrCodeRequest request) {
         long tenantId = currentTenantId();
         ExtMemberClient existing = requireClient(tenantId, id);
+        assertWechatMpOnly(existing, "生成小程序码仅支持 WECHAT_MP 微信小程序渠道");
         String logicalKey = MemberCryptoSupport.buildLogicalAppKey(existing.getTenantId(), existing.getAppId());
         WechatMpTemplate template = requireWechatTemplate();
 
@@ -420,26 +401,10 @@ public class MemberClientAdminService {
         }
     }
 
-    private static String normalizeAndValidateChannel(String channelType) {
-        if (!StringUtils.hasText(channelType)) {
-            throw new BusinessException(ExtMemberResultCode.CLIENT_CONFIG_INVALID, "渠道类型不能为空");
+    private static void assertWechatMpOnly(ExtMemberClient client, String message) {
+        if (!MemberCryptoSupport.CHANNEL_WECHAT_MP.equals(client.getChannelType())) {
+            throw new BusinessException(ExtMemberResultCode.CLIENT_CONFIG_INVALID, message);
         }
-        String normalized = channelType.trim().toUpperCase(Locale.ROOT);
-        if (!MemberCryptoSupport.CHANNEL_WECHAT_MP.equals(normalized)) {
-            throw new BusinessException(ExtMemberResultCode.CLIENT_CONFIG_INVALID, "首期仅支持 WECHAT_MP 渠道类型");
-        }
-        return normalized;
-    }
-
-    private static String normalizePublicConfigJson(String raw) {
-        if (!StringUtils.hasText(raw)) {
-            return EMPTY_JSON;
-        }
-        String trimmed = raw.trim();
-        if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
-            throw new BusinessException(ExtMemberResultCode.CLIENT_CONFIG_INVALID, "publicConfigJson 必须为合法 JSON 对象");
-        }
-        return trimmed;
     }
 
     private static WechatMpEnvVersion parseEnvVersion(String envVersion) {
@@ -470,6 +435,7 @@ public class MemberClientAdminService {
     }
 
     private static MemberClientVO toVO(ExtMemberClient entity) {
+        MemberClientPublicConfig publicConfig = MemberClientConfigSupport.parsePublicConfig(entity.getPublicConfigJson());
         return MemberClientVO.builder()
                 .id(entity.getId())
                 .tenantId(entity.getTenantId())
@@ -477,6 +443,8 @@ public class MemberClientAdminService {
                 .clientName(entity.getClientName())
                 .appId(entity.getAppId())
                 .publicConfigJson(entity.getPublicConfigJson())
+                .appleTeamId(trimToNull(publicConfig.getAppleTeamId()))
+                .appleKeyId(trimToNull(publicConfig.getAppleKeyId()))
                 .secretMasked(entity.getSecretMasked())
                 .platformShared(entity.getPlatformShared())
                 .isDefault(entity.getIsDefault())

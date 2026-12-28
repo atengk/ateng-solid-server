@@ -26,6 +26,16 @@ public class MemberClientPublicConfig implements Serializable {
     private static final long serialVersionUID = 1L;
 
     /**
+     * 终端应用非敏感公开配置：Apple Services ID / App ID 归属 Team ID（仅 APPLE 渠道使用）
+     */
+    private String appleTeamId;
+
+    /**
+     * 终端应用非敏感公开配置：Apple .p8 私钥对应的 Key ID（仅 APPLE 渠道使用）
+     */
+    private String appleKeyId;
+
+    /**
      * 预留扩展键值配置
      */
     @Builder.Default

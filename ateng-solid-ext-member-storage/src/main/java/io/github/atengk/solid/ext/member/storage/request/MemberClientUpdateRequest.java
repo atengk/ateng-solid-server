@@ -49,6 +49,25 @@ public class MemberClientUpdateRequest implements Serializable {
     private String appSecret;
 
     /**
+     * Apple 团队 ID（仅 APPLE 渠道使用；三项均为 null 表示保持原配置）
+     */
+    @Size(max = 64, message = "Apple Team ID 长度不能超过 64")
+    private String appleTeamId;
+
+    /**
+     * Apple 私钥 Key ID（仅 APPLE 渠道使用；三项均为 null 表示保持原配置）
+     */
+    @Size(max = 64, message = "Apple Key ID 长度不能超过 64")
+    private String appleKeyId;
+
+    /**
+     * 可选新 Apple .p8 私钥 PEM 原文（编辑留空保留原私钥，仅写加密不回显）
+     */
+    @ToString.Exclude
+    @Size(max = 4096, message = "Apple 私钥长度不能超过 4096")
+    private String applePrivateKeyPem;
+
+    /**
      * 非敏感公开配置 JSON（可选）
      */
     private String publicConfigJson;

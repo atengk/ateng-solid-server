@@ -77,6 +77,8 @@ public class MemberAuthController {
     @Anonymous
     @GetMapping("/boot-config")
     public Result<MemberBootConfigDTO> getBootConfig(
+            @RequestHeader(value = SolidConstants.CLIENT_APP_ID_HEADER_NAME, required = false) String clientAppId,
+            @RequestHeader(value = SolidConstants.CLIENT_CHANNEL_HEADER_NAME, required = false) String clientChannel,
             @RequestHeader(value = SolidConstants.MP_APP_ID_HEADER_NAME, required = false) String headerAppId,
             @RequestParam(value = "appId", required = false) String queryAppId,
             @RequestHeader(value = SolidConstants.TENANT_HEADER_NAME, required = false) String tenantHeader
@@ -84,6 +86,8 @@ public class MemberAuthController {
         String effectiveAppId = firstNonBlank(headerAppId, queryAppId);
         MemberBootConfigDTO dto = remoteMemberAuthService.resolveBootConfig(
                 ResolveMemberBootConfigCommand.builder()
+                        .clientAppId(trimToNull(clientAppId))
+                        .clientChannel(trimToNull(clientChannel))
                         .mpAppId(effectiveAppId)
                         .requestedTenantId(trimToNull(tenantHeader))
                         .build()
@@ -170,12 +174,21 @@ public class MemberAuthController {
     @PostMapping("/sms/send")
     public Result<MemberSmsSendVO> sendSmsCode(
             @Valid @RequestBody SmsSendRequest request,
+            @RequestHeader(value = SolidConstants.CLIENT_APP_ID_HEADER_NAME, required = false) String clientAppId,
+            @RequestHeader(value = SolidConstants.CLIENT_CHANNEL_HEADER_NAME, required = false) String clientChannel,
             @RequestHeader(value = SolidConstants.MP_APP_ID_HEADER_NAME, required = false) String headerAppId,
             @RequestHeader(value = SolidConstants.TENANT_HEADER_NAME, required = false) String tenantHeader,
             HttpServletRequest httpRequest
     ) {
         String clientIp = IpUtil.getClientIp(httpRequest);
-        return Result.success(memberSmsAuthService.sendCode(request, trimToNull(headerAppId), trimToNull(tenantHeader), clientIp));
+        return Result.success(memberSmsAuthService.sendCode(
+                request,
+                trimToNull(clientAppId),
+                trimToNull(clientChannel),
+                trimToNull(headerAppId),
+                trimToNull(tenantHeader),
+                clientIp
+        ));
     }
 
     /**
@@ -191,12 +204,21 @@ public class MemberAuthController {
     @PostMapping("/sms/login")
     public Result<MemberLoginVO> loginBySms(
             @Valid @RequestBody SmsLoginRequest request,
+            @RequestHeader(value = SolidConstants.CLIENT_APP_ID_HEADER_NAME, required = false) String clientAppId,
+            @RequestHeader(value = SolidConstants.CLIENT_CHANNEL_HEADER_NAME, required = false) String clientChannel,
             @RequestHeader(value = SolidConstants.MP_APP_ID_HEADER_NAME, required = false) String headerAppId,
             @RequestHeader(value = SolidConstants.TENANT_HEADER_NAME, required = false) String tenantHeader,
             HttpServletRequest httpRequest
     ) {
         String clientIp = IpUtil.getClientIp(httpRequest);
-        return Result.success(memberSmsAuthService.loginBySms(request, trimToNull(headerAppId), trimToNull(tenantHeader), clientIp));
+        return Result.success(memberSmsAuthService.loginBySms(
+                request,
+                trimToNull(clientAppId),
+                trimToNull(clientChannel),
+                trimToNull(headerAppId),
+                trimToNull(tenantHeader),
+                clientIp
+        ));
     }
 
     /**
@@ -212,6 +234,8 @@ public class MemberAuthController {
     @PostMapping("/mock/login")
     public Result<MemberLoginVO> loginByMock(
             @RequestBody(required = false) MockLoginRequest request,
+            @RequestHeader(value = SolidConstants.CLIENT_APP_ID_HEADER_NAME, required = false) String clientAppId,
+            @RequestHeader(value = SolidConstants.CLIENT_CHANNEL_HEADER_NAME, required = false) String clientChannel,
             @RequestHeader(value = SolidConstants.MP_APP_ID_HEADER_NAME, required = false) String headerAppId,
             @RequestHeader(value = SolidConstants.TENANT_HEADER_NAME, required = false) String tenantHeader,
             HttpServletRequest httpRequest
@@ -222,6 +246,8 @@ public class MemberAuthController {
         String clientIp = IpUtil.getClientIp(httpRequest);
         MockMemberLoginCommand command = MockMemberLoginCommand.builder()
                 .requestedTenantId(trimToNull(tenantHeader))
+                .clientAppId(trimToNull(clientAppId))
+                .clientChannel(trimToNull(clientChannel))
                 .mpAppId(firstNonBlank(headerAppId, request != null ? request.getAppId() : null))
                 .phone(request != null ? request.getPhone() : null)
                 .nickname(request != null ? request.getNickname() : null)

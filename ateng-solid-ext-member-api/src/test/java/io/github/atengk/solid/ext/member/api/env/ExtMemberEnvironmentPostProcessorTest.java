@@ -97,4 +97,44 @@ class ExtMemberEnvironmentPostProcessorTest {
         assertThat(env.getProperty("ateng.boot.mail.allow-empty-accounts", Boolean.class)).isTrue();
         assertThat(env.getProperty("ateng.boot.sms.default-channel")).isEqualTo("load-balance");
     }
+
+    @Test
+    @DisplayName("ext-member 与 ext-auth-social 四象限组合应正确推导 ateng.boot.social.enabled 并尊重显式覆写")
+    void shouldDeriveSharedSocialDefaultsAcrossFourQuadrants() {
+        assertSocialQuadrant(false, false, false);
+        assertSocialQuadrant(true, false, true);
+        assertSocialQuadrant(false, true, true);
+        assertSocialQuadrant(true, true, true);
+
+        MockEnvironment legacyEnv = new MockEnvironment()
+                .withProperty("ateng.solid.ext.member.enabled", "false")
+                .withProperty("ateng.solid.ext.auth-social.enabled", "false")
+                .withProperty("SOLID_SOCIAL_BOOT_ENABLED", "true");
+        processor.postProcessEnvironment(legacyEnv, new SpringApplication(Object.class));
+        assertThat(legacyEnv.getProperty("ateng.boot.social.enabled", Boolean.class)).isTrue();
+        assertThat(legacyEnv.getProperty("ateng.boot.social.controller.enabled", Boolean.class)).isFalse();
+        assertThat(legacyEnv.getProperty("ateng.boot.social.session.auto-issue", Boolean.class)).isFalse();
+
+        MockEnvironment overrideEnv = new MockEnvironment();
+        overrideEnv.getPropertySources().addFirst(new MapPropertySource("explicitSocialOverride", Map.of(
+                "ateng.solid.ext.member.enabled", "true",
+                "ateng.boot.social.enabled", "false",
+                "ateng.boot.social.controller.enabled", "true",
+                "ateng.boot.social.session.auto-issue", "true"
+        )));
+        processor.postProcessEnvironment(overrideEnv, new SpringApplication(Object.class));
+        assertThat(overrideEnv.getProperty("ateng.boot.social.enabled", Boolean.class)).isFalse();
+        assertThat(overrideEnv.getProperty("ateng.boot.social.controller.enabled", Boolean.class)).isTrue();
+        assertThat(overrideEnv.getProperty("ateng.boot.social.session.auto-issue", Boolean.class)).isTrue();
+    }
+
+    private void assertSocialQuadrant(boolean memberOn, boolean authSocialOn, boolean expectedSocialOn) {
+        MockEnvironment env = new MockEnvironment()
+                .withProperty("ateng.solid.ext.member.enabled", String.valueOf(memberOn))
+                .withProperty("ateng.solid.ext.auth-social.enabled", String.valueOf(authSocialOn));
+        processor.postProcessEnvironment(env, new SpringApplication(Object.class));
+        assertThat(env.getProperty("ateng.boot.social.enabled", Boolean.class)).isEqualTo(expectedSocialOn);
+        assertThat(env.getProperty("ateng.boot.social.controller.enabled", Boolean.class)).isFalse();
+        assertThat(env.getProperty("ateng.boot.social.session.auto-issue", Boolean.class)).isFalse();
+    }
 }

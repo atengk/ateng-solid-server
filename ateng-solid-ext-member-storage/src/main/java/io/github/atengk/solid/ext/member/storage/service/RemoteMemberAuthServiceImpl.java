@@ -76,17 +76,22 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
 
     @Override
     public MemberBootConfigDTO resolveBootConfig(ResolveMemberBootConfigCommand command) {
+        String clientAppId = command != null ? command.getClientAppId() : null;
+        String clientChannel = command != null ? command.getClientChannel() : null;
         String mpAppId = command != null ? command.getMpAppId() : null;
         String requestedTenantId = command != null ? command.getRequestedTenantId() : null;
-        MemberTenantRouteResolver.ResolvedRoute route = routeResolver.resolve(mpAppId, requestedTenantId, false);
+        MemberTenantRouteResolver.ResolvedRoute route =
+                routeResolver.resolve(clientAppId, clientChannel, mpAppId, requestedTenantId, false);
         boolean mallEnabled = routeResolver.resolveMallEnabled(route.effectiveTenantId());
         boolean mockAllowed = isMockLoginAllowedNow();
+        boolean wechatMpEnabled = route.client() != null
+                && MemberCryptoSupport.CHANNEL_WECHAT_MP.equals(route.client().getChannelType());
         return MemberBootConfigDTO.builder()
                 .tenantEnabled(route.tenantEnabled())
                 .effectiveTenantId(route.effectiveTenantId())
                 .tenantName(route.tenantName())
                 .clientMode(route.clientMode())
-                .wechatMpEnabled(route.client() != null)
+                .wechatMpEnabled(wechatMpEnabled)
                 .smsLoginEnabled(properties.getSms().isEnabled())
                 .mallEnabled(mallEnabled)
                 .mockLoginEnabled(mockAllowed)
@@ -140,8 +145,8 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
             throw new BusinessException(ExtMemberResultCode.PHONE_INVALID);
         }
         String phone = MemberCryptoSupport.requireValidPhone(command.getPhone());
-        MemberTenantRouteResolver.ResolvedRoute route =
-                routeResolver.resolve(null, command.getRequestedTenantId(), false);
+        MemberTenantRouteResolver.ResolvedRoute route = routeResolver.resolve(
+                command.getClientAppId(), command.getClientChannel(), null, command.getRequestedTenantId(), false);
         long tenantId = route.effectiveTenantId();
         String clientIp = trimToNull(command.getClientIp());
         String deviceType = StringUtils.hasText(command.getDeviceType())
@@ -194,7 +199,10 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
         }
         String requestedTenantId = command != null ? command.getRequestedTenantId() : null;
         String mpAppId = command != null ? command.getMpAppId() : null;
-        MemberTenantRouteResolver.ResolvedRoute route = routeResolver.resolve(mpAppId, requestedTenantId, false);
+        String clientAppId = command != null ? command.getClientAppId() : null;
+        String clientChannel = command != null ? command.getClientChannel() : null;
+        MemberTenantRouteResolver.ResolvedRoute route =
+                routeResolver.resolve(clientAppId, clientChannel, mpAppId, requestedTenantId, false);
         long tenantId = route.effectiveTenantId();
 
         String rawPhone = command != null && StringUtils.hasText(command.getPhone())

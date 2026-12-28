@@ -434,6 +434,18 @@ class ArchitectureGuardTest {
                     .should().notBeAnnotatedWith(Anonymous.class)
                     .allowEmptyShould(true));
 
+    private static final ArchRule COMMON_MEMBER_SPI_PURE_JAVA_RULE = noClasses()
+            .that().resideInAPackage("io.github.atengk.solid.common.spi.member..")
+            .should().dependOnClassesThat().resideInAnyPackage(
+                    "io.github.atengk.boot.wechat..",
+                    "io.github.atengk.boot.social..",
+                    "org.springframework.web..",
+                    "com.baomidou..",
+                    "org.apache.dubbo..",
+                    SERVLET_PACKAGE_PREFIX
+            )
+            .allowEmptyShould(true);
+
     private static final ArchRule EXT_MEMBER_API_PURE_JAVA_RULE = noClasses()
             .that().resideInAPackage("io.github.atengk.solid.ext.member.api..")
             .should().dependOnClassesThat(
@@ -447,7 +459,8 @@ class ArchitectureGuardTest {
                             "jakarta.persistence..",
                             "org.apache.dubbo..",
                             SERVLET_PACKAGE_PREFIX,
-                            "io.github.atengk.boot.wechat.."
+                            "io.github.atengk.boot.wechat..",
+                            "io.github.atengk.boot.social.."
                     ).or(otherExtensionPackageExcluding("io.github.atengk.solid.ext.member"))
             )
             .allowEmptyShould(true);
@@ -466,6 +479,7 @@ class ArchitectureGuardTest {
                             "org.springframework.jdbc..",
                             "jakarta.persistence..",
                             "io.github.atengk.boot.wechat..",
+                            "io.github.atengk.boot.social..",
                             "io.github.atengk.solid.ext.member.storage.."
                     )
                     .allowEmptyShould(true))
@@ -766,8 +780,9 @@ class ArchitectureGuardTest {
     }
 
     @Test
-    @DisplayName("33. ext-member-api 必须保持纯 Java（零 Web/ORM/Redis/Flyway/JDBC/Dubbo/Servlet/wechat-mp 及其他扩展依赖）")
+    @DisplayName("33. common 会员注销 SPI 与 ext-member-api 必须保持纯 Java（零 Web/ORM/Redis/Flyway/JDBC/Dubbo/Servlet/wechat-mp/social 及其他扩展依赖）")
     void extMemberApiMustRemainPureJava() {
+        COMMON_MEMBER_SPI_PURE_JAVA_RULE.check(importedClasses);
         EXT_MEMBER_API_PURE_JAVA_RULE.check(importedClasses);
     }
 

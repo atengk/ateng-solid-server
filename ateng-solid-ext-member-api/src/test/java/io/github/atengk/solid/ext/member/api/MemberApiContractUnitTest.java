@@ -39,6 +39,22 @@ class MemberApiContractUnitTest {
         assertThat(properties.getSms().getRateLimit().getPhoneDailyLimit()).isEqualTo(10);
         assertThat(properties.getSms().getRateLimit().getIpHourlyLimit()).isEqualTo(30);
         assertThat(properties.getSms().getRateLimit().getIpDailyLimit()).isEqualTo(100);
+        assertThat(properties.getAccountDeleteReauthWindow()).isEqualTo(Duration.ofMinutes(15));
+        assertThat(properties.getWechatOpenBaseUrl()).isEmpty();
+        assertThat(properties.getApple()).isNotNull();
+        assertThat(properties.getApple().isAllowInsecureHttp()).isFalse();
+
+        SolidExtMemberProperties invalidZeroReauth = new SolidExtMemberProperties();
+        invalidZeroReauth.setAccountDeleteReauthWindow(Duration.ZERO);
+        assertThatThrownBy(invalidZeroReauth::afterPropertiesSet).isInstanceOf(IllegalArgumentException.class);
+
+        SolidExtMemberProperties invalidNegativeReauth = new SolidExtMemberProperties();
+        invalidNegativeReauth.setAccountDeleteReauthWindow(Duration.ofMinutes(-1));
+        assertThatThrownBy(invalidNegativeReauth::afterPropertiesSet).isInstanceOf(IllegalArgumentException.class);
+
+        SolidExtMemberProperties invalidNullApple = new SolidExtMemberProperties();
+        invalidNullApple.setApple(null);
+        assertThatThrownBy(invalidNullApple::afterPropertiesSet).isInstanceOf(IllegalArgumentException.class);
 
         SolidExtMemberProperties invalidZeroActive = new SolidExtMemberProperties();
         invalidZeroActive.setActiveTimeout(Duration.ZERO);
@@ -78,11 +94,13 @@ class MemberApiContractUnitTest {
     }
 
     @Test
-    @DisplayName("ExtMemberResultCode 应当完整覆盖 127001~127023 且敏感字段须排除出 toString")
+    @DisplayName("ExtMemberResultCode 应当完整覆盖 127001~127034 且敏感字段须排除出 toString")
     void shouldCoverResultCodesAndExcludeSensitiveFieldsFromToString() {
-        assertThat(ExtMemberResultCode.values()).hasSize(23);
+        assertThat(ExtMemberResultCode.values()).hasSize(34);
         assertThat(ExtMemberResultCode.MEMBER_NOT_FOUND.getCode()).isEqualTo(127001);
         assertThat(ExtMemberResultCode.EXTENSION_NOT_GRANTED.getCode()).isEqualTo(127023);
+        assertThat(ExtMemberResultCode.IDENTITY_ALREADY_BOUND.getCode()).isEqualTo(127024);
+        assertThat(ExtMemberResultCode.IDENTITY_NOT_FOUND.getCode()).isEqualTo(127034);
 
         WechatMpLoginCommand loginCmd = WechatMpLoginCommand.builder()
                 .mpAppId("wx123456")

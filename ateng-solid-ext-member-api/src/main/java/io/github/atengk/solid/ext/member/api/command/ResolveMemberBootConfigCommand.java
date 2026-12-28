@@ -29,6 +29,16 @@ public class ResolveMemberBootConfigCommand implements Serializable {
     private String mpAppId;
 
     /**
+     * 通用多端客户端 AppID（来源于请求头 {@code X-Client-App-Id}，可空）
+     */
+    private String clientAppId;
+
+    /**
+     * 通用多端客户端渠道类型（来源于请求头 {@code X-Client-Channel}，缺省按 {@code MOBILE_APP}）
+     */
+    private String clientChannel;
+
+    /**
      * 请求携带的目标租户ID（来源于请求头 {@code X-Tenant-Id}，可空）
      */
     private String requestedTenantId;
