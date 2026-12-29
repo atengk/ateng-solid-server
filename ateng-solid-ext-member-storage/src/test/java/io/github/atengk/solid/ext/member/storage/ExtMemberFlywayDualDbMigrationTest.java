@@ -183,7 +183,7 @@ class ExtMemberFlywayDualDbMigrationTest {
                 assertThat(rs.getString("is_nullable")).isEqualToIgnoringCase("YES");
             }
 
-            // 校验 ext_member_app_version 索引存在
+            // 校验 ext_member_app_version 索引存在（H2 MODE=MySQL 会为 UNIQUE KEY 关联索引追加 _index_<n> 后缀）
             Set<String> versionIndexes = new HashSet<>();
             try (ResultSet rs = stmt.executeQuery(
                     "SELECT LOWER(index_name) AS idx_name FROM information_schema.indexes "
@@ -192,7 +192,10 @@ class ExtMemberFlywayDualDbMigrationTest {
                     versionIndexes.add(rs.getString("idx_name"));
                 }
             }
-            assertThat(versionIndexes).contains("uk_ext_mem_ver_plat_code_del", "idx_ext_mem_ver_tenant_plat_st");
+            assertThat(versionIndexes)
+                    .contains("idx_ext_mem_ver_tenant_plat_st")
+                    .anyMatch(name -> name.equals("uk_ext_mem_ver_plat_code_del")
+                            || name.startsWith("uk_ext_mem_ver_plat_code_del_index_"));
 
             // 验证 ext_member_app_version 防软删唯一索引：同构建号冲突，软删后允许复用
             stmt.executeUpdate("""

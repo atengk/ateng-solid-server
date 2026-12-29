@@ -55,6 +55,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -220,7 +221,7 @@ class RemoteMemberAuthAndRoutingTest {
         SolidExtMemberProperties memberProps = new SolidExtMemberProperties();
         memberProps.setMockLoginEnabled(true);
 
-        when(routeResolver.resolve(any(), any(), any(Boolean.class)))
+        when(routeResolver.resolve(any(), any(), any(), any(), any(Boolean.class)))
                 .thenReturn(new MemberTenantRouteResolver.ResolvedRoute(
                         true,
                         2001L,
@@ -268,6 +269,63 @@ class RemoteMemberAuthAndRoutingTest {
         assertThat(openId1).startsWith("mock-open-id-").doesNotContain(phone1);
         assertThat(openId2).startsWith("mock-open-id-").doesNotContain(phone2);
         assertThat(openId1).isNotEqualTo(openId2);
+    }
+
+    @Test
+    @DisplayName("Mock 登录在手机号密文版本变化或已换绑时应按 mock openId 复用既有会员且不重复插入")
+    void shouldReuseMemberByMockOpenIdWhenPhoneNotMatched() {
+        ExtMemberUserMapper userMapper = mock(ExtMemberUserMapper.class);
+        ExtMemberIdentityMapper identityMapper = mock(ExtMemberIdentityMapper.class);
+        MemberTenantRouteResolver routeResolver = mock(MemberTenantRouteResolver.class);
+        SolidExtMemberProperties memberProps = new SolidExtMemberProperties();
+        memberProps.setMockLoginEnabled(true);
+
+        when(routeResolver.resolve(any(), any(), any(), any(), any(Boolean.class)))
+                .thenReturn(new MemberTenantRouteResolver.ResolvedRoute(
+                        true,
+                        0L,
+                        "平台默认租户",
+                        null,
+                        MemberCryptoSupport.CLIENT_MODE_PLATFORM_AGGREGATED
+                ));
+
+        ExtMemberIdentity existingIdentity = new ExtMemberIdentity();
+        existingIdentity.setId(9001L);
+        existingIdentity.setTenantId(0L);
+        existingIdentity.setMemberId(8001L);
+        existingIdentity.setChannelType("MOCK");
+        existingIdentity.setAppId("mock-app");
+        existingIdentity.setOpenId("mock-open-id-0001");
+
+        ExtMemberUser existingMember = new ExtMemberUser();
+        existingMember.setId(8001L);
+        existingMember.setTenantId(0L);
+        existingMember.setMemberNo("M8001");
+        existingMember.setNickname("体验会员_0001");
+        existingMember.setStatus(0);
+
+        when(identityMapper.selectOne(any())).thenReturn(existingIdentity);
+        when(userMapper.selectOne(any())).thenReturn(existingMember);
+
+        RemoteMemberAuthServiceImpl authService = new RemoteMemberAuthServiceImpl(
+                userMapper,
+                identityMapper,
+                routeResolver,
+                null,
+                null,
+                memberProps,
+                new MockEnvironment(),
+                null
+        );
+
+        MemberLoginResultDTO result = authService.loginByMock(MockMemberLoginCommand.builder()
+                .requestedTenantId("0")
+                .build());
+
+        assertThat(result.getMemberId()).isEqualTo(8001L);
+        assertThat(result.isNewMember()).isFalse();
+        verify(userMapper, never()).insert(any(ExtMemberUser.class));
+        verify(identityMapper, never()).insert(any(ExtMemberIdentity.class));
     }
 
     @Test

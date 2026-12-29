@@ -390,6 +390,29 @@ public class RemoteMemberAuthServiceImpl implements RemoteMemberAuthService {
 
         return executeInTenantTx(tenantId, () -> {
             LocalDateTime now = LocalDateTime.now();
+            ExtMemberIdentity existingIdentity = identityMapper.selectOne(
+                    Wrappers.<ExtMemberIdentity>lambdaQuery()
+                            .eq(ExtMemberIdentity::getTenantId, tenantId)
+                            .eq(ExtMemberIdentity::getChannelType, CHANNEL_MOCK)
+                            .eq(ExtMemberIdentity::getAppId, "mock-app")
+                            .eq(ExtMemberIdentity::getOpenId, openId)
+                            .last("LIMIT 1")
+            );
+            if (existingIdentity != null) {
+                ExtMemberUser byIdentity = userMapper.selectOne(
+                        Wrappers.<ExtMemberUser>lambdaQuery()
+                                .eq(ExtMemberUser::getTenantId, tenantId)
+                                .eq(ExtMemberUser::getId, existingIdentity.getMemberId())
+                );
+                if (byIdentity != null) {
+                    assertMemberEnabled(byIdentity);
+                    refreshIdentityLogin(existingIdentity, null, null, now);
+                    touchLastLogin(byIdentity, now, clientIp);
+                    return toLoginResult(byIdentity, false, deviceType);
+                }
+                // 仅当关联会员已被清理残留孤儿身份记录时移除旧记录后再重建，避免撞 uk_ext_mem_id_open
+                identityMapper.deleteById(existingIdentity.getId());
+            }
             ExtMemberUser existing = findUserByPhone(tenantId, rawPhone);
             if (existing != null) {
                 assertMemberEnabled(existing);

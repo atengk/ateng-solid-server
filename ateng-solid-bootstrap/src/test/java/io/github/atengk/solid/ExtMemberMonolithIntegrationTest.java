@@ -67,6 +67,7 @@ import java.io.OutputStream;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.net.InetSocketAddress;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.KeyPair;
@@ -571,7 +572,7 @@ class ExtMemberMonolithIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
                     .andExpect(jsonPath("$.data.memberId").value(9101))
-                    .andExpect(jsonPath("$.data.newMember").value(false))
+                    .andExpect(jsonPath("$.data.isNewMember").value(false))
                     .andReturn();
             String mergedToken = mapper.readTree(mergeRes.getResponse().getContentAsString())
                     .path("data").path("tokenValue").asText();
@@ -595,9 +596,9 @@ class ExtMemberMonolithIntegrationTest {
                             .content("{\"code\":\"code-new-app\"}"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
-                    .andExpect(jsonPath("$.data.newMember").value(true))
+                    .andExpect(jsonPath("$.data.isNewMember").value(true))
                     .andReturn();
-            JsonNode newWxAppData = mapper.readTree(newWxAppRes.getResponse().getContentAsString()).path("data");
+            JsonNode newWxAppData = mapper.readTree(newWxAppRes.getResponse().getContentAsString(StandardCharsets.UTF_8)).path("data");
             assertThat(newWxAppData.path("nickname").asText()).hasSize(64);
             assertThat(newWxAppData.path("avatarUrl").asText()).isEqualTo("https://cdn.example.com/new.png");
             SaTerminalInfo defaultWxTerminal = LoginHelper.getTerminalInfoByToken(
@@ -629,7 +630,7 @@ class ExtMemberMonolithIntegrationTest {
                             ))))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
-                    .andExpect(jsonPath("$.data.newMember").value(true))
+                    .andExpect(jsonPath("$.data.isNewMember").value(true))
                     .andExpect(jsonPath("$.data.nickname").value("Apple新会员"))
                     .andReturn();
             JsonNode appleData1 = mapper.readTree(appleRes1.getResponse().getContentAsString()).path("data");
@@ -665,7 +666,7 @@ class ExtMemberMonolithIntegrationTest {
                             ))))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
-                    .andExpect(jsonPath("$.data.newMember").value(false))
+                    .andExpect(jsonPath("$.data.isNewMember").value(false))
                     .andExpect(jsonPath("$.data.memberId").value(appleMemberId))
                     .andReturn();
             String appleToken2 = mapper.readTree(appleRes2.getResponse().getContentAsString())
@@ -930,6 +931,9 @@ class ExtMemberMonolithIntegrationTest {
                         "--ateng.solid.ext.member.sms.enabled=true",
                         "--ateng.solid.ext.member.sms.channel=mock",
                         "--ateng.solid.ext.member.sms.template-id=SMS_DEL_01",
+                        "--ateng.solid.ext.member.sms.resend-cooldown-seconds=0",
+                        "--ateng.solid.ext.member.sms.rate-limit.phone-hourly-limit=20",
+                        "--ateng.solid.ext.member.sms.rate-limit.phone-daily-limit=20",
                         "--ateng.solid.ext.member.wechat-open-base-url=" + baseUrl,
                         "--ateng.solid.ext.member.apple.issuer-uri=" + baseUrl,
                         "--ateng.solid.ext.member.apple.jwks-uri=" + baseUrl + "/auth/keys",
@@ -1187,7 +1191,7 @@ class ExtMemberMonolithIntegrationTest {
                             .content("{\"phone\":\"13800138801\"}"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
-                    .andExpect(jsonPath("$.data.newMember").value(true))
+                    .andExpect(jsonPath("$.data.isNewMember").value(true))
                     .andReturn();
             long newMemberId = mapper.readTree(reRegisterRes.getResponse().getContentAsString())
                     .path("data").path("memberId").asLong();
@@ -1241,7 +1245,7 @@ class ExtMemberMonolithIntegrationTest {
                                     "rawNonce", rawNonce
                             ))))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.newMember").value(true))
+                    .andExpect(jsonPath("$.data.isNewMember").value(true))
                     .andReturn();
             long recreatedAppleId = mapper.readTree(soloRecreated.getResponse().getContentAsString())
                     .path("data").path("memberId").asLong();
@@ -1389,8 +1393,13 @@ class ExtMemberMonolithIntegrationTest {
         server.createContext("/auth/keys", exchange -> writeJson(exchange, jwksJson));
         server.createContext("/auth/token", exchange -> {
             String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-            if (!body.contains("grant_type=authorization_code") || !body.contains("client_secret=")) {
-                writeJson(exchange, "{\"error\":\"invalid_request\"}");
+            if (!body.contains("grant_type=authorization_code") || !hasValidNumericClientSecret(body)) {
+                byte[] err = "{\"error\":\"invalid_client\"}".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json;charset=UTF-8");
+                exchange.sendResponseHeaders(400, err.length);
+                try (OutputStream os = exchange.getResponseBody()) {
+                    os.write(err);
+                }
                 return;
             }
             int seq = tokenSeq.incrementAndGet();
@@ -1399,6 +1408,16 @@ class ExtMemberMonolithIntegrationTest {
                     + "\",\"expires_in\":3600,\"token_type\":\"Bearer\"}");
         });
         server.createContext("/auth/revoke", exchange -> {
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            if (!hasValidNumericClientSecret(body)) {
+                byte[] err = "{\"error\":\"invalid_client\"}".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json;charset=UTF-8");
+                exchange.sendResponseHeaders(400, err.length);
+                try (OutputStream os = exchange.getResponseBody()) {
+                    os.write(err);
+                }
+                return;
+            }
             revokeCount.incrementAndGet();
             byte[] resp = (revokeReturn500.get() ? "{\"error\":\"server_error\"}" : "{}")
                     .getBytes(StandardCharsets.UTF_8);
@@ -1410,6 +1429,42 @@ class ExtMemberMonolithIntegrationTest {
         });
         server.start();
         return server;
+    }
+
+    /**
+     * 校验 Apple client_secret JWT 载荷中的 iat/exp 严格为 RFC 7519 JSON 整型数值，
+     * 防止全局 long-to-string 序列化配置污染协议层。
+     */
+    private static boolean hasValidNumericClientSecret(String formBody) {
+        if (formBody == null || formBody.isBlank()) {
+            return false;
+        }
+        String clientSecret = null;
+        for (String pair : formBody.split("&")) {
+            String[] kv = pair.split("=", 2);
+            if (kv.length == 2 && "client_secret".equals(kv[0])) {
+                clientSecret = URLDecoder.decode(kv[1], StandardCharsets.UTF_8);
+                break;
+            }
+        }
+        if (clientSecret == null || clientSecret.isBlank()) {
+            return false;
+        }
+        String[] parts = clientSecret.split("\\.");
+        if (parts.length != 3) {
+            return false;
+        }
+        try {
+            byte[] payloadBytes = Base64.getUrlDecoder().decode(parts[1]);
+            JsonNode payload = new ObjectMapper().readTree(payloadBytes);
+            JsonNode iat = payload.get("iat");
+            JsonNode exp = payload.get("exp");
+            return iat != null && exp != null
+                    && iat.isIntegralNumber() && exp.isIntegralNumber()
+                    && exp.asLong() > iat.asLong();
+        } catch (Exception ex) {
+            return false;
+        }
     }
 
     private static String signAppleIdToken(
