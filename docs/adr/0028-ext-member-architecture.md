@@ -70,3 +70,15 @@
 1. **共享核与配置联动增量**：`SolidConstants` 新增 `APP_LOGIN_TYPE`/`MP_APP_ID_HEADER_NAME`；`RemoteTenantService` 增量提供 `listAvailableTenants()`；四壳开启 `sa-token.dynamic-active-timeout: true` 与路径级 `/app/**` 匿名租户放行；三壳审计脱敏表增补 `jsCode`/`phoneCode`/`sessionKey`/`secretConfigJson`。
 2. **数据与契约配额冻结**：`ext-member` 独占双库 Flyway `ext_member`（顺位 `260`、3 表）、确定性种子 `66000 ~ 66999`（2 页 8 按钮，全 `platform_only = 0`）、业务错码段 `127000 ~ 127999`（实际 `127001 ~ 127023`）；跨扩展共享资产 `sms-mail` 升级为三方引用计数。
 3. **底座版本门禁**：本架构依赖 `B90`（`#1285`）、`B91`（`#1286`）与 `C26`（`#227`），本地 `-SNAPSHOT`（`ateng-boot:1.2.3-SNAPSHOT`、`ateng-cloud:1.2.1-SNAPSHOT`）已验真解锁 `dev` 联调；合入 `main` 与正式发版前须锁回双底座递进正式版本号。
+
+---
+
+## 5. 演进注记（2026-12-28 · 第四阶段 `Spec 12A` 原生 App 最小增量）
+
+配合第四阶段跨平台原生 App 架构（[根仓 ADR-0014](../../../docs/adr/0014-cross-platform-native-app-architecture.md) · [`B93` `#1292`](https://github.com/atengk/ateng-boot/issues/1292)），在 100% 保持既有小程序 40 项 `/app/**` 契约与三切片零密钥边界不变的前提下，`ext-member` 执行五项增量演进：
+
+1. **四渠道模型与无冲突多端标识头**：`ext_member_client.channel_type` 开放 `WECHAT_MP` / `WECHAT_APP` / `APPLE` / `MOBILE_APP` 四类枚举；`SolidConstants` 新增无冲突请求头 `X-Client-App-Id` / `X-Client-Channel`（避开网关开放平台已占用的 `X-App-Id` / `X-App-Key`，100% 兼容 `X-Mp-App-Id`）及可选 `X-App-Platform` / `X-App-Version`。其中 `MOBILE_APP` 为零密钥逻辑外壳，负责裁决 `STANDALONE` / `PLATFORM_AGGREGATED` 与版本归属；`WECHAT_APP` / `APPLE` 凭据按租户默认项解析，仅非 `STANDALONE` 聚合态允许回落平台租户 `0` 的 `platform_shared = 1` 共享凭据，独立品牌态严禁越界回落。
+2. **微信 App 与 Sign in with Apple 登录及凭据托管**：`ext-member-storage` 接入 `ateng-boot-social`（详见 [`ADR-0015`](./0015-ext-auth-social-three-slice-and-identity-architecture.md) 第 5 节）并保持 `cloud-auth` 绝对无库零密钥；微信 App 与微信小程序同租户下经 `union_id` 自动归并至同一 `member_id`；`APPLE` 客户端采用结构化公开字段（`appleTeamId` / `appleKeyId`）与严格加密私钥（`applePrivateKeyPem`），仅允许全空或三项全填（禁止半成品），并新增加密列 `ext_member_identity.revoke_token`（仅存 Apple `refresh_token`，严禁落盘微信 `session_key`）。
+3. **C 端身份管理与即时自助注销闭环**：新增第三方身份查询/绑定/解绑（延续冲突拒绝不合并，强制最后可用登录凭证底线，解绑 Apple 时事务后尽力调用 `auth/revoke`）；在 `ateng-solid-common` 新增纯 Java SPI `MemberAccountDeletionGuard` 供 `ext-mall` 零耦合阻断在途订单与售后；注销二次校验区分已绑手机（强制登录态本人手机号 `DELETE_ACCOUNT` 短信码）与纯三方未绑手机（校验当前设备 Token 的 `loginAtEpochSec <= 15 分钟` 近期重认证），单事务匿名化软删主表并物理清空全部身份，事务后全端强退、清理旧头像并尽力吊销 Apple 令牌。
+4. **三态版本发布归口 `ext-member`（Flyway `V1.0.2`）**：因 `V1.0.1` 已被菜单图标修正占用，增量脚本顺延为 `V1.0.2__ext_member_native_app.sql`，新增 `ext_member_app_version`、`revoke_token` 列与菜单种子 `66300 ~ 66304`（`ext:member:version:*`，`platform_only = 0`）；`GET /app/auth/app-version/check` 按独立品牌租户或聚合态固定平台租户 `0` 裁决 `UP_TO_DATE` / `OPTIONAL` / `FORCE`，下载链接限白名单协议且仅允许删除下线态版本。
+5. **非生产离线替身接缝与 `prod` 强熔断**：`SolidExtMemberProperties` 提供仅供非生产联调与根仓 `e2e/` 使用的 `wechat-open-base-url`（按精准前缀注入 `SocialHttpClient#setUrlRewriter`）与 `apple.*` 端点覆写项，并由 `ExtMemberStorageProdFailFastGuard` 在 `prod` Profile 强制启动熔断拦截所有测试覆写与底座高危社交开关。

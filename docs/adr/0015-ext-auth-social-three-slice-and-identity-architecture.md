@@ -89,3 +89,13 @@
 
 1. **对共享内核与底座准入**：`ateng-solid-common` 新增极简 `UserDeletedEvent` 对所有现有模块 100% 向后兼容；`Spec 7C` 联调依赖上游 `ateng-boot-social` 完成 `B50` 改造并刷新本地 `1.2.2-SNAPSHOT`，合入 `main` 与正式发版前仍须锁回正式版本号。
 2. **对双端与脚手架裁剪**：双轨前端对称通过 `login-extra` 覆盖层接缝、公开静态回调 `/auth/social/callback` 与个人中心 `profile-tab` 接入，零跨端共享源码包；三切片、2 个 Cloud 薄桥接、双路由、`AUTH_SOCIAL_*` 围栏及前端模块全部纳入 `extensions-manifest.mjs` 统一支持 `--mode full` 零残留物理裁剪。
+
+---
+
+## 5. 演进注记（2026-12-28 · 第四阶段 `Spec 12A` 共享 `ateng-boot-social`）
+
+第四阶段为跨平台原生 App 补齐微信 App 登录与 Sign in with Apple（基于 [`atengk/ateng-boot#1292` (`B93`)](https://github.com/atengk/ateng-boot/issues/1292)）后，`ateng-boot-social` 不再由 `ext-auth-social` 独占，而是由 B 端 `ext-auth-social-auth`（部署于 `bootstrap` / `cloud-auth`）与 C 端 `ext-member-storage`（部署于 `bootstrap` / `cloud-system`）共享消费，据此对第 2.1 / 2.3 节作出三项向后兼容演进：
+
+1. **低优先级对称布尔 OR 开关推导**：由于 `AtengSocialAutoConfiguration` 声明 `matchIfMissing = true`，为避免 `cloud-system` 在关闭扩展时误装配底座并消除双开关运维心智，由 `ExtMemberEnvironmentPostProcessor` 与 `ext-auth-social-api` 侧对称维护最低优先级默认属性源 `atengSolidSharedSocialDefaults`——按 `ext-member.enabled || ext-auth-social.enabled` 自动推导 `ateng.boot.social.enabled` 并默认锁定 `controller.enabled = false`、`session.auto-issue = false`（下游 `biz-*` 仍可随时通过显式 YAML 或环境变量高优先级覆写，保留原保护 `biz-*` 意图）。
+2. **链式供给器命名空间隔离**：依托 `B93` 的 `SocialAppFactory` 链式 `ObjectProvider<SocialAppConfigProvider>`，B 端 `SolidSocialAppConfigProvider` 与 C 端 `DbMemberSocialAppConfigProvider`（逻辑键前缀 `extmember_social_t{tenantId}_{channel}_{appId}`）按 `@Order` 协同工作，未命中即返回 `null` 交由链条下一供给器，零冲突共存。
+3. **`cloud-system` 零 B 端密钥边界精化**：`cloud-system` 仍严禁出现任何 B 端 `ext-auth-social` 静态 OAuth 凭据与 `ateng.boot.social.apps.*` 静态密钥配置，且由 `ExtMemberStorageProdFailFastGuard` 在 `cloud-system` 侧同步补齐 `prod` 禁止开启 `ateng.boot.social.{controller.enabled,session.auto-issue,oidc.allow-insecure-http}` 的启动期熔断。

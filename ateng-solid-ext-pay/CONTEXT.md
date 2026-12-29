@@ -19,6 +19,9 @@
 - **无长事务防重付/单订单锁防超退与三源不可变对账（Lock-Supported Short-TX Gateway & Streaming Reconcile）**：统一下单与原路退款一律将外部渠道 HTTP 调用置于本地事务之外（严禁持数据库连接等待网络 I/O）；同租户同 `(bizType, bizOrderNo)` 已达 `SUCCESS` 拦截双付（`126008`）；退款通过单订单互斥锁 `extpay:lock:refund:{payOrderNo}` 累算 `SUCCESS + PENDING` 防并发超退（`126012`）；日终对账汇流 `CHANNEL_DOWNLOAD`、`MOCK_GENERATE` 与 `MANUAL_UPLOAD`（CSV/ZIP/GZIP），交由 `PayBillParser` 以 `O(1)` 内存流式比对并仅以 `is_latest = 0` 保留历史批次。
   _Avoid_：在 `@Transactional` 内直连微信/支付宝网关拖垮连接池，仅凭扣减前瞬间静态余额判断退款触发并发超退，或重跑对账直接覆写/删除历史对账批次与人工核销记录。
 
+- **单商户双 AppID 复用（Single-Merchant Dual AppID）**：同一租户的单一微信直连商户配置保留一套商户号、私钥与证书，同时支持可选附加 `appPayAppId` 专用于原生 `APP` 场景收单覆写（留空回退主 `appId`），实现微信小程序 `JSAPI` 与原生 App `APP` 零密钥冗余共存。
+  _Avoid_：为同一微信商户号强制录入两份相同私钥与证书的冗余商户记录。
+
 ## Boundaries
 
 - **向内允许依赖**：`ateng-solid-common`、`ateng-solid-system-api`（仅 `RemoteTenantService` 校验回调目标租户可用性）、`ateng-boot-pay`、`ateng-boot-web`、`ateng-boot-mybatis-plus`、`ateng-boot-satoken`、`ateng-boot-flyway` 及可选 `ateng-boot-redis`（`prod` 强制存在 `StringRedisTemplate`）。
