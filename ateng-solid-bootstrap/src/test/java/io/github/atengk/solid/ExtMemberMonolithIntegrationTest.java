@@ -779,14 +779,16 @@ class ExtMemberMonolithIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(127031));
 
-            // 3. 新增平台 0 草稿版本，重复构建号抛 127030，详情与分页可查
+            // 3. 新增平台 0 草稿版本（含更新日志与内部备注），重复构建号抛 127030，详情与分页可查
             MvcResult createRes = mockMvc.perform(post("/admin/ext/member/versions")
                             .header("satoken-admin", adminToken)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"platform\":\"ANDROID\",\"versionName\":\"1.2.0\",\"versionCode\":120,\"minSupportedCode\":110,\"updateLog\":\"修复已知问题\",\"downloadUrl\":\"market://details?id=com.solid.app\"}"))
+                            .content("{\"platform\":\"ANDROID\",\"versionName\":\"1.2.0\",\"versionCode\":120,\"minSupportedCode\":110,\"updateLog\":\"修复已知问题\",\"remark\":\"平台 1.2.0 回归备注\",\"downloadUrl\":\"market://details?id=com.solid.app\"}"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
                     .andExpect(jsonPath("$.data.status").value(1))
+                    .andExpect(jsonPath("$.data.updateLog").value("修复已知问题"))
+                    .andExpect(jsonPath("$.data.remark").value("平台 1.2.0 回归备注"))
                     .andReturn();
             long platformVerId = mapper.readTree(createRes.getResponse().getContentAsString())
                     .path("data").path("id").asLong();
@@ -810,7 +812,7 @@ class ExtMemberMonolithIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.total").value(1));
 
-            // 4. 一键发布刷新 publishTime，已发布禁删 127029
+            // 4. 一键发布刷新 publishTime 且严禁清空 updateLog / remark，已发布禁删 127029
             mockMvc.perform(put("/admin/ext/member/versions/" + platformVerId + "/status")
                             .header("satoken-admin", adminToken)
                             .contentType(MediaType.APPLICATION_JSON)
@@ -818,19 +820,22 @@ class ExtMemberMonolithIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
                     .andExpect(jsonPath("$.data.status").value(0))
-                    .andExpect(jsonPath("$.data.publishTime").isNotEmpty());
+                    .andExpect(jsonPath("$.data.publishTime").isNotEmpty())
+                    .andExpect(jsonPath("$.data.updateLog").value("修复已知问题"))
+                    .andExpect(jsonPath("$.data.remark").value("平台 1.2.0 回归备注"));
 
             mockMvc.perform(delete("/admin/ext/member/versions/" + platformVerId)
                             .header("satoken-admin", adminToken))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(127029));
 
-            // 5. 三态边界：109 -> FORCE，110 -> OPTIONAL，120 -> UP_TO_DATE
+            // 5. 三态边界：109 -> FORCE，110 -> OPTIONAL，120 -> UP_TO_DATE（保留发布日志）
             mockMvc.perform(get("/app/auth/app-version/check")
                             .param("platform", "ANDROID").param("versionCode", "109"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.updateType").value("FORCE"))
-                    .andExpect(jsonPath("$.data.latestVersionCode").value(120));
+                    .andExpect(jsonPath("$.data.latestVersionCode").value(120))
+                    .andExpect(jsonPath("$.data.updateLog").value("修复已知问题"));
             mockMvc.perform(get("/app/auth/app-version/check")
                             .param("platform", "ANDROID").param("versionCode", "110"))
                     .andExpect(status().isOk())
@@ -872,17 +877,58 @@ class ExtMemberMonolithIntegrationTest {
                     .andExpect(jsonPath("$.data.updateType").value("UP_TO_DATE"))
                     .andExpect(jsonPath("$.data.latestVersionCode").value(120));
 
-            // 7. 下线后允许逻辑删除
+            // 7. 下线后仍保留 updateLog / remark 且允许逻辑删除
             mockMvc.perform(put("/admin/ext/member/versions/" + platformVerId + "/status")
                             .header("satoken-admin", adminToken)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"status\":1}"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.status").value(1));
+                    .andExpect(jsonPath("$.data.status").value(1))
+                    .andExpect(jsonPath("$.data.updateLog").value("修复已知问题"))
+                    .andExpect(jsonPath("$.data.remark").value("平台 1.2.0 回归备注"));
             mockMvc.perform(delete("/admin/ext/member/versions/" + platformVerId)
                             .header("satoken-admin", adminToken))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200));
+
+            // 8. 终端应用切换状态与互斥设默认时严禁误清空 remark
+            MvcResult client1Res = mockMvc.perform(post("/admin/ext/member/clients")
+                            .header("satoken-admin", adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"channelType\":\"MOBILE_APP\",\"clientName\":\"保留备注应用A\",\"appId\":\"com.solid.remark.a\",\"platformShared\":1,\"isDefault\":1,\"status\":0,\"remark\":\"终端备注A\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.remark").value("终端备注A"))
+                    .andReturn();
+            long client1Id = mapper.readTree(client1Res.getResponse().getContentAsString())
+                    .path("data").path("id").asLong();
+            MvcResult client2Res = mockMvc.perform(post("/admin/ext/member/clients")
+                            .header("satoken-admin", adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"channelType\":\"MOBILE_APP\",\"clientName\":\"保留备注应用B\",\"appId\":\"com.solid.remark.b\",\"platformShared\":1,\"isDefault\":0,\"status\":0,\"remark\":\"终端备注B\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andReturn();
+            long client2Id = mapper.readTree(client2Res.getResponse().getContentAsString())
+                    .path("data").path("id").asLong();
+
+            mockMvc.perform(put("/admin/ext/member/clients/" + client1Id + "/status")
+                            .header("satoken-admin", adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"status\":1}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.status").value(1))
+                    .andExpect(jsonPath("$.data.remark").value("终端备注A"));
+            mockMvc.perform(put("/admin/ext/member/clients/" + client2Id + "/default")
+                            .header("satoken-admin", adminToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.isDefault").value(1))
+                    .andExpect(jsonPath("$.data.remark").value("终端备注B"));
+            mockMvc.perform(get("/admin/ext/member/clients/" + client1Id)
+                            .header("satoken-admin", adminToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.isDefault").value(0))
+                    .andExpect(jsonPath("$.data.remark").value("终端备注A"));
         }
     }
 

@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.core.model.PageResult;
+import io.github.atengk.boot.satoken.util.LoginHelper;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.ext.member.api.dto.MemberAppVersionCheckDTO;
 import io.github.atengk.solid.ext.member.api.result.ExtMemberResultCode;
@@ -209,15 +210,22 @@ public class MemberAppVersionAdminService {
         long tenantId = currentTenantId();
         ExtMemberAppVersion existing = requireVersion(tenantId, id);
         int targetStatus = normalizeOptionalStatus(request.getStatus(), STATUS_DRAFT_OR_OFFLINE);
+        LocalDateTime now = LocalDateTime.now();
+        String operator = resolveCurrentAdminOperator();
         executeInTenantTx(tenantId, () -> {
+            // 仅按条件更新状态与审计列，严禁传入空实体触发 FieldStrategy.ALWAYS 将 updateLog / remark 误清空为 NULL
             var wrapper = Wrappers.<ExtMemberAppVersion>lambdaUpdate()
                     .eq(ExtMemberAppVersion::getTenantId, tenantId)
                     .eq(ExtMemberAppVersion::getId, existing.getId())
-                    .set(ExtMemberAppVersion::getStatus, targetStatus);
+                    .set(ExtMemberAppVersion::getStatus, targetStatus)
+                    .set(ExtMemberAppVersion::getUpdateTime, now);
             if (targetStatus == STATUS_PUBLISHED) {
-                wrapper.set(ExtMemberAppVersion::getPublishTime, LocalDateTime.now());
+                wrapper.set(ExtMemberAppVersion::getPublishTime, now);
             }
-            versionMapper.update(new ExtMemberAppVersion(), wrapper);
+            if (operator != null) {
+                wrapper.set(ExtMemberAppVersion::getUpdateBy, operator);
+            }
+            versionMapper.update(null, wrapper);
             return null;
         });
         return getVersionDetail(id);
@@ -417,6 +425,14 @@ public class MemberAppVersionAdminService {
     private static long currentTenantId() {
         Long tenantId = TenantContextHolder.getTenantIdAsLong();
         return tenantId != null ? tenantId : SolidConstants.PLATFORM_TENANT_ID;
+    }
+
+    private static String resolveCurrentAdminOperator() {
+        try {
+            return trimToNull(LoginHelper.getUserId(SolidConstants.ADMIN_LOGIN_TYPE));
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 
     private static MemberAppVersionVO toVO(ExtMemberAppVersion entity) {

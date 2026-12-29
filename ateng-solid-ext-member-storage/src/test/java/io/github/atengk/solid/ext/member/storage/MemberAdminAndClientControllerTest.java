@@ -58,7 +58,9 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -174,6 +176,13 @@ class MemberAdminAndClientControllerTest {
         MemberClientVO updated = clientService.updateClient(55L, updateReq);
         assertThat(updated.getSecretMasked()).isEqualTo("old-****8888");
         verify(template).evictConfig("extmember_t2001_wx2001", true);
+
+        MemberStatusUpdateRequest statusReq = new MemberStatusUpdateRequest();
+        statusReq.setStatus(1);
+        clientService.updateClientStatus(55L, statusReq);
+        clientService.setDefaultClient(55L);
+        // 状态切换与设默认必须传 null 实体，防止 FieldStrategy.ALWAYS 误清空 remark
+        verify(clientMapper, times(3)).update(isNull(), any());
 
         // 3. 存在绑定身份禁止删除 -> 127010
         when(identityMapper.selectCount(any())).thenReturn(3L);
@@ -388,6 +397,8 @@ class MemberAdminAndClientControllerTest {
         MemberStatusUpdateRequest offlineReq = new MemberStatusUpdateRequest();
         offlineReq.setStatus(1);
         versionService.updateVersionStatus(301L, offlineReq);
+        // 状态切换必须传 null 实体，防止 FieldStrategy.ALWAYS 将 updateLog / remark 清空为 NULL
+        verify(versionMapper).update(isNull(), any());
         pubEntity.setStatus(1);
         versionService.deleteVersion(301L);
         verify(versionMapper).deleteById(301L);

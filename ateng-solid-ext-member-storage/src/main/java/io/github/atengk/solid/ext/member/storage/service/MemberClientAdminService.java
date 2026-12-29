@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.core.model.PageResult;
+import io.github.atengk.boot.satoken.util.LoginHelper;
 import io.github.atengk.boot.wechat.mp.enums.WechatMpEnvVersion;
 import io.github.atengk.boot.wechat.mp.exception.WechatMpException;
 import io.github.atengk.boot.wechat.mp.model.WechatMpQrCodeRequest;
@@ -36,6 +37,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -225,14 +227,19 @@ public class MemberClientAdminService {
     public MemberClientVO updateClientStatus(Long id, MemberStatusUpdateRequest request) {
         long tenantId = currentTenantId();
         ExtMemberClient existing = requireClient(tenantId, id);
+        LocalDateTime now = LocalDateTime.now();
+        String operator = resolveCurrentAdminOperator();
         executeInTenantTx(tenantId, () -> {
-            clientMapper.update(
-                    new ExtMemberClient(),
-                    Wrappers.<ExtMemberClient>lambdaUpdate()
-                            .eq(ExtMemberClient::getTenantId, tenantId)
-                            .eq(ExtMemberClient::getId, existing.getId())
-                            .set(ExtMemberClient::getStatus, request.getStatus())
-            );
+            // 仅按条件更新状态与审计列，严禁传入空实体触发 FieldStrategy.ALWAYS 将 remark 误清空为 NULL
+            var wrapper = Wrappers.<ExtMemberClient>lambdaUpdate()
+                    .eq(ExtMemberClient::getTenantId, tenantId)
+                    .eq(ExtMemberClient::getId, existing.getId())
+                    .set(ExtMemberClient::getStatus, request.getStatus())
+                    .set(ExtMemberClient::getUpdateTime, now);
+            if (operator != null) {
+                wrapper.set(ExtMemberClient::getUpdateBy, operator);
+            }
+            clientMapper.update(null, wrapper);
             evictSupport.evictAfterCommit(tenantId, existing.getChannelType(), existing.getAppId());
             return null;
         });
@@ -248,15 +255,20 @@ public class MemberClientAdminService {
     public MemberClientVO setDefaultClient(Long id) {
         long tenantId = currentTenantId();
         ExtMemberClient existing = requireClient(tenantId, id);
+        LocalDateTime now = LocalDateTime.now();
+        String operator = resolveCurrentAdminOperator();
         executeInTenantTx(tenantId, () -> {
             clearDefaultInTenant(tenantId, existing.getChannelType(), existing.getId());
-            clientMapper.update(
-                    new ExtMemberClient(),
-                    Wrappers.<ExtMemberClient>lambdaUpdate()
-                            .eq(ExtMemberClient::getTenantId, tenantId)
-                            .eq(ExtMemberClient::getId, existing.getId())
-                            .set(ExtMemberClient::getIsDefault, 1)
-            );
+            // 仅按条件更新默认标记与审计列，严禁传入空实体覆盖 remark
+            var wrapper = Wrappers.<ExtMemberClient>lambdaUpdate()
+                    .eq(ExtMemberClient::getTenantId, tenantId)
+                    .eq(ExtMemberClient::getId, existing.getId())
+                    .set(ExtMemberClient::getIsDefault, 1)
+                    .set(ExtMemberClient::getUpdateTime, now);
+            if (operator != null) {
+                wrapper.set(ExtMemberClient::getUpdateBy, operator);
+            }
+            clientMapper.update(null, wrapper);
             evictSupport.evictAfterCommit(tenantId, existing.getChannelType(), existing.getAppId());
             return null;
         });
@@ -337,15 +349,21 @@ public class MemberClientAdminService {
     }
 
     private void clearDefaultInTenant(long tenantId, String channelType, Long excludeId) {
+        String operator = resolveCurrentAdminOperator();
         var wrapper = Wrappers.<ExtMemberClient>lambdaUpdate()
                 .eq(ExtMemberClient::getTenantId, tenantId)
                 .eq(ExtMemberClient::getChannelType, channelType)
                 .eq(ExtMemberClient::getIsDefault, 1)
-                .set(ExtMemberClient::getIsDefault, 0);
+                .set(ExtMemberClient::getIsDefault, 0)
+                .set(ExtMemberClient::getUpdateTime, LocalDateTime.now());
         if (excludeId != null) {
             wrapper.ne(ExtMemberClient::getId, excludeId);
         }
-        clientMapper.update(new ExtMemberClient(), wrapper);
+        if (operator != null) {
+            wrapper.set(ExtMemberClient::getUpdateBy, operator);
+        }
+        // 传 null 实体避免 FieldStrategy.ALWAYS 将同渠道其余应用的 remark 误清空
+        clientMapper.update(null, wrapper);
     }
 
     private void assertGlobalAppIdUnique(String channelType, String appId, Long excludeId) {
@@ -432,6 +450,14 @@ public class MemberClientAdminService {
     private static long currentTenantId() {
         Long tenantId = TenantContextHolder.getTenantIdAsLong();
         return tenantId != null ? tenantId : SolidConstants.PLATFORM_TENANT_ID;
+    }
+
+    private static String resolveCurrentAdminOperator() {
+        try {
+            return trimToNull(LoginHelper.getUserId(SolidConstants.ADMIN_LOGIN_TYPE));
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 
     private static MemberClientVO toVO(ExtMemberClient entity) {
