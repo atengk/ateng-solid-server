@@ -17,6 +17,7 @@ import org.springframework.util.StringUtils;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -126,6 +127,51 @@ public final class ExtFileAccessUrlSupport {
                 .url(presignedUrl.getUrl())
                 .urlType(ExtFileUrlType.PRESIGNED.name())
                 .disposition(disposition)
+                .expireAt(expireAt)
+                .build();
+    }
+
+    /**
+     * 为受控公开外链强制签发短效 {@code Content-Disposition: attachment} 预签名下载链接（绝不返回公开直链）。
+     *
+     * @param entity  附件台账实体
+     * @param ttl     预签名有效期（如 3 分钟）
+     * @param storage 对象存储操作门面
+     * @return 强制附件下载预签名响应视图
+     */
+    public static FileAccessUrlVO resolveForcedAttachmentPresignedUrl(
+            ExtFile entity,
+            Duration ttl,
+            StorageOperations storage
+    ) {
+        PresignedDownloadRequest request = PresignedDownloadRequest.builder()
+                .path(entity.getObjectKey())
+                .duration(ttl)
+                .downloadFilename(entity.getOriginalName())
+                .responseContentDisposition(buildContentDisposition(DISPOSITION_ATTACHMENT, entity.getOriginalName()))
+                .responseContentType(null)
+                .build();
+
+        PresignedUrl presignedUrl;
+        try {
+            presignedUrl = storage.getPresignedUrl(request);
+        } catch (StorageException ex) {
+            throw new BusinessException(ExtFileResultCode.FILE_STORAGE_UNAVAILABLE, ex.getMsg(), ex);
+        }
+        if (presignedUrl == null || !StringUtils.hasText(presignedUrl.getUrl())) {
+            throw new BusinessException(ExtFileResultCode.FILE_STORAGE_UNAVAILABLE, "无法生成外链下载预签名链接");
+        }
+
+        Instant expiration = presignedUrl.getExpiration();
+        LocalDateTime expireAt = expiration != null
+                ? LocalDateTime.ofInstant(expiration, SHANGHAI_ZONE)
+                : LocalDateTime.now(SHANGHAI_ZONE).plus(ttl);
+
+        return FileAccessUrlVO.builder()
+                .id(entity.getId())
+                .url(presignedUrl.getUrl())
+                .urlType(ExtFileUrlType.PRESIGNED.name())
+                .disposition(DISPOSITION_ATTACHMENT)
                 .expireAt(expireAt)
                 .build();
     }

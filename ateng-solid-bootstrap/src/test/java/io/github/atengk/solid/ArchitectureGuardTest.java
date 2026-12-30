@@ -272,6 +272,12 @@ class ArchitectureGuardTest {
             .should(requireAnonymousOnPublicI18nPaths())
             .allowEmptyShould(true);
 
+    private static final ArchRule PUBLIC_FILE_SHARE_PATH_ANONYMOUS_RULE = methods()
+            .that().areDeclaredInClassesThat(CONTROLLER_TYPE)
+            .and(HTTP_MAPPING_METHOD)
+            .should(requireAnonymousOnPublicFileSharePaths())
+            .allowEmptyShould(true);
+
     private static final ArchRule COMMON_PAY_SPI_PURE_JAVA_RULE = noClasses()
             .that().resideInAPackage("io.github.atengk.solid.common.spi.pay..")
             .should().dependOnClassesThat().resideInAnyPackage(
@@ -864,6 +870,12 @@ class ArchitectureGuardTest {
     }
 
     @Test
+    @DisplayName("40. 所有映射到 /public/ext/file/share/** 路径的公开文件外链控制器方法必须在类或方法上显式标注 @Anonymous")
+    void publicFileShareControllersMustDeclareAnonymous() {
+        PUBLIC_FILE_SHARE_PATH_ANONYMOUS_RULE.check(importedClasses);
+    }
+
+    @Test
     @DisplayName("守卫自检：规则 5、9、12~18 对正负单点样本必须精确触发或放行（防逻辑空洞与假阳性）")
     void shouldCatchSingleViolationSamplesOnSelfCheck() {
         JavaClasses bootstrapControllerSample = new ClassFileImporter().importClasses(ForbiddenBootstrapController.class);
@@ -1052,6 +1064,16 @@ class ArchitectureGuardTest {
         CONTROLLER_HTTP_MAPPINGS_AUTH_RULE.check(validPublicI18nSample);
         PUBLIC_I18N_PATH_ANONYMOUS_RULE.check(validPublicI18nSample);
 
+        JavaClasses forbiddenPublicFileShareSample = new ClassFileImporter()
+                .importClasses(ForbiddenPublicFileShareWithoutAnonymousController.class);
+        assertThatThrownBy(() -> PUBLIC_FILE_SHARE_PATH_ANONYMOUS_RULE.check(forbiddenPublicFileShareSample))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses validPublicFileShareSample = new ClassFileImporter()
+                .importClasses(ValidPublicFileShareWithAnonymousController.class);
+        CONTROLLER_HTTP_MAPPINGS_AUTH_RULE.check(validPublicFileShareSample);
+        PUBLIC_FILE_SHARE_PATH_ANONYMOUS_RULE.check(validPublicFileShareSample);
+
         JavaClasses forbiddenExtAiSample = new ClassFileImporter()
                 .importClasses(ForbiddenExtAiAnonymousController.class);
         assertThatThrownBy(() -> EXT_AI_NO_ANONYMOUS_RULE.check(forbiddenExtAiSample))
@@ -1222,6 +1244,30 @@ class ArchitectureGuardTest {
                     events.add(SimpleConditionEvent.violated(
                             method,
                             String.format("公开多语言映射方法 %s（路径 %s）必须在类或方法上显式标注 @Anonymous",
+                                    method.getFullName(), fullPaths)
+                    ));
+                }
+            }
+        };
+    }
+
+    private static ArchCondition<JavaMethod> requireAnonymousOnPublicFileSharePaths() {
+        return new ArchCondition<>("在映射到 /public/ext/file/share/** 的公开文件外链类或方法上显式标注 @Anonymous") {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                List<String> fullPaths = resolveMethodMappingPaths(method);
+                boolean targetsPublicFileShare = fullPaths.stream()
+                        .anyMatch(path -> "/public/ext/file/share".equals(path)
+                                || path.startsWith("/public/ext/file/share/"));
+                if (!targetsPublicFileShare) {
+                    return;
+                }
+                boolean hasAnonymous = hasAnonymousAnnotation(method.getAnnotations())
+                        || hasAnonymousAnnotation(method.getOwner().getAnnotations());
+                if (!hasAnonymous) {
+                    events.add(SimpleConditionEvent.violated(
+                            method,
+                            String.format("公开文件外链映射方法 %s（路径 %s）必须在类或方法上显式标注 @Anonymous",
                                     method.getFullName(), fullPaths)
                     ));
                 }
@@ -1996,6 +2042,27 @@ class ArchitectureGuardTest {
     private static final class ValidMallAdminController {
         @SaCheckPermission("ext:mall:order:list")
         @GetMapping("/page")
+        public String ok() {
+            return "ok";
+        }
+    }
+
+    @RestController
+    @RequestMapping("/public/ext/file/share")
+    private static final class ForbiddenPublicFileShareWithoutAnonymousController {
+        @SaCheckPermission("ext:file:list")
+        @GetMapping("/{shareCode}")
+        public String bad() {
+            return "bad";
+        }
+    }
+
+    @Anonymous
+    @RestController
+    @RequestMapping("/public/ext/file/share")
+    private static final class ValidPublicFileShareWithAnonymousController {
+        @Anonymous
+        @GetMapping("/{shareCode}")
         public String ok() {
             return "ok";
         }

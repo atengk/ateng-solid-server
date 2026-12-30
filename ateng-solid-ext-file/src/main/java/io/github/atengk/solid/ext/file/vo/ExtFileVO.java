@@ -75,6 +75,16 @@ public class ExtFileVO {
     private String etag;
 
     /**
+     * 文件内容 SHA-256 摘要（服务端验真后落库或异步回填）
+     */
+    private String contentSha256;
+
+    /**
+     * 业务空间域（LEDGER / PERSONAL_DROP）
+     */
+    private String bizScope;
+
+    /**
      * 上传人用户主键
      */
     private Long uploadUserId;

@@ -56,4 +56,10 @@ public class FileUploadInitRequest {
      */
     @Size(max = 500, message = "备注长度不能超过 500 个字符")
     private String remark;
+
+    /**
+     * 可选客户端预计算文件内容 SHA-256 摘要（64 位十六进制，用于安全作用域内复制秒传与确认验真）
+     */
+    @Size(max = 64, message = "SHA-256 摘要长度不能超过 64 个字符")
+    private String contentSha256;
 }

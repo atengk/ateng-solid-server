@@ -94,6 +94,7 @@ ateng:
           - authorizationCode
           - applePrivateKeyPem
           - revokeToken
+          - extractCode
       shutdown:
         enabled: true
         drain-timeout: 5s

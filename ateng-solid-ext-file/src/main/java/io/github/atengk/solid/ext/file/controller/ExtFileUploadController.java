@@ -14,12 +14,14 @@ import io.github.atengk.solid.ext.file.service.ExtFileUploadService;
 import io.github.atengk.solid.ext.file.vo.ExtFileVO;
 import io.github.atengk.solid.ext.file.vo.FileUploadInitVO;
 import io.github.atengk.solid.ext.file.vo.FileUploadPartVO;
+import io.github.atengk.solid.ext.file.vo.FileUploadSessionVO;
 import io.github.atengk.boot.core.exception.BusinessException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -54,6 +56,18 @@ public class ExtFileUploadController {
     @PostMapping("/init")
     public Result<FileUploadInitVO> init(@Valid @RequestBody FileUploadInitRequest request) {
         return Result.success(extFileUploadService.initUpload(request));
+    }
+
+    /**
+     * 查询断点续传上传会话状态，并在不延长原会话 TTL 前提下续签剩余未传分片或单片预签名链接。
+     *
+     * @param uploadToken 上传会话令牌
+     * @return 断点续传会话视图
+     */
+    @SaCheckPermission("ext:file:upload")
+    @GetMapping("/session/{uploadToken}")
+    public Result<FileUploadSessionVO> session(@PathVariable String uploadToken) {
+        return Result.success(extFileUploadService.getUploadSession(uploadToken));
     }
 
     /**

@@ -188,6 +188,8 @@ public class InMemoryFileUploadSessionStore implements FileUploadSessionStore {
                 .bizType(src.getBizType())
                 .bizId(src.getBizId())
                 .remark(src.getRemark())
+                .bizScope(src.getBizScope())
+                .declaredSha256(src.getDeclaredSha256())
                 .status(src.getStatus())
                 .uploadedParts(src.getUploadedParts() != null
                         ? new LinkedHashSet<>(src.getUploadedParts())

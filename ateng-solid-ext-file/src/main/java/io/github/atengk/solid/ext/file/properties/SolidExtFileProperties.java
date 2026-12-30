@@ -41,6 +41,10 @@ public class SolidExtFileProperties implements InitializingBean {
     private static final DataSize MAX_TEXT_PREVIEW_UPPER_BOUND = DataSize.ofMegabytes(10);
     private static final int MIN_BATCH_DELETE_SIZE = 1;
     private static final int MAX_BATCH_DELETE_SIZE = 100;
+    private static final int MAX_SHARE_EXPIRE_DAYS_UPPER_BOUND = 3650;
+    private static final int MAX_SHARE_DOWNLOADS_CAP_UPPER_BOUND = 1_000_000;
+    private static final Duration MAX_SHARE_DOWNLOAD_URL_TTL = Duration.ofHours(1);
+    private static final int MAX_SHARE_VERIFY_FAILURES_UPPER_BOUND = 50;
 
     /**
      * 是否启用文件与附件管理扩展（默认 false，双层可选）
@@ -96,6 +100,46 @@ public class SolidExtFileProperties implements InitializingBean {
      * 单次批量删除最大允许文件数（默认 50，范围 1~100）
      */
     private int batchDeleteMaxSize = 50;
+
+    /**
+     * 确认阶段同步服务端计算 SHA-256 的文件体积上限（默认 50MB；超过阈值交由异步线程回填）
+     */
+    private DataSize syncHashVerifyMaxSize = DataSize.ofMegabytes(50);
+
+    /**
+     * 受控外链默认有效天数（默认 7 天）
+     */
+    private int shareDefaultExpireDays = 7;
+
+    /**
+     * 受控外链允许设置的最大有效天数上限（默认 30 天）
+     */
+    private int shareMaxExpireDays = 30;
+
+    /**
+     * 是否允许创建永不过期外链（默认 false，严控外泄暴露面）
+     */
+    private boolean shareAllowPermanent = false;
+
+    /**
+     * 单条外链允许设置的最大下载次数上限（默认 10000）
+     */
+    private int shareMaxDownloadsCap = 10_000;
+
+    /**
+     * 公开外链提取通过后签发的强制下载预签名链接有效期（默认 3 分钟）
+     */
+    private Duration shareDownloadUrlTtl = Duration.ofMinutes(3);
+
+    /**
+     * 外链提取码连续校验失败触发临时锁定的阈值（默认 5 次）
+     */
+    private int shareVerifyMaxFailures = 5;
+
+    /**
+     * 外链提取码防爆破临时锁定时长（默认 15 分钟）
+     */
+    private Duration shareVerifyLockDuration = Duration.ofMinutes(15);
 
     /**
      * 允许上传的安全文件扩展名白名单（默认 21 项）
@@ -205,6 +249,32 @@ public class SolidExtFileProperties implements InitializingBean {
         }
         if (batchDeleteMaxSize < MIN_BATCH_DELETE_SIZE || batchDeleteMaxSize > MAX_BATCH_DELETE_SIZE) {
             throw new IllegalArgumentException("ateng.solid.ext.file.batch-delete-max-size 必须位于 [1, 100] 范围内");
+        }
+        if (syncHashVerifyMaxSize == null || syncHashVerifyMaxSize.toBytes() < 0) {
+            throw new IllegalArgumentException("ateng.solid.ext.file.sync-hash-verify-max-size 必须为非负体积");
+        }
+        if (shareDefaultExpireDays < 1 || shareMaxExpireDays < shareDefaultExpireDays
+                || shareMaxExpireDays > MAX_SHARE_EXPIRE_DAYS_UPPER_BOUND) {
+            throw new IllegalArgumentException(
+                    "ateng.solid.ext.file.share-default-expire-days 与 share-max-expire-days 须满足 1 <= default <= max <= 3650"
+            );
+        }
+        if (shareMaxDownloadsCap < 1 || shareMaxDownloadsCap > MAX_SHARE_DOWNLOADS_CAP_UPPER_BOUND) {
+            throw new IllegalArgumentException("ateng.solid.ext.file.share-max-downloads-cap 必须位于 [1, 1000000] 范围内");
+        }
+        if (shareDownloadUrlTtl == null
+                || shareDownloadUrlTtl.isZero()
+                || shareDownloadUrlTtl.isNegative()
+                || shareDownloadUrlTtl.compareTo(MAX_SHARE_DOWNLOAD_URL_TTL) > 0) {
+            throw new IllegalArgumentException("ateng.solid.ext.file.share-download-url-ttl 必须位于 (0, 1h] 范围内");
+        }
+        if (shareVerifyMaxFailures < 1 || shareVerifyMaxFailures > MAX_SHARE_VERIFY_FAILURES_UPPER_BOUND) {
+            throw new IllegalArgumentException("ateng.solid.ext.file.share-verify-max-failures 必须位于 [1, 50] 范围内");
+        }
+        if (shareVerifyLockDuration == null
+                || shareVerifyLockDuration.isZero()
+                || shareVerifyLockDuration.isNegative()) {
+            throw new IllegalArgumentException("ateng.solid.ext.file.share-verify-lock-duration 必须为正时长");
         }
     }
 

@@ -87,10 +87,13 @@ class ExtFileLifecycleAndApiIntegrationTest {
             JdbcTemplate jdbc = enabledCtx.getBean(JdbcTemplate.class);
             String historyTable = ExtensionFlywayConventions.historyTableName("file");
             assertThat(jdbc.queryForList("SELECT version FROM " + historyTable + " WHERE success = TRUE", String.class))
-                    .contains("1.0.0");
+                    .contains("1.0.0", "1.0.1");
             assertThat(jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM sys_menu WHERE id BETWEEN 51000 AND 51004 AND deleted = 0", Integer.class
-            )).isEqualTo(5);
+                    "SELECT COUNT(*) FROM sys_menu WHERE id BETWEEN 51000 AND 51005 AND deleted = 0", Integer.class
+            )).isEqualTo(6);
+            assertThat(jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM ext_file_share", Integer.class
+            )).isZero();
 
             MockMvc mockMvc = buildMockMvc(enabledCtx);
             ObjectMapper mapper = enabledCtx.getBean(ObjectMapper.class);

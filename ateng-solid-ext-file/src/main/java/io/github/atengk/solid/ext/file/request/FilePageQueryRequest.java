@@ -43,6 +43,12 @@ public class FilePageQueryRequest extends PageQuery {
     private String bizType;
 
     /**
+     * 业务空间域筛选（LEDGER=后台台账，PERSONAL_DROP=个人快传）
+     */
+    @Size(max = 32, message = "业务空间域长度不能超过 32 个字符")
+    private String bizScope;
+
+    /**
      * 上传人账号关键字（模糊匹配）
      */
     @Size(max = 64, message = "上传人关键字长度不能超过 64 个字符")

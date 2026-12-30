@@ -260,6 +260,7 @@ ateng:
           - authorizationCode
           - applePrivateKeyPem
           - revokeToken
+          - extractCode
           # === EXT:MALL_CFG:START ===
           - receiverPhone
           - clientOrderToken

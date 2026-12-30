@@ -57,7 +57,42 @@ public enum ExtFileResultCode implements IResultCode {
     /**
      * 单次批量删除文件数量超出系统上限
      */
-    FILE_BATCH_DELETE_EXCEEDED(110009, "单次批量删除文件数量超出允许上限");
+    FILE_BATCH_DELETE_EXCEEDED(110009, "单次批量删除文件数量超出允许上限"),
+
+    /**
+     * 外链分享记录不存在或已失效
+     */
+    FILE_SHARE_NOT_FOUND(110010, "外链分享不存在或已失效"),
+
+    /**
+     * 外链分享已过期或已撤销
+     */
+    FILE_SHARE_EXPIRED_OR_REVOKED(110011, "外链分享已过期或已撤销"),
+
+    /**
+     * 外链分享已达到最大下载次数上限
+     */
+    FILE_SHARE_DOWNLOAD_LIMIT_EXCEEDED(110012, "外链分享已达到最大下载次数上限"),
+
+    /**
+     * 外链分享提取码校验未通过
+     */
+    FILE_SHARE_EXTRACT_CODE_INVALID(110013, "提取码不正确"),
+
+    /**
+     * 外链分享提取码连续输错触发防爆破临时锁定
+     */
+    FILE_SHARE_LOCKED(110014, "提取码连续错误次数过多，请稍后再试"),
+
+    /**
+     * 外链分享参数（有效期、提取码或下载上限）不合法
+     */
+    FILE_SHARE_INVALID_PARAMS(110015, "外链分享参数配置不合法"),
+
+    /**
+     * 个人空间越权操作非本人或非个人快传域文件
+     */
+    FILE_PERSONAL_SCOPE_FORBIDDEN(110016, "个人空间仅允许操作本人上传的个人快传文件");
 
     /**
      * 业务错误码

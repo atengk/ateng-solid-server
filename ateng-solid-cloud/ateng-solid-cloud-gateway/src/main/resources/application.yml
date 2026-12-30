@@ -54,6 +54,19 @@ spring:
             - Path=/admin/ext/file/**
           metadata:
             response-timeout: 60000
+        - id: solid-ext-file-public
+          uri: lb://ateng-solid-cloud-system
+          order: -10
+          predicates:
+            - Path=/public/ext/file/share/**
+          filters:
+            - name: RequestRateLimiter
+              args:
+                key-resolver: "#{@ipKeyResolver}"
+                redis-rate-limiter.replenishRate: ${SOLID_EXT_FILE_SHARE_GW_REPLENISH:30}
+                redis-rate-limiter.burstCapacity: ${SOLID_EXT_FILE_SHARE_GW_BURST:60}
+          metadata:
+            response-timeout: 15000
         # === EXT:FILE_CFG:END ===
         # === EXT:NOTICE_CFG:START ===
         - id: solid-ext-notice-stream
@@ -454,6 +467,9 @@ ateng:
           # === EXT:PAY_CFG:START ===
           - /public/ext/pay/notify/**
           # === EXT:PAY_CFG:END ===
+          # === EXT:FILE_CFG:START ===
+          - /public/ext/file/share/**
+          # === EXT:FILE_CFG:END ===
         # === EXT:SCREEN_CFG:START ===
         ws-ticket:
           enabled: false
@@ -470,6 +486,9 @@ ateng:
           # === EXT:I18N_CFG:START ===
           - /public/ext/i18n/**
           # === EXT:I18N_CFG:END ===
+          # === EXT:FILE_CFG:START ===
+          - /public/ext/file/share/**
+          # === EXT:FILE_CFG:END ===
       sign:
         exclude-paths:
           # === EXT:SSO_SERVER_CFG:START ===
@@ -482,6 +501,9 @@ ateng:
           # === EXT:I18N_CFG:START ===
           - /public/ext/i18n/**
           # === EXT:I18N_CFG:END ===
+          # === EXT:FILE_CFG:START ===
+          - /public/ext/file/share/**
+          # === EXT:FILE_CFG:END ===
       tenant:
         enabled: true
         header-name: X-Tenant-Id

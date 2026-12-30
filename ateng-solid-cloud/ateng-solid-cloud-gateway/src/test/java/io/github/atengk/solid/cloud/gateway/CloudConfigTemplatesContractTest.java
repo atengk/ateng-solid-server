@@ -433,13 +433,16 @@ class CloudConfigTemplatesContractTest {
         // === EXT:SCREEN_CFG:START ===
         // === EXT:SSO_SERVER_CFG:START ===
         // === EXT:PAY_CFG:START ===
+        // === EXT:FILE_CFG:START ===
         assertListEquals(gw, "ateng.cloud.gateway.security.anonymous-only-paths",
                 "/open/**",
                 "/admin/ext/screen/ws",
                 "/public/ext/screen/**",
                 "/.well-known/*",
                 "/oauth2/*",
-                "/public/ext/pay/notify/**");
+                "/public/ext/pay/notify/**",
+                "/public/ext/file/share/**");
+        // === EXT:FILE_CFG:END ===
         // === EXT:PAY_CFG:END ===
         // === EXT:SSO_SERVER_CFG:END ===
         // === EXT:SCREEN_CFG:END ===
@@ -504,7 +507,7 @@ class CloudConfigTemplatesContractTest {
                         "idTokenHint", "id_token_hint", "rawSecret", "refreshToken",
                         "refresh_token", "accessToken", "access_token",
                         "jsCode", "phoneCode", "sessionKey", "secretConfigJson",
-                        "identityToken", "authorizationCode", "applePrivateKeyPem", "revokeToken");
+                        "identityToken", "authorizationCode", "applePrivateKeyPem", "revokeToken", "extractCode");
         assertForbiddenPrefixes(auth, "spring.datasource.", "ateng.boot.mybatis-plus.", "ateng.boot.storage.");
     }
 
@@ -641,7 +644,7 @@ class CloudConfigTemplatesContractTest {
                         "newOwnerPassword", "newUserPassword", "pdfPassword", "decryptPassword",
                         "apiKey", "customHeaders", "customHeadersJson",
                         "jsCode", "phoneCode", "sessionKey", "secretConfigJson",
-                        "identityToken", "authorizationCode", "applePrivateKeyPem", "revokeToken");
+                        "identityToken", "authorizationCode", "applePrivateKeyPem", "revokeToken", "extractCode");
         // === EXT:PAY_CFG:START ===
         assertListEquals(system, "ateng.boot.web.xss.exclude-urls", "/public/ext/pay/notify/**");
         // === EXT:PAY_CFG:END ===

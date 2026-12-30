@@ -45,6 +45,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -133,13 +134,35 @@ class ExtFileUploadProtocolIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200));
 
-            mockMvc.perform(post("/admin/ext/file/upload/confirm")
+            mockMvc.perform(get("/admin/ext/file/upload/session/" + uploadToken)
+                            .header("satoken-admin", token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.uploadedParts[0]").value(1));
+
+            MvcResult confirmRes = mockMvc.perform(post("/admin/ext/file/upload/confirm")
                             .header("satoken-admin", token)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"uploadToken\":\"" + uploadToken + "\"}"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
-                    .andExpect(jsonPath("$.data.originalName").value("logo.png"));
+                    .andExpect(jsonPath("$.data.originalName").value("logo.png"))
+                    .andExpect(jsonPath("$.data.bizScope").value("LEDGER"))
+                    .andExpect(jsonPath("$.data.contentSha256").isNotEmpty())
+                    .andReturn();
+            String verifiedSha256 = mapper.readTree(confirmRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                    .path("data").path("contentSha256").asText();
+
+            // 2.5 相同摘要在后台台账再次初始化触发 storage.copy 一步秒传
+            mockMvc.perform(post("/admin/ext/file/upload/init")
+                            .header("satoken-admin", token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"originalName\":\"logo-copy.png\",\"contentType\":\"image/png\",\"fileSize\":"
+                                    + VALID_PNG_BYTES.length + ",\"contentSha256\":\"" + verifiedSha256 + "\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.instantUploaded").value(true))
+                    .andExpect(jsonPath("$.data.file.originalName").value("logo-copy.png"));
 
             // 3. 重复 confirm 被原子拦截 110004
             mockMvc.perform(post("/admin/ext/file/upload/confirm")
@@ -174,10 +197,25 @@ class ExtFileUploadProtocolIntegrationTest {
                 }
                 return StorageObject.builder().path(key).size((long) bytes.length).contentType("image/png").etag("etag-1").build();
             });
+            when(driver.download(anyString())).thenAnswer(inv -> {
+                String key = inv.getArgument(0);
+                byte[] bytes = store.getOrDefault(key, new byte[0]);
+                return new ByteArrayInputStream(bytes);
+            });
             when(driver.download(anyString(), anyLong(), anyLong())).thenAnswer(inv -> {
                 String key = inv.getArgument(0);
                 byte[] bytes = store.getOrDefault(key, new byte[0]);
                 return new ByteArrayInputStream(bytes);
+            });
+            when(driver.copy(anyString(), anyString())).thenAnswer(inv -> {
+                String srcKey = inv.getArgument(0);
+                String targetKey = inv.getArgument(1);
+                byte[] srcBytes = store.get(srcKey);
+                if (srcBytes == null) {
+                    return false;
+                }
+                store.put(targetKey, srcBytes.clone());
+                return true;
             });
             when(driver.getPresignedUploadUrl(any(PresignedUploadRequest.class))).thenAnswer(inv -> {
                 PresignedUploadRequest req = inv.getArgument(0);

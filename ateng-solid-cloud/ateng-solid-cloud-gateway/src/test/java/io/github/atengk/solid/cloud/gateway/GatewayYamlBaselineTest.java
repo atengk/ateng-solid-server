@@ -129,6 +129,14 @@ class GatewayYamlBaselineTest {
         assertThat(readPropertyList(base, "ateng.cloud.gateway.security.anonymous-only-paths"))
                 .contains("/public/ext/pay/notify/**");
         // === EXT:PAY_CFG:END ===
+        // === EXT:FILE_CFG:START ===
+        assertThat(readPropertyList(base, "ateng.cloud.gateway.security.anonymous-only-paths"))
+                .contains("/public/ext/file/share/**");
+        assertThat(readPropertyList(base, "ateng.cloud.gateway.crypto.exclude-paths"))
+                .contains("/public/ext/file/share/**");
+        assertThat(readPropertyList(base, "ateng.cloud.gateway.sign.exclude-paths"))
+                .contains("/public/ext/file/share/**");
+        // === EXT:FILE_CFG:END ===
         // === EXT:I18N_CFG:START ===
         assertThat(readPropertyList(base, "ateng.cloud.gateway.security.anonymous-only-paths"))
                 .doesNotContain("/public/ext/i18n/**");

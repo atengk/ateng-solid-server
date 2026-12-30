@@ -68,4 +68,15 @@ public class FileUploadInitVO {
      * 会话过期时间（Asia/Shanghai）
      */
     private LocalDateTime expireAt;
+
+    /**
+     * 是否命中服务端受控复制秒传并已在初始化阶段一步入库完成
+     */
+    @Builder.Default
+    private Boolean instantUploaded = Boolean.FALSE;
+
+    /**
+     * 秒传命中后一步入库生成的独立附件档案视图（仅 {@code instantUploaded=true} 时非空）
+     */
+    private ExtFileVO file;
 }

@@ -77,6 +77,16 @@ public class ExtFile extends BaseLogicEntity implements TenantAware<Long> {
     private String etag;
 
     /**
+     * 文件内容 SHA-256 摘要（小写 64 位十六进制，服务端验真后入库或异步回填）
+     */
+    private String contentSha256;
+
+    /**
+     * 业务空间域（LEDGER=后台台账，PERSONAL_DROP=个人快传）
+     */
+    private String bizScope;
+
+    /**
      * 上传人用户主键
      */
     private Long uploadUserId;

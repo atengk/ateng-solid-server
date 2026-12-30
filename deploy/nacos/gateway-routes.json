@@ -62,6 +62,32 @@
     }
   },
   {
+    "id": "solid-ext-file-public",
+    "uri": "lb://ateng-solid-cloud-system",
+    "order": -10,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/public/ext/file/share/**"
+        }
+      }
+    ],
+    "filters": [
+      {
+        "name": "RequestRateLimiter",
+        "args": {
+          "key-resolver": "#{@ipKeyResolver}",
+          "redis-rate-limiter.replenishRate": "30",
+          "redis-rate-limiter.burstCapacity": "60"
+        }
+      }
+    ],
+    "metadata": {
+      "response-timeout": 15000
+    }
+  },
+  {
     "id": "solid-ext-notice-stream",
     "uri": "lb://ateng-solid-cloud-system",
     "order": -10,

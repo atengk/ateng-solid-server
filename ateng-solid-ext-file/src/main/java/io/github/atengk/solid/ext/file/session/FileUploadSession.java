@@ -1,5 +1,6 @@
 package io.github.atengk.solid.ext.file.session;
 
+import io.github.atengk.solid.ext.file.enums.ExtFileBizScope;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -119,6 +120,17 @@ public class FileUploadSession implements Serializable {
      * 可选备注
      */
     private String remark;
+
+    /**
+     * 绑定的业务空间域（LEDGER / PERSONAL_DROP，严防跨视角串用会话令牌）
+     */
+    @Builder.Default
+    private String bizScope = ExtFileBizScope.LEDGER;
+
+    /**
+     * 初始化阶段客户端声明的小写 64 位 SHA-256 摘要（可空，供 confirm 阶段服务端验真比对）
+     */
+    private String declaredSha256;
 
     /**
      * 当前会话状态

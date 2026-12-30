@@ -5,13 +5,21 @@ import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
 import io.github.atengk.solid.common.spi.extension.ExtensionFlywayConventions;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
 import io.github.atengk.solid.ext.file.controller.ExtFileController;
+import io.github.atengk.solid.ext.file.controller.ExtFilePersonalController;
+import io.github.atengk.solid.ext.file.controller.ExtFileShareController;
+import io.github.atengk.solid.ext.file.controller.ExtFileSharePublicController;
 import io.github.atengk.solid.ext.file.controller.ExtFileUploadController;
+import io.github.atengk.solid.ext.file.listener.ExtFileUserDeletedListener;
 import io.github.atengk.solid.ext.file.properties.SolidExtFileProperties;
+import io.github.atengk.solid.ext.file.search.ExtFileGlobalSearchProvider;
 import io.github.atengk.solid.ext.file.service.ExtFileService;
+import io.github.atengk.solid.ext.file.service.ExtFileShareService;
 import io.github.atengk.solid.ext.file.service.ExtFileUploadService;
 import io.github.atengk.solid.ext.file.session.DefaultFileUploadSessionStore;
 import io.github.atengk.solid.ext.file.session.FileUploadSessionStore;
+import io.github.atengk.solid.ext.file.support.ExtFileAccessControlSupport;
 import io.github.atengk.solid.ext.file.support.ExtFileSecurityGuard;
+import io.github.atengk.solid.ext.file.support.ExtFileShareVerifyGuard;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -35,10 +43,18 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 @EnableConfigurationProperties(SolidExtFileProperties.class)
 @MapperScan("io.github.atengk.solid.ext.file.mapper")
 @Import({
+        ExtFileAccessControlSupport.class,
+        ExtFileShareVerifyGuard.class,
         ExtFileController.class,
         ExtFileUploadController.class,
+        ExtFilePersonalController.class,
+        ExtFileShareController.class,
+        ExtFileSharePublicController.class,
         ExtFileService.class,
-        ExtFileUploadService.class
+        ExtFileUploadService.class,
+        ExtFileShareService.class,
+        ExtFileUserDeletedListener.class,
+        ExtFileGlobalSearchProvider.class
 })
 public class ExtFileAutoConfiguration {
 

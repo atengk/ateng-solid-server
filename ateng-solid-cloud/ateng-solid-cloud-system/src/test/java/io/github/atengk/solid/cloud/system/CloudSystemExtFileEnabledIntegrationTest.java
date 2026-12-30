@@ -126,13 +126,15 @@ class CloudSystemExtFileEnabledIntegrationTest {
                 });
 
         Integer seedMenuCount = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM sys_menu WHERE id BETWEEN 51000 AND 51004",
+                "SELECT COUNT(*) FROM sys_menu WHERE id BETWEEN 51000 AND 51005",
                 Integer.class
         );
-        assertThat(seedMenuCount).isEqualTo(5);
+        assertThat(seedMenuCount).isEqualTo(6);
 
         Integer ledgerCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM ext_file", Integer.class);
         assertThat(ledgerCount).isZero();
+        Integer shareCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM ext_file_share", Integer.class);
+        assertThat(shareCount).isZero();
 
         // 无 SA-SAME-TOKEN 拒绝穿透
         mockMvc.perform(get("/admin/ext/file/page"))

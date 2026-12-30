@@ -28,6 +28,14 @@ class SolidExtFilePropertiesTest {
         assertThat(props.isEnabled()).isFalse();
         assertThat(props.getUploadMode()).isEqualTo(ExtFileUploadMode.AUTO);
         assertThat(props.resolveNormalizedAllowedExtensions()).hasSize(21);
+        assertThat(props.getSyncHashVerifyMaxSize()).isEqualTo(DataSize.ofMegabytes(50));
+        assertThat(props.getShareDefaultExpireDays()).isEqualTo(7);
+        assertThat(props.getShareMaxExpireDays()).isEqualTo(30);
+        assertThat(props.isShareAllowPermanent()).isFalse();
+        assertThat(props.getShareMaxDownloadsCap()).isEqualTo(10_000);
+        assertThat(props.getShareDownloadUrlTtl()).isEqualTo(Duration.ofMinutes(3));
+        assertThat(props.getShareVerifyMaxFailures()).isEqualTo(5);
+        assertThat(props.getShareVerifyLockDuration()).isEqualTo(Duration.ofMinutes(15));
     }
 
     @Test
@@ -57,6 +65,22 @@ class SolidExtFilePropertiesTest {
         SolidExtFileProperties badPreviewSize = new SolidExtFileProperties();
         badPreviewSize.setTextPreviewMaxSize(DataSize.ofMegabytes(11));
         assertThatThrownBy(badPreviewSize::afterPropertiesSet)
+                .isInstanceOf(IllegalArgumentException.class);
+
+        SolidExtFileProperties badShareDays = new SolidExtFileProperties();
+        badShareDays.setShareDefaultExpireDays(15);
+        badShareDays.setShareMaxExpireDays(7);
+        assertThatThrownBy(badShareDays::afterPropertiesSet)
+                .isInstanceOf(IllegalArgumentException.class);
+
+        SolidExtFileProperties badShareTtl = new SolidExtFileProperties();
+        badShareTtl.setShareDownloadUrlTtl(Duration.ofHours(2));
+        assertThatThrownBy(badShareTtl::afterPropertiesSet)
+                .isInstanceOf(IllegalArgumentException.class);
+
+        SolidExtFileProperties badVerifyFailures = new SolidExtFileProperties();
+        badVerifyFailures.setShareVerifyMaxFailures(0);
+        assertThatThrownBy(badVerifyFailures::afterPropertiesSet)
                 .isInstanceOf(IllegalArgumentException.class);
     }
 }

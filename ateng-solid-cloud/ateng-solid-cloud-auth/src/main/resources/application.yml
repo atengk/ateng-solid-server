@@ -202,6 +202,7 @@ ateng:
           - authorizationCode
           - applePrivateKeyPem
           - revokeToken
+          - extractCode
       security-headers:
         enabled: true
         content-type-options: true

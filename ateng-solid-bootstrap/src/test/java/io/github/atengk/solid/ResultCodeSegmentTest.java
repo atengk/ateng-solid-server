@@ -42,6 +42,42 @@ class ResultCodeSegmentTest {
     }
 
     @Test
+    @DisplayName("ext-file 独占错误码段 110000~110999 严禁被其他任何模块占用且 ExtFileResultCode 精确覆盖 16 项")
+    void shouldReserveExtFileResultCodeSegmentWithoutConflict() throws ClassNotFoundException {
+        int fileMin = 110_000;
+        int fileMax = 110_999;
+        ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false);
+        scanner.addIncludeFilter(new AssignableTypeFilter(IResultCode.class));
+        for (BeanDefinition candidate : scanner.findCandidateComponents("io.github.atengk")) {
+            Class<?> clazz = Class.forName(candidate.getBeanClassName());
+            if (!clazz.isEnum()) {
+                continue;
+            }
+            String pkg = clazz.getPackageName();
+            boolean belongsToExtFile = "io.github.atengk.solid.ext.file".equals(pkg)
+                    || pkg.startsWith("io.github.atengk.solid.ext.file.");
+            IResultCode[] constants = Arrays.stream(clazz.getEnumConstants())
+                    .map(IResultCode.class::cast)
+                    .toArray(IResultCode[]::new);
+            if (belongsToExtFile) {
+                assertSegment(constants, fileMin, fileMax);
+                if ("ExtFileResultCode".equals(clazz.getSimpleName())) {
+                    assertThat(constants).hasSize(16);
+                }
+            } else {
+                for (IResultCode item : constants) {
+                    Integer code = item.getCode();
+                    boolean conflictsWithExtFile = code != null && code >= fileMin && code <= fileMax;
+                    assertThat(conflictsWithExtFile)
+                            .as("非 ext-file 枚举 %s.%s 不得占用文件中心独占错误码段 %d~%d（实际码：%s）",
+                                    clazz.getName(), item, fileMin, fileMax, code)
+                            .isFalse();
+                }
+            }
+        }
+    }
+
+    @Test
     @DisplayName("全应用业务错误码与底座全部 IResultCode 枚举应当绝对唯一零碰撞")
     void shouldHaveZeroCollisionAcrossSolidAndBoot() throws ClassNotFoundException {
         List<IResultCode> allCodes = new ArrayList<>();
