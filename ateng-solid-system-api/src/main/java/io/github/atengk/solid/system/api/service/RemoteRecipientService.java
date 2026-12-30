@@ -1,5 +1,8 @@
 package io.github.atengk.solid.system.api.service;
 
+import io.github.atengk.boot.core.model.PageResult;
+import io.github.atengk.solid.system.api.dto.ColleagueCardDTO;
+import io.github.atengk.solid.system.api.dto.ColleagueDirectoryQueryDTO;
 import io.github.atengk.solid.system.api.dto.RecipientDeptOptionDTO;
 import io.github.atengk.solid.system.api.dto.RecipientRoleOptionDTO;
 import io.github.atengk.solid.system.api.dto.RecipientUserDTO;
@@ -101,4 +104,21 @@ public interface RemoteRecipientService {
      */
     List<Long> resolveReportingLineLeaderIds(Long tenantId, Long userId, int maxDepth,
                                              boolean skipSelf, boolean skipEmptyUpward);
+
+    /**
+     * 分页查询指定租户内面向全员只读开放的在职未删同事卡片（显式绕开 {@code @DataScope}，联系字段已在服务层强制脱敏）。
+     *
+     * @param query 同事通讯录分页与筛选查询条件（{@code tenantId} 为空时直接返回空分页）
+     * @return 脱敏同事卡片分页结果
+     */
+    PageResult<ColleagueCardDTO> pageColleagueDirectory(ColleagueDirectoryQueryDTO query);
+
+    /**
+     * 查询指定租户内单个在职未删同事的脱敏卡片详情（显式绕开 {@code @DataScope}，联系字段已在服务层强制脱敏）。
+     *
+     * @param tenantId 显式定界的租户主键，不可为 {@code null}
+     * @param userId   目标同事用户主键，不可为 {@code null}
+     * @return 脱敏同事卡片；用户不存在、已停用、已软删或不属于目标租户时返回 {@code null}
+     */
+    ColleagueCardDTO getColleagueCard(Long tenantId, Long userId);
 }

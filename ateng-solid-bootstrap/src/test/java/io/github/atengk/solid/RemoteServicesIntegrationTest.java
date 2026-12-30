@@ -5,6 +5,7 @@ import io.github.atengk.boot.core.audit.OperateTypeEnum;
 import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.boot.core.context.UserContextHolder;
 import io.github.atengk.boot.core.exception.BusinessException;
+import io.github.atengk.boot.core.model.PageResult;
 import io.github.atengk.boot.core.util.PasswordUtil;
 import io.github.atengk.boot.mybatisplus.context.DataPermissionContextHolder;
 import io.github.atengk.boot.satoken.cache.UserRolePermissionLoader;
@@ -36,6 +37,8 @@ import io.github.atengk.solid.system.api.command.UploadAvatarCommand;
 import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
 import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
 import io.github.atengk.solid.system.api.dto.AvatarUploadDTO;
+import io.github.atengk.solid.system.api.dto.ColleagueCardDTO;
+import io.github.atengk.solid.system.api.dto.ColleagueDirectoryQueryDTO;
 import io.github.atengk.solid.system.api.dto.PersonalProfileDTO;
 import io.github.atengk.solid.system.api.dto.RecipientDeptOptionDTO;
 import io.github.atengk.solid.system.api.dto.RecipientRoleOptionDTO;
@@ -978,6 +981,158 @@ class RemoteServicesIntegrationTest {
             TenantContextHolder.runWithTenant(TENANT_A_ID, () -> {
                 jdbcTemplate.update("DELETE FROM sys_user_role WHERE tenant_id = ? AND user_id = ?", TENANT_A_ID, disabledUserId);
                 jdbcTemplate.update("DELETE FROM sys_user WHERE tenant_id = ? AND id = ?", TENANT_A_ID, disabledUserId);
+                jdbcTemplate.update("DELETE FROM sys_dept WHERE tenant_id = ? AND id IN (?, ?)", TENANT_A_ID, childDeptId, disabledDeptId);
+            });
+        }
+    }
+
+    @Test
+    @DisplayName("全员只读同事卡片契约应绕开 DataScope、严滤停用/软删/跨租户用户、预脱敏手机邮箱并支持子树与密文精确检索")
+    void shouldServeDesensitizedColleagueDirectoryAndCardBypassingDataScope() {
+        long childDeptId = 2111L;
+        long disabledDeptId = 2112L;
+        long disabledPostId = 2211L;
+        long activeUserDaveId = 2451L;
+        long disabledUserId = 2452L;
+        long deletedUserId = 2453L;
+
+        TenantContextHolder.runWithTenant(TENANT_A_ID, () -> {
+            SysDept childDept = new SysDept();
+            childDept.setId(childDeptId);
+            childDept.setTenantId(TENANT_A_ID);
+            childDept.setParentId(DEPT_A_ID);
+            childDept.setAncestors("0," + DEPT_A_ID);
+            childDept.setDeptName("研发二组");
+            childDept.setSort(1);
+            childDept.setStatus(CommonStatusEnum.NORMAL.getCode());
+            sysDeptMapper.insert(childDept);
+
+            SysDept disabledDept = new SysDept();
+            disabledDept.setId(disabledDeptId);
+            disabledDept.setTenantId(TENANT_A_ID);
+            disabledDept.setParentId(DEPT_A_ID);
+            disabledDept.setAncestors("0," + DEPT_A_ID);
+            disabledDept.setDeptName("已裁撤小组");
+            disabledDept.setSort(2);
+            disabledDept.setStatus(CommonStatusEnum.DISABLED.getCode());
+            sysDeptMapper.insert(disabledDept);
+
+            SysPost disabledPost = new SysPost();
+            disabledPost.setId(disabledPostId);
+            disabledPost.setTenantId(TENANT_A_ID);
+            disabledPost.setPostCode("LEGACY");
+            disabledPost.setPostName("已停用岗位");
+            disabledPost.setSort(2);
+            disabledPost.setStatus(CommonStatusEnum.DISABLED.getCode());
+            sysPostMapper.insert(disabledPost);
+
+            SysUser dave = new SysUser();
+            dave.setId(activeUserDaveId);
+            dave.setTenantId(TENANT_A_ID);
+            dave.setDeptId(childDeptId);
+            dave.setUsername("dave_colleague");
+            dave.setNickname("戴夫");
+            dave.setPassword(PasswordUtil.hash("Ateng@Dave1"));
+            dave.setPhone("13900139009");
+            dave.setEmail("dave.lin@example.com");
+            dave.setGender("0");
+            dave.setAvatar("avatar/2001/2451/dave.png");
+            dave.setStatus(CommonStatusEnum.NORMAL.getCode());
+            sysUserMapper.insert(dave);
+
+            SysUserPost daveActivePost = new SysUserPost();
+            daveActivePost.setTenantId(TENANT_A_ID);
+            daveActivePost.setUserId(activeUserDaveId);
+            daveActivePost.setPostId(POST_A_ID);
+            sysUserPostMapper.insert(daveActivePost);
+
+            SysUserPost daveDisabledPost = new SysUserPost();
+            daveDisabledPost.setTenantId(TENANT_A_ID);
+            daveDisabledPost.setUserId(activeUserDaveId);
+            daveDisabledPost.setPostId(disabledPostId);
+            sysUserPostMapper.insert(daveDisabledPost);
+
+            SysUser disabledUser = new SysUser();
+            disabledUser.setId(disabledUserId);
+            disabledUser.setTenantId(TENANT_A_ID);
+            disabledUser.setDeptId(childDeptId);
+            disabledUser.setUsername("disabled_colleague");
+            disabledUser.setNickname("停用同事");
+            disabledUser.setPassword(PasswordUtil.hash("Ateng@Dis1"));
+            disabledUser.setStatus(CommonStatusEnum.DISABLED.getCode());
+            sysUserMapper.insert(disabledUser);
+
+            SysUser deletedUser = new SysUser();
+            deletedUser.setId(deletedUserId);
+            deletedUser.setTenantId(TENANT_A_ID);
+            deletedUser.setDeptId(childDeptId);
+            deletedUser.setUsername("deleted_colleague");
+            deletedUser.setNickname("已删同事");
+            deletedUser.setPassword(PasswordUtil.hash("Ateng@Del1"));
+            deletedUser.setStatus(CommonStatusEnum.NORMAL.getCode());
+            sysUserMapper.insert(deletedUser);
+            sysUserMapper.deleteById(deletedUserId);
+        });
+
+        try {
+            // 模拟受限个人身份上下文（SELF 视角）下仍应绕开 @DataScope 浏览全租户在职未删同事
+            UserContextHolder.setUserId(String.valueOf(USER_BOB_ID));
+            TenantContextHolder.setTenantId(String.valueOf(TENANT_A_ID));
+
+            PageResult<ColleagueCardDTO> allPage = remoteRecipientService.pageColleagueDirectory(
+                    ColleagueDirectoryQueryDTO.builder()
+                            .tenantId(TENANT_A_ID)
+                            .deptId(DEPT_A_ID)
+                            .current(1L)
+                            .size(500L)
+                            .build()
+            );
+            assertThat(allPage.getSize()).isEqualTo(100L);
+            assertThat(allPage.getRecords())
+                    .extracting(ColleagueCardDTO::getUserId)
+                    .containsExactlyInAnyOrder(USER_ALICE_ID, USER_BOB_ID, activeUserDaveId)
+                    .doesNotContain(disabledUserId, deletedUserId, USER_CAROL_ID, superAdminUserId);
+
+            // 验证单卡预脱敏、头像 2h 解析与仅装配启用岗位（排除停用岗位）
+            ColleagueCardDTO daveCard = remoteRecipientService.getColleagueCard(TENANT_A_ID, activeUserDaveId);
+            assertThat(daveCard).isNotNull();
+            assertThat(daveCard.getUsername()).isEqualTo("dave_colleague");
+            assertThat(daveCard.getDeptName()).isEqualTo("研发二组");
+            assertThat(daveCard.getPostNames()).containsExactly("架构师");
+            assertThat(daveCard.getAvatar()).contains("avatar/2001/2451/dave.png").contains("disposition=inline");
+            assertThat(daveCard.getPhone()).isEqualTo("139****9009").doesNotContain("13900139009");
+            assertThat(daveCard.getEmail()).contains("*").endsWith("@example.com").doesNotContain("dave.lin@example.com");
+
+            // 验证精确加密手机、大小写邮箱与昵称模糊检索
+            PageResult<ColleagueCardDTO> byPhone = remoteRecipientService.pageColleagueDirectory(
+                    ColleagueDirectoryQueryDTO.builder().tenantId(TENANT_A_ID).keyword("13900139009").build()
+            );
+            assertThat(byPhone.getRecords()).extracting(ColleagueCardDTO::getUserId).containsExactly(activeUserDaveId);
+
+            PageResult<ColleagueCardDTO> byEmail = remoteRecipientService.pageColleagueDirectory(
+                    ColleagueDirectoryQueryDTO.builder().tenantId(TENANT_A_ID).keyword("  DAVE.LIN@EXAMPLE.COM ").build()
+            );
+            assertThat(byEmail.getRecords()).extracting(ColleagueCardDTO::getUserId).containsExactly(activeUserDaveId);
+
+            PageResult<ColleagueCardDTO> byNickname = remoteRecipientService.pageColleagueDirectory(
+                    ColleagueDirectoryQueryDTO.builder().tenantId(TENANT_A_ID).keyword("戴夫").build()
+            );
+            assertThat(byNickname.getRecords()).extracting(ColleagueCardDTO::getUserId).containsExactly(activeUserDaveId);
+
+            // 停用部门返回空分页；停用/软删/跨租户/不存在单卡一律返回 null
+            assertThat(remoteRecipientService.pageColleagueDirectory(
+                    ColleagueDirectoryQueryDTO.builder().tenantId(TENANT_A_ID).deptId(disabledDeptId).build()
+            ).getRecords()).isEmpty();
+            assertThat(remoteRecipientService.getColleagueCard(TENANT_A_ID, disabledUserId)).isNull();
+            assertThat(remoteRecipientService.getColleagueCard(TENANT_A_ID, deletedUserId)).isNull();
+            assertThat(remoteRecipientService.getColleagueCard(TENANT_A_ID, USER_CAROL_ID)).isNull();
+            assertThat(remoteRecipientService.getColleagueCard(TENANT_A_ID, 999999L)).isNull();
+        } finally {
+            TenantContextHolder.runWithTenant(TENANT_A_ID, () -> {
+                jdbcTemplate.update("DELETE FROM sys_user_post WHERE tenant_id = ? AND user_id = ?", TENANT_A_ID, activeUserDaveId);
+                jdbcTemplate.update("DELETE FROM sys_user WHERE tenant_id = ? AND id IN (?, ?, ?)",
+                        TENANT_A_ID, activeUserDaveId, disabledUserId, deletedUserId);
+                jdbcTemplate.update("DELETE FROM sys_post WHERE tenant_id = ? AND id = ?", TENANT_A_ID, disabledPostId);
                 jdbcTemplate.update("DELETE FROM sys_dept WHERE tenant_id = ? AND id IN (?, ?)", TENANT_A_ID, childDeptId, disabledDeptId);
             });
         }

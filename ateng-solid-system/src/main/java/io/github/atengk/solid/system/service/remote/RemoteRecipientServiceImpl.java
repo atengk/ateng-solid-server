@@ -3,9 +3,12 @@ package io.github.atengk.solid.system.service.remote;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import io.github.atengk.boot.core.context.TenantContextHolder;
+import io.github.atengk.boot.core.model.PageResult;
 import io.github.atengk.boot.mybatisplus.context.DataPermissionContextHolder;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
+import io.github.atengk.solid.system.api.dto.ColleagueCardDTO;
+import io.github.atengk.solid.system.api.dto.ColleagueDirectoryQueryDTO;
 import io.github.atengk.solid.system.api.dto.RecipientDeptOptionDTO;
 import io.github.atengk.solid.system.api.dto.RecipientRoleOptionDTO;
 import io.github.atengk.solid.system.api.dto.RecipientUserDTO;
@@ -16,9 +19,11 @@ import io.github.atengk.solid.system.entity.SysUser;
 import io.github.atengk.solid.system.mapper.SysDeptMapper;
 import io.github.atengk.solid.system.mapper.SysRoleMapper;
 import io.github.atengk.solid.system.mapper.SysUserMapper;
+import io.github.atengk.solid.system.mapper.SysUserPostMapper;
 import io.github.atengk.solid.system.mapper.SysUserRoleMapper;
+import io.github.atengk.solid.system.support.AvatarUrlResolver;
 import io.github.atengk.solid.system.support.SystemContextSupport;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 
@@ -46,7 +51,6 @@ import java.util.function.BiFunction;
  * @since 2026-12-05
  */
 @Service
-@RequiredArgsConstructor
 public class RemoteRecipientServiceImpl implements RemoteRecipientService {
 
     /**
@@ -58,6 +62,52 @@ public class RemoteRecipientServiceImpl implements RemoteRecipientService {
     private final SysRoleMapper sysRoleMapper;
     private final SysUserMapper sysUserMapper;
     private final SysUserRoleMapper sysUserRoleMapper;
+    private final SysUserPostMapper sysUserPostMapper;
+    private final AvatarUrlResolver avatarUrlResolver;
+
+    /**
+     * Spring 装配构造器：注入部门、角色、用户、用户角色、用户岗位 Mapper 与头像预签名解析器。
+     *
+     * @param sysDeptMapper     部门持久层 Mapper
+     * @param sysRoleMapper     角色持久层 Mapper
+     * @param sysUserMapper     用户持久层 Mapper
+     * @param sysUserRoleMapper 用户角色关联 Mapper
+     * @param sysUserPostMapper 用户岗位关联 Mapper（供同事卡片批量装载启用岗位）
+     * @param avatarUrlResolver 头像动态访问地址解析器
+     */
+    @Autowired
+    public RemoteRecipientServiceImpl(
+            SysDeptMapper sysDeptMapper,
+            SysRoleMapper sysRoleMapper,
+            SysUserMapper sysUserMapper,
+            SysUserRoleMapper sysUserRoleMapper,
+            SysUserPostMapper sysUserPostMapper,
+            AvatarUrlResolver avatarUrlResolver
+    ) {
+        this.sysDeptMapper = sysDeptMapper;
+        this.sysRoleMapper = sysRoleMapper;
+        this.sysUserMapper = sysUserMapper;
+        this.sysUserRoleMapper = sysUserRoleMapper;
+        this.sysUserPostMapper = sysUserPostMapper;
+        this.avatarUrlResolver = avatarUrlResolver;
+    }
+
+    /**
+     * 向后兼容 4 参构造器（供不涉及同事岗位/头像解析的存量纯单元测试调用）。
+     *
+     * @param sysDeptMapper     部门持久层 Mapper
+     * @param sysRoleMapper     角色持久层 Mapper
+     * @param sysUserMapper     用户持久层 Mapper
+     * @param sysUserRoleMapper 用户角色关联 Mapper
+     */
+    public RemoteRecipientServiceImpl(
+            SysDeptMapper sysDeptMapper,
+            SysRoleMapper sysRoleMapper,
+            SysUserMapper sysUserMapper,
+            SysUserRoleMapper sysUserRoleMapper
+    ) {
+        this(sysDeptMapper, sysRoleMapper, sysUserMapper, sysUserRoleMapper, null, null);
+    }
 
     @Override
     public List<RecipientDeptOptionDTO> listActiveDeptOptions(Long tenantId) {
@@ -284,6 +334,97 @@ public class RemoteRecipientServiceImpl implements RemoteRecipientService {
                         sysDeptMapper, sysUserMapper, DB_BATCH_SIZE
                 )
         );
+    }
+
+    @Override
+    public PageResult<ColleagueCardDTO> pageColleagueDirectory(ColleagueDirectoryQueryDTO query) {
+        long current = query != null ? query.safeCurrent() : 1L;
+        long size = query != null ? query.safeSize() : ColleagueDirectoryQueryDTO.DEFAULT_PAGE_SIZE;
+        if (query == null || query.getTenantId() == null) {
+            return PageResult.empty(current, size);
+        }
+        Long tenantId = query.getTenantId();
+        Long filterDeptId = query.getDeptId();
+        if (filterDeptId != null && filterDeptId <= 0L) {
+            return PageResult.empty(current, size);
+        }
+
+        // 1. 绕开 @DataScope 并在显式租户边界内展开部门子树（若指定部门不存在或已停用则短路空分页）
+        ColleagueDirectorySupport.ResolvedColleagueKeyword resolvedKeyword =
+                ColleagueDirectorySupport.resolveKeyword(query.getKeyword());
+        return runScopedRead(tenantId, () -> {
+            List<Long> expandedDeptIds = null;
+            if (filterDeptId != null) {
+                expandedDeptIds = expandActiveDeptSubtreeIds(tenantId, List.of(filterDeptId));
+                if (expandedDeptIds.isEmpty()) {
+                    return PageResult.empty(current, size);
+                }
+            }
+
+            // 2. 分页检索租户内正常启用未删在职员工并单次批量装配部门名称、启用岗位名称与头像预览地址
+            Page<SysUser> rawPage = sysUserMapper.selectActiveColleaguePage(
+                    new Page<>(current, size, true),
+                    tenantId,
+                    CommonStatusEnum.NORMAL.getCode(),
+                    expandedDeptIds,
+                    resolvedKeyword.likeKeyword(),
+                    resolvedKeyword.encryptedPhone(),
+                    resolvedKeyword.encryptedEmail()
+            );
+            if (rawPage == null) {
+                return PageResult.empty(current, size);
+            }
+            List<SysUser> users = rawPage.getRecords();
+            if (CollectionUtils.isEmpty(users)) {
+                return PageResult.of(
+                        Collections.emptyList(),
+                        rawPage.getTotal(),
+                        rawPage.getCurrent(),
+                        rawPage.getSize(),
+                        rawPage.getPages()
+                );
+            }
+            Map<Long, String> deptNameMap = batchLoadDeptNames(tenantId, users);
+            Map<Long, List<String>> postNamesMap = ColleagueDirectorySupport.batchLoadActivePostNames(
+                    tenantId, users, sysUserPostMapper
+            );
+            List<ColleagueCardDTO> cards = new ArrayList<>(users.size());
+            for (SysUser user : users) {
+                cards.add(ColleagueDirectorySupport.toColleagueCard(
+                        user, deptNameMap, postNamesMap, avatarUrlResolver
+                ));
+            }
+            return PageResult.of(
+                    List.copyOf(cards),
+                    rawPage.getTotal(),
+                    rawPage.getCurrent(),
+                    rawPage.getSize(),
+                    rawPage.getPages()
+            );
+        });
+    }
+
+    @Override
+    public ColleagueCardDTO getColleagueCard(Long tenantId, Long userId) {
+        if (tenantId == null || userId == null || userId <= 0L) {
+            return null;
+        }
+        return runScopedRead(tenantId, () -> {
+            SysUser user = sysUserMapper.selectActiveColleagueById(
+                    tenantId,
+                    userId,
+                    CommonStatusEnum.NORMAL.getCode()
+            );
+            if (user == null) {
+                return null;
+            }
+            List<SysUser> singleList = List.of(user);
+            Map<Long, String> deptNameMap = batchLoadDeptNames(tenantId, singleList);
+            Map<Long, List<String>> postNamesMap = ColleagueDirectorySupport.batchLoadActivePostNames(
+                    tenantId, singleList, sysUserPostMapper
+            );
+            return ColleagueDirectorySupport.toColleagueCard(user, deptNameMap, postNamesMap, avatarUrlResolver);
+        });
     }
 
     private List<Long> collectKeysetActiveUserIds(

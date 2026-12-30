@@ -1,5 +1,6 @@
 package io.github.atengk.solid.cloud.system;
 
+import io.github.atengk.boot.core.model.PageResult;
 import io.github.atengk.solid.cloud.system.facade.RemoteAuditLogDubboFacade;
 import io.github.atengk.solid.cloud.system.facade.RemoteExtensionDubboFacade;
 import io.github.atengk.solid.cloud.system.facade.RemotePermissionDubboFacade;
@@ -14,6 +15,8 @@ import io.github.atengk.solid.system.api.dto.ActorExecutionCheckDTO;
 import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
 import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
 import io.github.atengk.solid.system.api.dto.AvatarUploadDTO;
+import io.github.atengk.solid.system.api.dto.ColleagueCardDTO;
+import io.github.atengk.solid.system.api.dto.ColleagueDirectoryQueryDTO;
 import io.github.atengk.solid.system.api.dto.ExtensionDescriptorDTO;
 import io.github.atengk.solid.system.api.dto.OidcUserClaimsDTO;
 import io.github.atengk.solid.system.api.dto.PersonalProfileDTO;
@@ -232,8 +235,8 @@ class RemoteDubboFacadesUnitTest {
     }
 
     @Test
-    @DisplayName("RemoteRecipientDubboFacade 应当标注 @DubboService 并 1:1 透传全部 9 个方法")
-    void shouldDelegateAll9MethodsOnRemoteRecipientDubboFacade() {
+    @DisplayName("RemoteRecipientDubboFacade 应当标注 @DubboService 并 1:1 透传全部 11 个方法")
+    void shouldDelegateAll11MethodsOnRemoteRecipientDubboFacade() {
         assertThat(RemoteRecipientDubboFacade.class.isAnnotationPresent(DubboService.class)).isTrue();
         RemoteRecipientService delegate = mock(RemoteRecipientService.class);
         RemoteRecipientDubboFacade facade = new RemoteRecipientDubboFacade(delegate);
@@ -280,6 +283,29 @@ class RemoteDubboFacadesUnitTest {
         when(delegate.resolveReportingLineLeaderIds(2001L, 2403L, 5, true, true)).thenReturn(leaders);
         assertThat(facade.resolveReportingLineLeaderIds(2001L, 2403L, 5, true, true)).isSameAs(leaders);
         verify(delegate).resolveReportingLineLeaderIds(2001L, 2403L, 5, true, true);
+
+        ColleagueDirectoryQueryDTO colleagueQuery = ColleagueDirectoryQueryDTO.builder()
+                .tenantId(2001L)
+                .deptId(100L)
+                .keyword("alice")
+                .current(1L)
+                .size(20L)
+                .build();
+        ColleagueCardDTO colleagueCard = ColleagueCardDTO.builder()
+                .userId(2401L)
+                .username("alice")
+                .nickname("爱丽丝")
+                .phone("138****8001")
+                .email("a****@example.com")
+                .build();
+        PageResult<ColleagueCardDTO> colleaguePage = PageResult.of(List.of(colleagueCard), 1L, 1L, 20L);
+        when(delegate.pageColleagueDirectory(colleagueQuery)).thenReturn(colleaguePage);
+        assertThat(facade.pageColleagueDirectory(colleagueQuery)).isSameAs(colleaguePage);
+        verify(delegate).pageColleagueDirectory(colleagueQuery);
+
+        when(delegate.getColleagueCard(2001L, 2401L)).thenReturn(colleagueCard);
+        assertThat(facade.getColleagueCard(2001L, 2401L)).isSameAs(colleagueCard);
+        verify(delegate).getColleagueCard(2001L, 2401L);
 
         verifyNoMoreInteractions(delegate);
     }

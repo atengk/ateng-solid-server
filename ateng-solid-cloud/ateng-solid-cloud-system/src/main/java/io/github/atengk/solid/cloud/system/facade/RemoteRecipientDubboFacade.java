@@ -1,5 +1,8 @@
 package io.github.atengk.solid.cloud.system.facade;
 
+import io.github.atengk.boot.core.model.PageResult;
+import io.github.atengk.solid.system.api.dto.ColleagueCardDTO;
+import io.github.atengk.solid.system.api.dto.ColleagueDirectoryQueryDTO;
 import io.github.atengk.solid.system.api.dto.RecipientDeptOptionDTO;
 import io.github.atengk.solid.system.api.dto.RecipientRoleOptionDTO;
 import io.github.atengk.solid.system.api.dto.RecipientUserDTO;
@@ -72,5 +75,15 @@ public class RemoteRecipientDubboFacade implements RemoteRecipientService {
         return remoteRecipientService.resolveReportingLineLeaderIds(
                 tenantId, userId, maxDepth, skipSelf, skipEmptyUpward
         );
+    }
+
+    @Override
+    public PageResult<ColleagueCardDTO> pageColleagueDirectory(ColleagueDirectoryQueryDTO query) {
+        return remoteRecipientService.pageColleagueDirectory(query);
+    }
+
+    @Override
+    public ColleagueCardDTO getColleagueCard(Long tenantId, Long userId) {
+        return remoteRecipientService.getColleagueCard(tenantId, userId);
     }
 }

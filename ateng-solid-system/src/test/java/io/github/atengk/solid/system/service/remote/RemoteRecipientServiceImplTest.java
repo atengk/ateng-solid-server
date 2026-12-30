@@ -4,8 +4,12 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import io.github.atengk.boot.core.context.TenantContextHolder;
+import io.github.atengk.boot.core.model.PageResult;
+import io.github.atengk.boot.mybatisplus.handler.EncryptTypeHandler;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
+import io.github.atengk.solid.system.api.dto.ColleagueCardDTO;
+import io.github.atengk.solid.system.api.dto.ColleagueDirectoryQueryDTO;
 import io.github.atengk.solid.system.api.dto.RecipientDeptOptionDTO;
 import io.github.atengk.solid.system.api.dto.RecipientRoleOptionDTO;
 import io.github.atengk.solid.system.api.dto.RecipientUserDTO;
@@ -16,12 +20,17 @@ import io.github.atengk.solid.system.entity.SysUserRole;
 import io.github.atengk.solid.system.mapper.SysDeptMapper;
 import io.github.atengk.solid.system.mapper.SysRoleMapper;
 import io.github.atengk.solid.system.mapper.SysUserMapper;
+import io.github.atengk.solid.system.mapper.SysUserPostMapper;
 import io.github.atengk.solid.system.mapper.SysUserRoleMapper;
+import io.github.atengk.solid.system.mapper.UserPostNameRow;
+import io.github.atengk.solid.system.support.AvatarUrlResolver;
+import io.github.atengk.solid.system.support.ContactFieldCrypto;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -82,6 +91,13 @@ class RemoteRecipientServiceImplTest {
         assertThat(service.resolveReportingLineLeaderIds(null, 100L, 3, true, true)).isEmpty();
         assertThat(service.resolveReportingLineLeaderIds(2001L, -1L, 3, true, true)).isEmpty();
         assertThat(service.resolveReportingLineLeaderIds(2001L, 100L, 0, true, true)).isEmpty();
+        assertThat(service.pageColleagueDirectory(null).getRecords()).isEmpty();
+        assertThat(service.pageColleagueDirectory(ColleagueDirectoryQueryDTO.builder().build()).getRecords()).isEmpty();
+        assertThat(service.pageColleagueDirectory(ColleagueDirectoryQueryDTO.builder()
+                .tenantId(2001L).deptId(0L).build()).getRecords()).isEmpty();
+        assertThat(service.getColleagueCard(null, 1L)).isNull();
+        assertThat(service.getColleagueCard(2001L, null)).isNull();
+        assertThat(service.getColleagueCard(2001L, 0L)).isNull();
 
         verifyNoInteractions(deptMapper, roleMapper, userMapper, userRoleMapper);
     }
@@ -282,6 +298,127 @@ class RemoteRecipientServiceImplTest {
         assertThat(service.resolveReportingLineLeaderIds(2001L, 7999L, 99, true, true))
                 .hasSize(10)
                 .containsExactlyElementsOf(expectedLeaders.subList(0, 10));
+    }
+
+    @Test
+    @DisplayName("同事通讯录分页与单卡查询应预脱敏联系字段、批量装配启用岗位、夹逼分页上限并支持加密联系精确检索")
+    void shouldServeDesensitizedColleagueDirectoryWithBatchPostsAndDeterministicContactSearch() {
+        String previousSecretKey = EncryptTypeHandler.getGlobalSecretKey();
+        EncryptTypeHandler.setGlobalSecretKey("ateng-solid-test-deterministic-key-32b");
+        try {
+            SysDeptMapper deptMapper = mock(SysDeptMapper.class);
+            SysRoleMapper roleMapper = mock(SysRoleMapper.class);
+            SysUserMapper userMapper = mock(SysUserMapper.class);
+            SysUserRoleMapper userRoleMapper = mock(SysUserRoleMapper.class);
+            SysUserPostMapper userPostMapper = mock(SysUserPostMapper.class);
+            AvatarUrlResolver avatarUrlResolver = mock(AvatarUrlResolver.class);
+
+            RemoteRecipientServiceImpl service = new RemoteRecipientServiceImpl(
+                    deptMapper, roleMapper, userMapper, userRoleMapper, userPostMapper, avatarUrlResolver
+            );
+
+            // 1. 分页 size 超上限夹逼至 100，停用/不存在部门短路不穿透用户表
+            ColleagueDirectoryQueryDTO oversized = ColleagueDirectoryQueryDTO.builder()
+                    .tenantId(2001L)
+                    .deptId(999L)
+                    .current(0L)
+                    .size(500L)
+                    .build();
+            assertThat(oversized.safeCurrent()).isEqualTo(1L);
+            assertThat(oversized.safeSize()).isEqualTo(ColleagueDirectoryQueryDTO.MAX_PAGE_SIZE);
+            when(deptMapper.selectList(any())).thenReturn(List.of());
+            PageResult<ColleagueCardDTO> emptyByDept = service.pageColleagueDirectory(oversized);
+            assertThat(emptyByDept.getRecords()).isEmpty();
+            assertThat(emptyByDept.getSize()).isEqualTo(100L);
+            verifyNoInteractions(userMapper, userPostMapper);
+
+            // 2. 手机号关键词触发确定性密文等值参数，服务层强制脱敏手机与邮箱且单次批量查岗位
+            SysUser alice = new SysUser();
+            alice.setId(2401L);
+            alice.setTenantId(2001L);
+            alice.setDeptId(101L);
+            alice.setUsername("alice");
+            alice.setNickname("爱丽丝");
+            alice.setAvatar("avatar/2001/2401/a.png");
+            alice.setGender("1");
+            alice.setPhone("13800138001");
+            alice.setEmail("alice.dev@example.com");
+
+            Page<SysUser> dbPage = new Page<>(1, 100, 1);
+            dbPage.setRecords(List.of(alice));
+
+            SysDept rootDept = dept(100L, 0L, null, CommonStatusEnum.NORMAL.getCode());
+            rootDept.setDeptName("研发中心");
+            SysDept childDept = dept(101L, 100L, null, CommonStatusEnum.NORMAL.getCode());
+            childDept.setDeptName("架构组");
+            when(deptMapper.selectList(any())).thenReturn(List.of(rootDept, childDept));
+
+            String expectedEncryptedPhone = ContactFieldCrypto.encryptPhoneForQuery("13800138001");
+            when(userMapper.selectActiveColleaguePage(
+                    any(),
+                    eq(2001L),
+                    eq(CommonStatusEnum.NORMAL.getCode()),
+                    eq(List.of(100L, 101L)),
+                    eq("%13800138001%"),
+                    eq(expectedEncryptedPhone),
+                    isNull()
+            )).thenReturn(dbPage);
+
+            UserPostNameRow postRow = new UserPostNameRow();
+            postRow.setUserId(2401L);
+            postRow.setPostName("首席架构师");
+            when(userPostMapper.selectActivePostNamesByUserIds(2001L, List.of(2401L))).thenReturn(List.of(postRow));
+            when(avatarUrlResolver.resolve("avatar/2001/2401/a.png")).thenReturn("https://cdn.local/a.png");
+
+            PageResult<ColleagueCardDTO> page = service.pageColleagueDirectory(
+                    ColleagueDirectoryQueryDTO.builder()
+                            .tenantId(2001L)
+                            .deptId(100L)
+                            .keyword(" 13800138001 ")
+                            .current(1L)
+                            .size(999L)
+                            .build()
+            );
+
+            assertThat(page.getTotal()).isEqualTo(1L);
+            assertThat(page.getRecords()).singleElement().satisfies(card -> {
+                assertThat(card.getUserId()).isEqualTo(2401L);
+                assertThat(card.getDeptName()).isEqualTo("架构组");
+                assertThat(card.getPostNames()).containsExactly("首席架构师");
+                assertThat(card.getAvatar()).isEqualTo("https://cdn.local/a.png");
+                assertThat(card.getPhone()).isEqualTo("138****8001").doesNotContain("13800138001");
+                assertThat(card.getEmail()).contains("*").endsWith("@example.com").doesNotContain("alice.dev@example.com");
+            });
+            verify(userPostMapper, times(1)).selectActivePostNamesByUserIds(2001L, List.of(2401L));
+
+            // 3. 邮箱关键词按小写归一化生成确定性密文等值检索
+            String expectedEncryptedEmail = ContactFieldCrypto.encryptEmailForQuery("alice.dev@example.com");
+            ArgumentCaptor<String> emailCipherCaptor = ArgumentCaptor.forClass(String.class);
+            when(userMapper.selectActiveColleaguePage(
+                    any(), eq(2001L), eq(CommonStatusEnum.NORMAL.getCode()), isNull(),
+                    eq("%ALICE.DEV@EXAMPLE.COM%"), isNull(), emailCipherCaptor.capture()
+            )).thenReturn(new Page<>(1, 20, 0));
+
+            service.pageColleagueDirectory(ColleagueDirectoryQueryDTO.builder()
+                    .tenantId(2001L)
+                    .keyword("  ALICE.DEV@EXAMPLE.COM ")
+                    .build());
+            assertThat(emailCipherCaptor.getValue()).isEqualTo(expectedEncryptedEmail);
+
+            // 4. getColleagueCard 不存在/停用返回 null，在职返回脱敏单卡
+            when(userMapper.selectActiveColleagueById(2001L, 9999L, CommonStatusEnum.NORMAL.getCode()))
+                    .thenReturn(null);
+            assertThat(service.getColleagueCard(2001L, 9999L)).isNull();
+
+            when(userMapper.selectActiveColleagueById(2001L, 2401L, CommonStatusEnum.NORMAL.getCode()))
+                    .thenReturn(alice);
+            ColleagueCardDTO card = service.getColleagueCard(2001L, 2401L);
+            assertThat(card).isNotNull();
+            assertThat(card.getPhone()).isEqualTo("138****8001");
+            assertThat(card.getPostNames()).containsExactly("首席架构师");
+        } finally {
+            EncryptTypeHandler.setGlobalSecretKey(previousSecretKey);
+        }
     }
 
     private static SysDept dept(Long id, Long parentId, Long leaderUserId, Integer status) {

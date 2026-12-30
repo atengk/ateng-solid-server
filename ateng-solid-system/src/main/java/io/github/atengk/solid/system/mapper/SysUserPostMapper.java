@@ -4,8 +4,11 @@ import io.github.atengk.boot.mybatisplus.mapper.AtengBaseMapper;
 import io.github.atengk.solid.system.entity.SysUserPost;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Result;
+import org.apache.ibatis.annotations.Results;
 import org.apache.ibatis.annotations.Select;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -82,4 +85,42 @@ public interface SysUserPostMapper extends AtengBaseMapper<SysUserPost> {
             ORDER BY p.sort ASC, p.id ASC
             """)
     List<Long> selectPostIdsByUserId(@Param("tenantId") Long tenantId, @Param("userId") Long userId);
+
+    /**
+     * 按用户主键集合批量查询指定租户下各用户关联的正常启用未删岗位名称列表（消除同事通讯录分页 N+1）。
+     *
+     * @param tenantId 租户主键
+     * @param userIds  用户主键集合
+     * @return 按用户主键与岗位排序权重有序排列的岗位名称行列表
+     */
+    @Results({
+            @Result(column = "user_id", property = "userId"),
+            @Result(column = "post_name", property = "postName")
+    })
+    @Select("""
+            <script>
+            SELECT up.user_id AS user_id, p.post_name AS post_name
+            FROM sys_user_post up
+            INNER JOIN sys_post p ON p.id = up.post_id AND p.tenant_id = up.tenant_id
+            WHERE up.tenant_id = #{tenantId}
+              AND p.status = 0
+              AND p.deleted = 0
+              <choose>
+                <when test="userIds != null and !userIds.isEmpty()">
+                  AND up.user_id IN
+                  <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+                    #{userId}
+                  </foreach>
+                </when>
+                <otherwise>
+                  AND 1 = 0
+                </otherwise>
+              </choose>
+            ORDER BY up.user_id ASC, p.sort ASC, p.id ASC
+            </script>
+            """)
+    List<UserPostNameRow> selectActivePostNamesByUserIds(
+            @Param("tenantId") Long tenantId,
+            @Param("userIds") Collection<Long> userIds
+    );
 }

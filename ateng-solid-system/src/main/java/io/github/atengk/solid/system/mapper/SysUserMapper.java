@@ -475,4 +475,91 @@ public interface SysUserMapper extends AtengBaseMapper<SysUser> {
             @Param("status") Integer status,
             @Param("ids") Collection<Long> ids
     );
+
+    /**
+     * 全员只读同事通讯录分页查询指定租户内正常启用且未删除员工（不施加 {@link DataScope}，自动解密联系列供服务层立即脱敏）。
+     *
+     * @param page           MyBatis-Plus 分页对象
+     * @param tenantId       租户主键
+     * @param status         启用状态编码（正常态为 {@code 0}）
+     * @param deptIds        可选已展开的启用部门子树主键集合
+     * @param likeKeyword    可选已转义的账号/昵称模糊匹配串
+     * @param encryptedPhone 可选确定性加密后的完整手机号密文（用于等值精确命中，严禁 LIKE）
+     * @param encryptedEmail 可选确定性加密后的规范化邮箱密文（用于等值精确命中，严禁 LIKE）
+     * @return 在职未删员工分页结果
+     */
+    @Results(id = "sysColleagueUserResult", value = {
+            @Result(column = "id", property = "id", id = true),
+            @Result(column = "tenant_id", property = "tenantId"),
+            @Result(column = "dept_id", property = "deptId"),
+            @Result(column = "username", property = "username"),
+            @Result(column = "nickname", property = "nickname"),
+            @Result(column = "email", property = "email", typeHandler = DeterministicEncryptTypeHandler.class),
+            @Result(column = "phone", property = "phone", typeHandler = DeterministicEncryptTypeHandler.class),
+            @Result(column = "gender", property = "gender"),
+            @Result(column = "avatar", property = "avatar"),
+            @Result(column = "status", property = "status")
+    })
+    @Select("""
+            <script>
+            SELECT u.id, u.tenant_id, u.dept_id, u.username, u.nickname,
+                   u.email, u.phone, u.gender, u.avatar, u.status
+            FROM sys_user u
+            WHERE u.tenant_id = #{tenantId}
+              AND u.deleted = 0
+              AND u.status = #{status}
+              <if test="deptIds != null and !deptIds.isEmpty()">
+                AND u.dept_id IN
+                <foreach collection="deptIds" item="deptId" open="(" separator="," close=")">
+                  #{deptId}
+                </foreach>
+              </if>
+              <if test="likeKeyword != null and likeKeyword != ''">
+                AND (
+                  u.username LIKE #{likeKeyword} ESCAPE '!'
+                  OR u.nickname LIKE #{likeKeyword} ESCAPE '!'
+                  <if test="encryptedPhone != null and encryptedPhone != ''">
+                    OR u.phone = #{encryptedPhone}
+                  </if>
+                  <if test="encryptedEmail != null and encryptedEmail != ''">
+                    OR u.email = #{encryptedEmail}
+                  </if>
+                )
+              </if>
+            ORDER BY u.id ASC
+            </script>
+            """)
+    Page<SysUser> selectActiveColleaguePage(
+            Page<SysUser> page,
+            @Param("tenantId") Long tenantId,
+            @Param("status") Integer status,
+            @Param("deptIds") Collection<Long> deptIds,
+            @Param("likeKeyword") String likeKeyword,
+            @Param("encryptedPhone") String encryptedPhone,
+            @Param("encryptedEmail") String encryptedEmail
+    );
+
+    /**
+     * 按主键单点查询指定租户内正常启用且未删除员工的同事卡片基础列（不施加 {@link DataScope}，自动解密联系列供服务层立即脱敏）。
+     *
+     * @param tenantId 租户主键
+     * @param userId   目标用户主键
+     * @param status   启用状态编码（正常态为 {@code 0}）
+     * @return 在职未删员工实体；不存在、已停用、已软删或不属于目标租户时返回 {@code null}
+     */
+    @ResultMap("sysColleagueUserResult")
+    @Select("""
+            SELECT u.id, u.tenant_id, u.dept_id, u.username, u.nickname,
+                   u.email, u.phone, u.gender, u.avatar, u.status
+            FROM sys_user u
+            WHERE u.tenant_id = #{tenantId}
+              AND u.id = #{userId}
+              AND u.deleted = 0
+              AND u.status = #{status}
+            """)
+    SysUser selectActiveColleagueById(
+            @Param("tenantId") Long tenantId,
+            @Param("userId") Long userId,
+            @Param("status") Integer status
+    );
 }
