@@ -205,6 +205,8 @@ ateng:
           - applePrivateKeyPem
           - revokeToken
           - extractCode
+          - deviceSecret
+          - signature
           # === EXT:MALL_CFG:START ===
           - receiverPhone
           - clientOrderToken

@@ -203,6 +203,8 @@ ateng:
           - applePrivateKeyPem
           - revokeToken
           - extractCode
+          - deviceSecret
+          - signature
       security-headers:
         enabled: true
         content-type-options: true

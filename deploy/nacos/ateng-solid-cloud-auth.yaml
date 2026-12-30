@@ -95,6 +95,8 @@ ateng:
           - applePrivateKeyPem
           - revokeToken
           - extractCode
+          - deviceSecret
+          - signature
       shutdown:
         enabled: true
         drain-timeout: 5s

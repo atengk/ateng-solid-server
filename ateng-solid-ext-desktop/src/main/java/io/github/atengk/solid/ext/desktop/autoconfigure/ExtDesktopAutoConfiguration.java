@@ -4,14 +4,23 @@ import io.github.atengk.boot.core.spi.TenantIgnoreTableProvider;
 import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
 import io.github.atengk.boot.mybatisplus.properties.MybatisPlusProperties;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
+import io.github.atengk.solid.common.spi.auth.AuthPostLogoutHook;
 import io.github.atengk.solid.common.spi.extension.ExtensionFlywayConventions;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.ext.desktop.controller.DesktopDeviceAdminController;
+import io.github.atengk.solid.ext.desktop.controller.DesktopDevicePublicController;
 import io.github.atengk.solid.ext.desktop.controller.DesktopReleaseAdminController;
 import io.github.atengk.solid.ext.desktop.controller.DesktopUpdatePublicController;
 import io.github.atengk.solid.ext.desktop.guard.ExtDesktopProdFailFastGuard;
+import io.github.atengk.solid.ext.desktop.listener.DesktopDeviceUserDeletedListener;
+import io.github.atengk.solid.ext.desktop.mapper.ExtDesktopDeviceMapper;
 import io.github.atengk.solid.ext.desktop.mapper.ExtDesktopReleaseMapper;
 import io.github.atengk.solid.ext.desktop.properties.SolidExtDesktopProperties;
+import io.github.atengk.solid.ext.desktop.service.DesktopDeviceService;
 import io.github.atengk.solid.ext.desktop.service.DesktopReleaseService;
+import io.github.atengk.solid.ext.desktop.support.DesktopDeviceProofSupport;
+import io.github.atengk.solid.ext.desktop.support.DesktopDeviceSessionSupport;
+import io.github.atengk.solid.ext.desktop.support.ExtDesktopDeviceAccessSupport;
 import io.github.atengk.solid.ext.desktop.support.ExtDesktopPlatformAccessSupport;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.ListableBeanFactory;
@@ -25,8 +34,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -58,7 +69,9 @@ public class ExtDesktopAutoConfiguration {
     @MapperScan("io.github.atengk.solid.ext.desktop.mapper")
     @Import({
             DesktopReleaseAdminController.class,
-            DesktopUpdatePublicController.class
+            DesktopUpdatePublicController.class,
+            DesktopDeviceAdminController.class,
+            DesktopDevicePublicController.class
     })
     static class EnabledDesktopConfiguration {
 
@@ -174,6 +187,96 @@ public class ExtDesktopAutoConfiguration {
                 TransactionTemplate transactionTemplate
         ) {
             return new DesktopReleaseService(releaseMapper, properties, platformAccessSupport, transactionTemplate);
+        }
+
+        /**
+         * 注册桌面终端身份、真实归属租户与生效工作租户解析组件。
+         *
+         * @param tenantPropertiesProvider 全局多租户配置提供器
+         * @return 终端访问解析组件 Bean
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public ExtDesktopDeviceAccessSupport extDesktopDeviceAccessSupport(
+                ObjectProvider<SolidTenantProperties> tenantPropertiesProvider
+        ) {
+            return new ExtDesktopDeviceAccessSupport(tenantPropertiesProvider);
+        }
+
+        /**
+         * 注册桌面终端防伪凭据签发、HMAC-SHA256 验签与一次性 Nonce 防重放协调器。
+         *
+         * @param properties                  桌面扩展强类型配置
+         * @param stringRedisTemplateProvider 可选 Redis 模板提供器（无 Redis 时自动退化为有界内存存储）
+         * @return 防伪签验协调器 Bean
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public DesktopDeviceProofSupport desktopDeviceProofSupport(
+                SolidExtDesktopProperties properties,
+                ObjectProvider<StringRedisTemplate> stringRedisTemplateProvider
+        ) {
+            return new DesktopDeviceProofSupport(properties, stringRedisTemplateProvider);
+        }
+
+        /**
+         * 注册桌面终端按设备强退与末会话护栏协调器。
+         *
+         * @param postLogoutHooksProvider 登出后置协作钩子集合提供器
+         * @return 设备会话强退协调器 Bean
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public DesktopDeviceSessionSupport desktopDeviceSessionSupport(
+                ObjectProvider<AuthPostLogoutHook> postLogoutHooksProvider
+        ) {
+            List<AuthPostLogoutHook> hooks = postLogoutHooksProvider.orderedStream().toList();
+            return new DesktopDeviceSessionSupport(hooks);
+        }
+
+        /**
+         * 注册桌面终端信任台账、认证心跳即时拦截与匿名防伪远程擦除核心服务。
+         *
+         * @param deviceMapper        终端台账持久层
+         * @param releaseService      版本发布与更新策略服务
+         * @param accessSupport       终端身份与租户解析组件
+         * @param proofSupport        防伪签验与防重放协调器
+         * @param sessionSupport      设备强退与末会话护栏协调器
+         * @param transactionTemplate 编程式事务模板
+         * @return 终端治理核心服务 Bean
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public DesktopDeviceService desktopDeviceService(
+                ExtDesktopDeviceMapper deviceMapper,
+                DesktopReleaseService releaseService,
+                ExtDesktopDeviceAccessSupport accessSupport,
+                DesktopDeviceProofSupport proofSupport,
+                DesktopDeviceSessionSupport sessionSupport,
+                TransactionTemplate transactionTemplate
+        ) {
+            return new DesktopDeviceService(
+                    deviceMapper,
+                    releaseService,
+                    accessSupport,
+                    proofSupport,
+                    sessionSupport,
+                    transactionTemplate
+            );
+        }
+
+        /**
+         * 注册员工离职删除联动桌面终端自动转待远程擦除监听器。
+         *
+         * @param desktopDeviceService 终端治理核心服务
+         * @return 离职联动监听器 Bean
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public DesktopDeviceUserDeletedListener desktopDeviceUserDeletedListener(
+                DesktopDeviceService desktopDeviceService
+        ) {
+            return new DesktopDeviceUserDeletedListener(desktopDeviceService);
         }
     }
 }
