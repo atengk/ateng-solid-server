@@ -19,6 +19,9 @@
 - **审批流执行令牌（Execution Token）**：引擎运行期用于支撑并行分叉/汇聚（`PARALLEL_GATEWAY` `FORK`/`JOIN`）与嵌套子分支推进的并发令牌树单元；退回前序节点时由引擎协同清理同名兄弟令牌及其挂靠未决待办，严禁多分支错乱残留或绕过分布式锁并发推进 Join 节点。
   _Avoid_：在多实例生产部署缺失 `StringRedisTemplate` 时放行应用启动，导致网关汇聚发生竞态推进。
 
+- **无必填快捷批量同意与常用审批语（Quick Batch Approve & Approval Phrases）**：仅对当前节点权限矩阵不存在生效 `REQUIRED` 字段的本人待办开放快捷批量同意（逐条独立事务隔离失败不回滚整批，并在待办列表预标可快批态）；配合无软删用户级常用审批语与系统只读内置默认短语提升高频审批效率。
+  _Avoid_：用单个大事务包裹批量同意导致一条失败全批回滚、绕过节点必填字段校验强行通过，或在跨租户观察态下允许批量审批或管理个人审批语。
+
 ## Boundaries
 
 - **向内允许依赖**：`ateng-solid-common`、`ateng-solid-system-api`、`ateng-solid-ext-workflow-api`、`ateng-boot-workflow`、`ateng-boot-web`、`ateng-boot-mybatis-plus`、`ateng-boot-satoken`、`ateng-boot-storage` 及可选 `ateng-boot-flyway` / `ateng-boot-redis`。

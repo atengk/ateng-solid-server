@@ -19,8 +19,11 @@
 - **固定安全治理管道（Fixed Security Governance Pipeline）**：按「源口令解开 ➔ 表单展平 ➔ 物理涂黑并剥离元数据 ➔ 视觉盖章 ➔ 防泄密水印 ➔ 256-AES 加密」不可逆拓扑顺序执行的一次性 PDF 保护编排管道，并将移除口令输出明文拆为独立高危权限 `PDF_DECRYPT`。
   _Avoid_：允许自由重排顺序导致涂黑覆盖后置水印印章，或把高危去密混入普通保护按钮。
 
-- **三档正交归档台账（Three-Tier Orthogonal Archive Ledger）**：区分 `TRIAL_TEMP`（24h）、`STANDARD`（7d）与 `PERMANENT`（永不自动清理）的只读不可篡改文档台账 `ext_doc_record`；产物存放在 6 分层对象键前缀下，过期清扫仅删存储对象并置 `artifact_cleaned = 1`，绝不篡改任务历史状态。
+- **三档正交归档台账（Three-Tier Orthogonal Archive Ledger）**：区分 `TRIAL_TEMP`（24h）、`STANDARD`（7d）与 `PERMANENT`（永不自动清理）的不可篡改文档台账 `ext_doc_record`；产物存放在 6 分层对象键前缀下，过期清扫仅删存储对象并置 `artifact_cleaned = 1`，打印审计仅以原子只追加观测列维护计数与末次打印人/时间，均不篡改历史归档与执行终态。
   _Avoid_：删除或改写历史台账行状态，或在对象键中使用 `.tmp` 伪扩展名及混用同一前缀导致误删永久归档文件。
+
+- **打印预设与打印防重审计（Print Preset & Print Audit）**：模板级声明默认纸张、方向、边距、默认份数与可选打印份数硬上限（`maxPrintCount`）的版式预设，配合单据记录级原子累加打印份数回执（权限严格对齐预览/下载且拒收已清理产物），兼顾软防重提醒与重要凭证可选硬限拦截。
+  _Avoid_：绕过 `download-any` 跨人上报他人单据打印回执、放行已清理产物伪造打印记录，或以非原子读改写突破打印次数上限。
 
 ## Boundaries
 

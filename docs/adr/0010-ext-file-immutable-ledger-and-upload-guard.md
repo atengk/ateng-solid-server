@@ -58,3 +58,15 @@
 1. **对上层调用方**：管理端与未来新终端（`mp`/`app`/`portal-web`）不得依赖“文件原地改名/切公私”语义；链接消费方须显式兼容 `FileAccessUrlVO` 的 `PUBLIC_DIRECT` 与限时 `PRESIGNED` 降级分支。
 2. **对运维与脚手架裁剪**：`SOLID_S3_PRESIGN_ENDPOINT` 属于通用存储基线变量，执行 `customize.sh --mode full` 剪除 `ext-file` 时不得删除该变量及内核头像独立守卫。
 3. **模块架构守卫**：扩展包受 `ArchitectureGuardTest` 规则 18 强制约束，禁止反向依赖 `system` 实现、`auth` 与 `security`。
+
+---
+
+## 5. 演进注记
+
+### 2026-12-30 · 第五阶段 `Spec 13A` 修订（服务端验真复制秒传、个人快传作用域与受控外链）
+
+为支撑跨平台桌面工作台的大文件秒传、截屏快传与受控外链能力，对 §2.1 做出受控增量修订（仍坚守「不可变元数据」「禁止在线切 `PRIVATE↔PUBLIC`」与「每条记录独占唯一物理对象键、零跨记录引用计数」三条核心不变量）：
+
+1. **同租户服务端验真复制秒传与防 Hash-Oracle 窃密**：`ext_file` 增量新增 `content_sha256` 列。为防止客户端伪造哈希引发同租户跨人内容投毒，同时避免 500MB 超大对象同步计算哈希击穿网关 `60s` 超时，`confirm` 阶段仅对体积不超过可配阈值（默认 `50MB`）的文件同步调用 `StorageOperations#calculateHash(SHA256)` 验真落库，超大文件交由受管异步任务回填（回填前不参与秒传）；为防止无下载权用户仅凭已知哈希通过秒传窃取他人 `PRIVATE` 机密文件，个人空间 `/my/upload/init` 查重严格限定 `upload_user_id == 当前登录人 OR access_level == 'PUBLIC'`，后台 `/upload/init` 仅在调用人同时持有 `ext:file:download` 时放开同租户 `LEDGER` 查重（否则同个人空间收敛）。命中后在 `init` 内经 `storage.copy(srcKey, newKey)` 生成独立物理对象键并完成合规校验入库，通过 `FileUploadInitVO` 增量字段 `instantUploaded = true` + `file` 一步返还，彻底消除跨记录引用计数与删错竞态。
+2. **个人快传作用域（`PERSONAL_DROP`）**：`ext_file` 增量引入 `biz_scope`（`LEDGER` / `PERSONAL_DROP`）与 `(tenant_id, upload_user_id, create_time)` 索引；`/admin/ext/file/my/**` 仅需 `@SaCheckLogin`，强锁定登录人归属租户（`ownerTenantId`）与本人记录且仅允许自删 `PERSONAL_DROP`，租户文件管理员在后台台账仍具备全租户合规可见与清理权；同步补齐运行期 `RemoteExtensionService` 租户套餐复核与 `UserDeletedEvent` 自动撤销离职人员有效外链。
+3. **受控外链分享（`ext_file_share`）**：作为独立无软删审计表（`ACTIVE` / `REVOKED`）挂载于 `ext-file`，采用 12 位安全随机短码、默认有效期 `7d` / 上限 `30d`（默认禁永不过期）、可选 4~8 位 `@FieldEncrypt` 提取码与可选 `1~10000` 下载次数上限；源文件逻辑删除后外链即时失效，匿名公开入口 `/public/ext/file/share/**` 走网关 `anonymous-only-paths` + 加解密/验签排除 + IP 限流与提取码防爆破锁，核验通过后签发 `3m` 强制 `attachment` 预签名链接，并由 DB 原子条件更新防并发超次下载。

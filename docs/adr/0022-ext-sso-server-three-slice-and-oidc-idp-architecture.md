@@ -94,3 +94,12 @@
 1. **共享内核与系统域增量**：`ateng-solid-common` 新增 `AuthPostLogoutHook` 与 `AuthLogoutReasons`；`ateng-solid-system-api` 新增 `RemoteUserService#getOidcUserClaims` 与 `OidcUserClaimsDTO`（`cloud-system` 1:1 门面）；`auth` 与 `system` 4 处登出/强退入口触发 `AuthPostLogoutHook`。
 2. **网关、裁剪与双轨前端**：`cloud-gateway` 新增 4 组精确路由（`wellknown`/`protocol` 进 `anonymous-only-paths` 并排除加解密/验签，`auth-admin` `order:-10`，`manage` `order:0`）与 `SsoServerGatewayCorsOriginProvider`；双轨管理端同步解封零菜单三处门禁并在 `/403` 补齐「个人中心」出口；`extensions-manifest.mjs` 纳管三切片 + 3 个可整文件裁剪 Cloud 桥接（零新增 `SHARED_FOUNDATION_ASSETS`）。
 3. **底座前置与锁版门禁**：`B71`（[`#1254`](https://github.com/atengk/ateng-boot/issues/1254)，提交 `1ab2f20b`）已在 `ateng-boot dev` 闭环并通过隔离副本无痕刷新本地 `1.2.2-SNAPSHOT`，`Spec 9C` 编码前置已全部就绪；外部三底座源码保持绝对只读，合入 `main` 与正式发版前必须锁回三底座正式版本号。
+
+---
+
+## 5. 演进注记
+
+### 2026-12-30 · 第五阶段 `Spec 13A` 修订（多端登出末会话护栏与受控自定义 Scheme 白名单）
+
+1. **多端并存防误杀 SSO 与改密补钩**：保留 `AuthPostLogoutHook` 3 参 `@FunctionalInterface` 契约不动；对单令牌退出/单会话强退（`AuthService#logout`、`OnlineSessionService#kickout` 与个人设备自踢）增设末会话判定——仅当该账号在 `admin` 体系已无剩余活跃会话时才触发 `AuthPostLogoutHook` 级联吊销 OAuth2/OIDC 令牌家族；整账号强退入口维持无条件触发，并补齐 `ProfileService#updatePassword` 触发 `PASSWORD_RESET` 钩子。
+2. **受控自定义 Scheme 白名单与 Cloud 动态 CORS 对称（`C27`）**：`SolidExtSsoServerProperties` 新增默认空集合 Fail-Closed 的 `allowedCustomSchemes`，非空且通过 RFC 3986 与 23 项危险协议黑名单校验时由 `ExtSsoServerEnvironmentPostProcessor` 自动联动开启底座 `ateng.boot.oauth2.server.allow-custom-scheme-redirect`；`SsoClientValidationSupport` 仅对 `PUBLIC`（强制 PKCE `S256`）客户端放行命中白名单的自定义 Scheme `redirect_uri` 及 `allowed_origins`；同步修复 `SsoServerGatewayCorsOriginProvider` 向 `GatewayCorsPolicy.builder()` 透传同一 `allowedCustomSchemes`，保证单体与 Cloud 网关 100% 对称。

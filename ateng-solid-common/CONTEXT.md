@@ -163,3 +163,11 @@ _Avoid_: 在 `ext-member` 中直接依赖 `ext-mall` 查订单表，或忽略在
 **多端客户端标识头 (Multi-Client Identity Headers)**:
 面向全端 C 端消费入口的通用客户端标识与渠道请求头（`X-Client-App-Id`、`X-Client-Channel`，向下兼容 `X-Mp-App-Id`），刻意避开网关开放平台已占用的 `X-App-Id` 与 `X-App-Key`，用于裁决独立品牌态租户锁定、平台聚合态切店及三态版本更新归属。
 _Avoid_: 在 `/app/**` 复用网关保留头 `X-App-Id` / `X-App-Key` 引发开放平台验签或限流误判
+
+**员工多设备请求头 (Staff Multi-Device Headers)**:
+面向 B 端内部员工复用 `/admin/**` 的设备分类与终端指纹头（`X-Client-Device` 白名单归一 `WEB` / `DESKTOP`，`DESKTOP` 强制携带合规 `X-Device-Id`），刻意避开开放平台保留头，用于隔离桌面独立长会话与绑定终端安全台账。
+_Avoid_: 对非法设备头静默放行、允许 `DESKTOP` 缺失 `X-Device-Id` 登录，或复用 `X-App-Id` / `X-App-Key`
+
+**全局聚合检索口 (Global Search SPI)**:
+定义于公共层的纯 Java 多提供者聚合检索边界（类别常量不实现 `IBaseEnum` 防污染静态枚举），允许各已启用扩展按调用人归属租户与实时权限自愿接入命令面板限时并发检索，零搜索引擎强依赖。
+_Avoid_: 在消费端跨模块直查其他扩展数据表、引入重型外部搜索引擎作为必选依赖，或绕过个人权限返回越权命中项

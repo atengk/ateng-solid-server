@@ -75,3 +75,14 @@
 1. **共享内核与宿主机配置增量**：`ateng-solid-common` 新增 `spi/document` 与 `DocumentCommonAutoConfiguration`；三壳审计排除表追加 7 个 PDF 口令字段；两启动壳及 Nacos 引入 `DOCUMENT_SHARED_DEP` / `DOCUMENT_SHARED_CFG` 与 `DOCUMENT_DEP` / `DOCUMENT_CFG`；`cloud-gateway` 与 Nacos 模板新增单路由 `solid-ext-document`（`60s`）；`ArchitectureGuardTest` 与 `ResultCodeSegmentTest` 纳入 `ext-document` 与 `124000~124999` 守卫。
 2. **单模块与多端扩展边界**：`ateng-solid-ext-document` 独占 Flyway `230`（双库 3 表）、`63000 ~ 63012` 种子与 `124001 ~ 124022` 错误码；`scripts/customize/extensions-manifest.mjs` 提前登记 `SHARED_FOUNDATION_ASSETS` `document`（`owners: ['ai', 'document']`）与 `OFFICIAL_EXTENSIONS` `document`；自研端异步拆包接入 `@atengk/file-viewer-vue` 与轻量 `@atengk/print-vue` 并补齐 `.gitignore`/`prebuild`/Nginx 404 防回退，VBen 端保持零 `@atengk/*` 以原生 `Blob -> <iframe>` 对称实现。
 3. **底座前置门禁**：`B67`（`#1238`）、`B78~B81`（`#1262~#1265`）、`C24`（`#225`）与 `U40~U41`（`#411~#412`）均已在隔离副本无痕刷新至本地 `-SNAPSHOT` / Yalc 并完成验真；合入 `main` 与正式发版前须锁回递进正式版本号。
+
+---
+
+## 5. 演进注记
+
+### 2026-12-30 · 第五阶段 `Spec 13A` 修订（模板打印预设与单据打印防重审计）
+
+为支撑跨平台桌面工作台本机原生 PDF 直打与凭证防重管控，对 §2.4「只读不可篡改台账」边界做出受控增补：
+
+1. **模板级打印预设**：`ext_doc_template` 新增 `print_preset_json`（纸张尺寸、方向、毫米边距、默认份数与可选 `maxPrintCount` 打印份数硬上限，默认 `null` 不限），双轨管理端模板表单以折叠区 1:1 维护。
+2. **只追加运行态打印观测列**：`ext_doc_record` 新增 `print_count`、`last_printed_at`、`last_printed_by`，与既有的 `artifact_cleaned` 同属**只追加运行态观测列**，绝不改写历史执行终态、产物哈希或归档策略；`POST /admin/ext/document/records/{id}/print-audit` 权限严格对齐 `requireAccessibleArtifactRecord`（仅创建人本人或持 `ext:document:record:download-any`），对 `artifact_cleaned = 1` 的已清理产物直接拒收，支持上报 `copies`（`1..99`，默认 `1`）与脱敏 `printerName`（`<= 128` 记入 `@OperateLog`），并通过单条原子条件 SQL 累加份数且在配置 `maxPrintCount` 时执行硬上限拦截。

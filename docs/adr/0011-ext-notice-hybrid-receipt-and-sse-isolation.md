@@ -58,3 +58,13 @@
 1. **对 `ateng-boot` 底座演进**：`B41`（[`atengk/ateng-boot#1202`](https://github.com/atengk/ateng-boot/issues/1202)）已于 `2026-12-05` 在底座 `dev`（`8a770c88`）闭环，`ext-notice` 已清除临时 `idle-timeout=35m` 抬高配置并刷新 `1.2.2-SNAPSHOT` 联调；`main` 合入与正式发版前随 `v1.2.2` 锁回正式版本号。
 2. **对脚手架裁剪（`customize.sh --mode full`）**：`ext-notice` 在 `extensions-manifest.mjs` 中同时纳管 `ateng-solid-ext-notice`、`ateng-boot-realtime` 配置围栏、双网关路由 `solid-ext-notice` / `solid-ext-notice-stream`、双端 `src/modules/ext-notice` 及 `SOLID_EXT_NOTICE_*` 环境变量，确保裁剪时零实时依赖残留。
 3. **对模块架构守卫**：扩展包受 `ArchitectureGuardTest` 规则 16 与规则 18 约束，禁止反向依赖 `system` 实现、`auth`、`security` 与 Cloud/Reactive API；`system-api` 新增 `RemoteRecipientService` 须在 `cloud-system` 补齐 1:1 `RemoteRecipientDubboFacade`。
+
+---
+
+## 5. 演进注记
+
+### 2026-12-30 · 第五阶段 `Spec 13A` 修订（安全站内深链查询串、SSE 游标增量同步与跨端免打扰偏好）
+
+1. **`bizUrl` 安全查询串放行与联动修复**：在保持单 `/` 站内相对路径防外链与防路径遍历底线不变的前提下，将 `ExtNoticeContextSupport#validateAndNormalizeBizUrl` 放宽为支持安全字符白名单查询串（`?k=v&...`，键与值仅限 `[a-zA-Z0-9._-]+`，总长 `<= 255`），使审批工作流与异步任务中心通知深链可直达目标详情抽屉；同步修复 `WorkflowNotificationListener` 立即发信误传非空 `publishTime` 触发 `111008` 的存量缺陷。
+2. **SSE `eventId` 绑定与 `/inbox/sync` 增量同步**：`SseNoticeChannelSender` 改为 3 参 `RealtimeMessage.of(String.valueOf(noticeId), EVENT_NOTICE, envelope)` 使 SSE `id:` 帧等于 `noticeId`；断线补偿采用显式 `GET /admin/ext/notice/inbox/sync`（`(publish_time, id)` 升序游标返回完整最新回执状态与游标）而不注册底层 `RealtimeOfflineMessageProvider`，避免回放丢失最新已读/隐藏状态与绕开底座离线开关耦合。
+3. **跨端免打扰偏好（`V1.0.1`）**：新增双库无软删表 `ext_notice_user_pref`（`uk_ext_notice_pref_tenant_user (tenant_id, user_id)`）及 `GET / PUT /admin/ext/notice/preferences`（锁定 `ownerTenantId` + 套餐门控 + `UserDeletedEvent` 自动清理），默认开启紧急告警穿透。
