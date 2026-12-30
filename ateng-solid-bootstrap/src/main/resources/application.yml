@@ -215,6 +215,8 @@ ateng:
         xss-protection: "1; mode=block"
         referrer-policy: strict-origin-when-cross-origin
         remove-server-header: true
+      cors:
+        allowed-custom-schemes: ${SOLID_CORS_ALLOWED_CUSTOM_SCHEMES:}
       enum:
         enabled: true
         # 关闭底座内置默认控制器，交由 system 模块 SysEnumController 接管 /admin/system/enums 路由与 @SaCheckLogin 鉴权
@@ -445,6 +447,8 @@ ateng:
       status-cache-ttl: 60s
     auth:
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}
+      desktop-session-timeout: ${SOLID_AUTH_DESKTOP_SESSION_TIMEOUT:7d}
+      desktop-session-active-timeout: ${SOLID_AUTH_DESKTOP_SESSION_ACTIVE_TIMEOUT:24h}
     init:
       enabled: true
       super-admin-username: superadmin

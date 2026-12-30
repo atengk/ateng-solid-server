@@ -160,6 +160,8 @@ class GatewayYamlBaselineTest {
 
         assertThat(base.getProperty("ateng.cloud.gateway.endpoint.enabled")).isEqualTo(true);
         assertThat(base.getProperty("ateng.cloud.gateway.endpoint.hyphenated-path")).isEqualTo(false);
+        assertThat(base.getProperty("ateng.cloud.gateway.cors.allowed-custom-schemes"))
+                .isEqualTo("${SOLID_CORS_ALLOWED_CUSTOM_SCHEMES:}");
         assertThat(base.getProperty("management.info.env.enabled")).isEqualTo(false);
         assertThat(base.getProperty("management.info.build.enabled")).isEqualTo(true);
         assertThat(base.getProperty("management.endpoint.health.group.liveness.include"))
@@ -195,6 +197,8 @@ class GatewayYamlBaselineTest {
         assertThat(dev.getProperty("management.endpoints.web.exposure.include"))
                 .isEqualTo("health,info,prometheus,atengGateway");
         assertThat(dev.getProperty("management.endpoint.health.show-details")).isEqualTo("always");
+        assertThat(dev.getProperty("ateng.cloud.gateway.cors.allowed-custom-schemes"))
+                .isEqualTo("${SOLID_CORS_ALLOWED_CUSTOM_SCHEMES:}");
     }
 
     private static void assertTestYaml(PropertySource<?> testYaml) {
@@ -232,6 +236,8 @@ class GatewayYamlBaselineTest {
         assertThat(prod.getProperty("ateng.boot.observability.security.stealth-mode")).isEqualTo(true);
         assertThat(prod.getProperty("ateng.cloud.nacos.network.fail-on-loopback"))
                 .isEqualTo("${SOLID_NACOS_FAIL_ON_LOOPBACK:true}");
+        assertThat(prod.getProperty("ateng.cloud.gateway.cors.allowed-custom-schemes"))
+                .isEqualTo("${SOLID_CORS_ALLOWED_CUSTOM_SCHEMES:}");
     }
 
     private static void assertExampleYaml(PropertySource<?> example) {

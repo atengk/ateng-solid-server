@@ -152,6 +152,18 @@ public class MfaAuthChallengeEvaluator implements AuthChallengeEvaluator, Ordere
                 ? (mfaProperties.getSetupChallengeExpireSeconds() > 0 ? mfaProperties.getSetupChallengeExpireSeconds() : 600L)
                 : (mfaProperties.getChallengeExpireSeconds() > 0 ? mfaProperties.getChallengeExpireSeconds() : 300L);
 
+        AuthGrantCommand command = context.getCommand();
+        String sealedLoginDevice = StringUtils.hasText(context.getLoginDevice())
+                ? context.getLoginDevice().trim()
+                : (command != null && StringUtils.hasText(command.getLoginDevice())
+                        ? command.getLoginDevice().trim()
+                        : SolidConstants.CLIENT_DEVICE_WEB);
+        String sealedDeviceId = StringUtils.hasText(context.getDeviceId())
+                ? context.getDeviceId().trim()
+                : (command != null && StringUtils.hasText(command.getDeviceId())
+                        ? command.getDeviceId().trim()
+                        : null);
+
         MfaChallengePayload payload = MfaChallengePayload.builder()
                 .stage(stage)
                 .tenantId(principal.getTenantId())
@@ -169,6 +181,8 @@ public class MfaAuthChallengeEvaluator implements AuthChallengeEvaluator, Ordere
                         ? Collections.emptyList()
                         : List.copyOf(principal.getPermissions()))
                 .primaryGrantType(context.getGrantType())
+                .loginDevice(sealedLoginDevice)
+                .deviceId(sealedDeviceId)
                 .preservedExtras(CollectionUtils.isEmpty(context.getPreservedExtras())
                         ? Collections.emptyMap()
                         : Collections.unmodifiableMap(context.getPreservedExtras()))

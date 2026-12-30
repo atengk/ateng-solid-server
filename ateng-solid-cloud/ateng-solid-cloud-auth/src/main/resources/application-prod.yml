@@ -117,6 +117,8 @@ ateng:
     auth:
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}
       session-handle-secret: ${SOLID_AUTH_SESSION_HANDLE_SECRET}
+      desktop-session-timeout: ${SOLID_AUTH_DESKTOP_SESSION_TIMEOUT:7d}
+      desktop-session-active-timeout: ${SOLID_AUTH_DESKTOP_SESSION_ACTIVE_TIMEOUT:24h}
     ext:
       # === EXT:OPENAPI_CFG:START ===
       openapi:

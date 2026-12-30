@@ -1,8 +1,10 @@
 package io.github.atengk.solid.auth.service;
 
 import cn.dev33.satoken.stp.StpLogic;
+import cn.dev33.satoken.stp.parameter.SaLoginParameter;
 import io.github.atengk.boot.core.code.CommonResultCode;
 import io.github.atengk.boot.core.exception.BusinessException;
+import io.github.atengk.boot.core.util.PasswordUtil;
 import io.github.atengk.boot.satoken.model.LoginUser;
 import io.github.atengk.boot.satoken.util.LoginHelper;
 import io.github.atengk.boot.web.captcha.template.CaptchaTemplate;
@@ -22,6 +24,7 @@ import io.github.atengk.solid.common.spi.auth.AuthLogoutReasons;
 import io.github.atengk.solid.common.spi.auth.AuthPostAuthenticateHook;
 import io.github.atengk.solid.common.spi.auth.AuthPostLogoutHook;
 import io.github.atengk.solid.common.spi.auth.AuthenticatedPrincipal;
+import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
 import io.github.atengk.solid.system.api.service.RemotePermissionService;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
 import org.junit.jupiter.api.DisplayName;
@@ -32,6 +35,7 @@ import org.mockito.MockedStatic;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.Ordered;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -491,6 +495,195 @@ class AuthServiceAndProfileTest {
         assertThat(sequence).containsExactly(
                 "hook1:2001:301:" + AuthLogoutReasons.USER_LOGOUT,
                 "hook2:2001:301:" + AuthLogoutReasons.USER_LOGOUT
+        );
+    }
+
+    @Test
+    @DisplayName("多设备请求头 Fail-Closed 校验、DESKTOP 独立长会话参数注入与 SolidAuthProperties 边界守卫")
+    @SuppressWarnings("unchecked")
+    void shouldValidateDeviceHeadersAndIssueDesktopLongSessionParameters() {
+        SolidAuthProperties properties = new SolidAuthProperties();
+        properties.setDesktopSessionTimeout(Duration.ofDays(14));
+        properties.setDesktopSessionActiveTimeout(Duration.ofHours(12));
+        properties.afterPropertiesSet();
+
+        AuthenticatedPrincipal principal = AuthenticatedPrincipal.builder()
+                .userId(101L)
+                .tenantId(2001L)
+                .tenantCode("T2001")
+                .tenantName("租户A")
+                .username("alice")
+                .nickname("爱丽丝")
+                .loginType(SolidConstants.ADMIN_LOGIN_TYPE)
+                .roles(List.of("admin"))
+                .build();
+        AuthGrantHandler passwordHandler = new AuthGrantHandler() {
+            @Override
+            public String getGrantType() {
+                return "password";
+            }
+
+            @Override
+            public AuthenticatedPrincipal authenticate(AuthGrantCommand command) {
+                return principal;
+            }
+        };
+        AuthService authService = new AuthService(
+                List.of(passwordHandler),
+                properties,
+                mock(ObjectProvider.class),
+                mock(RemoteUserService.class),
+                mock(RemotePermissionService.class),
+                mock(TenantResolutionSupport.class),
+                mock(AuthAuditSupport.class),
+                mock(ExtensionCapabilityService.class),
+                List.of()
+        );
+
+        AdminLoginRequest req = new AdminLoginRequest();
+        req.setGrantType("password");
+        req.setUsername("alice");
+        req.setPassword("Ateng@123");
+
+        // 1. 非法设备类型 / DESKTOP 缺或非法 X-Device-Id / WEB 非法 X-Device-Id 均应返回 400
+        assertThatThrownBy(() -> authService.login(req, null, "MOBILE", "desk-00000001", "127.0.0.1", "JUnit"))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(CommonResultCode.BAD_REQUEST.getCode());
+        assertThatThrownBy(() -> authService.login(req, null, "DESKTOP", null, "127.0.0.1", "JUnit"))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(CommonResultCode.BAD_REQUEST.getCode());
+        assertThatThrownBy(() -> authService.login(req, null, "DESKTOP", "short", "127.0.0.1", "JUnit"))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(CommonResultCode.BAD_REQUEST.getCode());
+        assertThatThrownBy(() -> authService.login(req, null, "WEB", "bad device!", "127.0.0.1", "JUnit"))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(CommonResultCode.BAD_REQUEST.getCode());
+
+        // 2. 合法 DESKTOP 登录应向 SaLoginParameter 写入 deviceType/deviceId 与独立长会话 TTL
+        StpLogic stpLogic = mock(StpLogic.class);
+        when(stpLogic.getTokenName()).thenReturn("satoken-admin");
+        try (MockedStatic<LoginHelper> mockedHelper = mockStatic(LoginHelper.class)) {
+            mockedHelper.when(() -> LoginHelper.getStpLogic(SolidConstants.ADMIN_LOGIN_TYPE)).thenReturn(stpLogic);
+            mockedHelper.when(() -> LoginHelper.getTokenValue(SolidConstants.ADMIN_LOGIN_TYPE)).thenReturn("desk-tok");
+            mockedHelper.when(() -> LoginHelper.getTokenTimeout(SolidConstants.ADMIN_LOGIN_TYPE)).thenReturn(1209600L);
+
+            AdminLoginVO vo = authService.login(
+                    req, "2001", " desktop ", "mac-mini:01_dev.01", "127.0.0.1", "JUnit"
+            );
+            assertThat(vo.getTokenValue()).isEqualTo("desk-tok");
+
+            ArgumentCaptor<SaLoginParameter> paramCaptor = ArgumentCaptor.forClass(SaLoginParameter.class);
+            mockedHelper.verify(() -> LoginHelper.login(
+                    eq(SolidConstants.ADMIN_LOGIN_TYPE),
+                    any(LoginUser.class),
+                    paramCaptor.capture()
+            ));
+            SaLoginParameter captured = paramCaptor.getValue();
+            assertThat(captured.getDeviceType()).isEqualTo(SolidConstants.CLIENT_DEVICE_DESKTOP);
+            assertThat(captured.getDeviceId()).isEqualTo("mac-mini:01_dev.01");
+            assertThat(captured.getTimeout()).isEqualTo(Duration.ofDays(14).getSeconds());
+            assertThat(captured.getActiveTimeout()).isEqualTo(Duration.ofHours(12).getSeconds());
+        }
+
+        // 3. SolidAuthProperties 非法配置 Fail-Fast
+        SolidAuthProperties invalidProps = new SolidAuthProperties();
+        invalidProps.setDesktopSessionTimeout(Duration.ZERO);
+        assertThatThrownBy(invalidProps::afterPropertiesSet).isInstanceOf(IllegalStateException.class);
+        SolidAuthProperties zeroActiveProps = new SolidAuthProperties();
+        zeroActiveProps.setDesktopSessionActiveTimeout(Duration.ZERO);
+        assertThatThrownBy(zeroActiveProps::afterPropertiesSet).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    @DisplayName("多端并存时单端 logout 不应触发 AuthPostLogoutHook，仅末会话退出触发")
+    @SuppressWarnings("unchecked")
+    void shouldSkipPostLogoutHooksWhenOtherAdminSessionsRemainActive() {
+        List<String> triggered = new ArrayList<>();
+        AuthService authService = new AuthService(
+                List.of(new StubGrantHandler(SolidConstants.ADMIN_LOGIN_TYPE, "password")),
+                new SolidAuthProperties(),
+                mock(ObjectProvider.class),
+                mock(RemoteUserService.class),
+                mock(RemotePermissionService.class),
+                mock(TenantResolutionSupport.class),
+                mock(AuthAuditSupport.class),
+                mock(ExtensionCapabilityService.class),
+                List.of(),
+                List.of(),
+                List.of((t, u, r) -> triggered.add(t + ":" + u + ":" + r))
+        );
+
+        StpLogic stpLogic = mock(StpLogic.class);
+        when(stpLogic.getTokenValueListByLoginId("2001:301")).thenReturn(List.of("remaining-web-token"));
+        LoginUser loginUser = LoginUser.builder().userId("301").tenantId("2001").userAccount("alice").build();
+
+        try (MockedStatic<LoginHelper> mockedHelper = mockStatic(LoginHelper.class)) {
+            mockedHelper.when(() -> LoginHelper.getLoginUser(SolidConstants.ADMIN_LOGIN_TYPE)).thenReturn(loginUser);
+            mockedHelper.when(() -> LoginHelper.getTenantId(SolidConstants.ADMIN_LOGIN_TYPE)).thenReturn("2001");
+            mockedHelper.when(() -> LoginHelper.getUserIdAsLong(SolidConstants.ADMIN_LOGIN_TYPE)).thenReturn(301L);
+            mockedHelper.when(() -> LoginHelper.getStpLogic(SolidConstants.ADMIN_LOGIN_TYPE)).thenReturn(stpLogic);
+            mockedHelper.when(() -> LoginHelper.buildCompositeLoginId("2001", "301")).thenReturn("2001:301");
+
+            authService.logout("127.0.0.1", "JUnit");
+        }
+        assertThat(triggered).isEmpty();
+
+        when(stpLogic.getTokenValueListByLoginId("2001:301")).thenReturn(List.of());
+        try (MockedStatic<LoginHelper> mockedHelper = mockStatic(LoginHelper.class)) {
+            mockedHelper.when(() -> LoginHelper.getLoginUser(SolidConstants.ADMIN_LOGIN_TYPE)).thenReturn(loginUser);
+            mockedHelper.when(() -> LoginHelper.getTenantId(SolidConstants.ADMIN_LOGIN_TYPE)).thenReturn("2001");
+            mockedHelper.when(() -> LoginHelper.getUserIdAsLong(SolidConstants.ADMIN_LOGIN_TYPE)).thenReturn(301L);
+            mockedHelper.when(() -> LoginHelper.getStpLogic(SolidConstants.ADMIN_LOGIN_TYPE)).thenReturn(stpLogic);
+            mockedHelper.when(() -> LoginHelper.buildCompositeLoginId("2001", "301")).thenReturn("2001:301");
+
+            authService.logout("127.0.0.1", "JUnit");
+        }
+        assertThat(triggered).containsExactly("2001:301:" + AuthLogoutReasons.USER_LOGOUT);
+    }
+
+    @Test
+    @DisplayName("ProfileService#updatePassword 全端强退后应当无条件按 Ordered 触发 AuthPostLogoutHook(PASSWORD_RESET) 并隔离异常")
+    void shouldInvokePostLogoutHooksOnSelfPasswordUpdate() {
+        RemoteUserService remoteUserService = mock(RemoteUserService.class);
+        AdminAuthUserDTO authUser = AdminAuthUserDTO.builder()
+                .userId(301L)
+                .tenantId(2001L)
+                .username("alice")
+                .passwordHash(PasswordUtil.hash("Ateng@Old2026"))
+                .build();
+        when(remoteUserService.getAuthUserById(2001L, 301L)).thenReturn(authUser);
+
+        List<String> sequence = new ArrayList<>();
+        AuthPostLogoutHook firstHook = new OrderedLogoutHook(Ordered.HIGHEST_PRECEDENCE, (t, u, r) -> {
+            sequence.add("h1:" + t + ":" + u + ":" + r);
+            throw new IllegalStateException("isolated hook error");
+        });
+        AuthPostLogoutHook secondHook = new OrderedLogoutHook(Ordered.LOWEST_PRECEDENCE, (t, u, r) ->
+                sequence.add("h2:" + t + ":" + u + ":" + r));
+
+        ProfileService profileService = new ProfileService(remoteUserService, List.of(secondHook, firstHook));
+
+        UpdatePasswordRequest request = new UpdatePasswordRequest();
+        request.setOldPassword("Ateng@Old2026");
+        request.setNewPassword("Ateng@New2026!");
+
+        try (MockedStatic<LoginHelper> mockedHelper = mockStatic(LoginHelper.class)) {
+            mockedHelper.when(() -> LoginHelper.getTenantId(SolidConstants.ADMIN_LOGIN_TYPE)).thenReturn("2001");
+            mockedHelper.when(() -> LoginHelper.getUserIdAsLong(SolidConstants.ADMIN_LOGIN_TYPE)).thenReturn(301L);
+            mockedHelper.when(() -> LoginHelper.buildCompositeLoginId("2001", "301")).thenReturn("2001:301");
+
+            profileService.updatePassword(request);
+
+            mockedHelper.verify(() -> LoginHelper.logoutByLoginType(SolidConstants.ADMIN_LOGIN_TYPE, "2001:301"));
+        }
+
+        assertThat(sequence).containsExactly(
+                "h1:2001:301:" + AuthLogoutReasons.PASSWORD_RESET,
+                "h2:2001:301:" + AuthLogoutReasons.PASSWORD_RESET
         );
     }
 

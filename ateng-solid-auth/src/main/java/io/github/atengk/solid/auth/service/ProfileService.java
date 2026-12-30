@@ -12,6 +12,8 @@ import io.github.atengk.solid.auth.vo.AvatarUploadVO;
 import io.github.atengk.solid.auth.vo.PersonalProfileVO;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.result.CommonBizResultCode;
+import io.github.atengk.solid.common.spi.auth.AuthLogoutReasons;
+import io.github.atengk.solid.common.spi.auth.AuthPostLogoutHook;
 import io.github.atengk.solid.common.validator.PasswordPolicyValidator;
 import io.github.atengk.solid.system.api.command.UpdatePersonalProfileCommand;
 import io.github.atengk.solid.system.api.command.UploadAvatarCommand;
@@ -19,11 +21,18 @@ import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
 import io.github.atengk.solid.system.api.dto.AvatarUploadDTO;
 import io.github.atengk.solid.system.api.dto.PersonalProfileDTO;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
-import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.annotation.AnnotationAwareOrderComparator;
 import org.springframework.stereotype.Service;
+import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -32,13 +41,56 @@ import java.util.Objects;
  * @author Ateng
  * @since 2026-11-25
  */
+@Slf4j
 @Service
-@RequiredArgsConstructor
 public class ProfileService {
 
     private static final long MAX_AVATAR_BYTES = 2L * 1024 * 1024;
 
     private final RemoteUserService remoteUserService;
+    private final List<AuthPostLogoutHook> postLogoutHooks;
+
+    /**
+     * Spring 装配构造器：通过 {@link ObjectProvider} 安全收集 0..N 个登出后置钩子。
+     *
+     * @param remoteUserService       远程用户服务契约
+     * @param postLogoutHooksProvider 登出后置钩子提供者
+     */
+    @Autowired
+    public ProfileService(
+            RemoteUserService remoteUserService,
+            ObjectProvider<AuthPostLogoutHook> postLogoutHooksProvider
+    ) {
+        this(
+                remoteUserService,
+                postLogoutHooksProvider != null
+                        ? postLogoutHooksProvider.stream().toList()
+                        : Collections.emptyList()
+        );
+    }
+
+    /**
+     * 向后兼容构造器：默认不装配登出后置钩子。
+     *
+     * @param remoteUserService 远程用户服务契约
+     */
+    public ProfileService(RemoteUserService remoteUserService) {
+        this(remoteUserService, Collections.emptyList());
+    }
+
+    /**
+     * 构造个人中心领域服务并按 {@code Ordered} 排序固化登出后置钩子列表。
+     *
+     * @param remoteUserService 远程用户服务契约
+     * @param postLogoutHooks   登出后置协作钩子集合（可空）
+     */
+    public ProfileService(
+            RemoteUserService remoteUserService,
+            List<AuthPostLogoutHook> postLogoutHooks
+    ) {
+        this.remoteUserService = remoteUserService;
+        this.postLogoutHooks = sortOrderedHooks(postLogoutHooks);
+    }
 
     /**
      * 获取当前登录用户归属租户下的完整个人资料（含内存真明文邮箱与手机号）。
@@ -159,5 +211,32 @@ public class ProfileService {
                 String.valueOf(userId)
         );
         LoginHelper.logoutByLoginType(SolidConstants.ADMIN_LOGIN_TYPE, compositeLoginId);
+        // 整账号全端强退完成后无条件触发登出后置钩子（如级联吊销企业统一身份源令牌家族）
+        notifyPostLogoutHooks(ownerTenantId, userId, AuthLogoutReasons.PASSWORD_RESET);
+    }
+
+    private void notifyPostLogoutHooks(Long ownerTenantId, Long userId, String reason) {
+        for (AuthPostLogoutHook hook : postLogoutHooks) {
+            try {
+                hook.afterLogout(ownerTenantId, userId, reason);
+            } catch (Exception ex) {
+                log.warn("自助改密后置登出钩子执行异常（已隔离不阻断改密）: hook={}, tenantId={}, userId={}, reason={}",
+                        hook.getClass().getName(), ownerTenantId, userId, reason, ex);
+            }
+        }
+    }
+
+    private static List<AuthPostLogoutHook> sortOrderedHooks(List<AuthPostLogoutHook> hooks) {
+        if (CollectionUtils.isEmpty(hooks)) {
+            return Collections.emptyList();
+        }
+        List<AuthPostLogoutHook> sorted = new ArrayList<>(hooks.stream()
+                .filter(Objects::nonNull)
+                .toList());
+        if (sorted.isEmpty()) {
+            return Collections.emptyList();
+        }
+        AnnotationAwareOrderComparator.sort(sorted);
+        return List.copyOf(sorted);
     }
 }

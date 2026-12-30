@@ -107,6 +107,26 @@ public final class SolidConstants {
     public static final String APP_VERSION_HEADER_NAME = "X-App-Version";
 
     /**
+     * 管理端员工终端设备类型请求头名称（白名单：{@code WEB} / {@code DESKTOP}）
+     */
+    public static final String CLIENT_DEVICE_HEADER_NAME = "X-Client-Device";
+
+    /**
+     * 管理端员工终端持久设备指纹标识请求头名称（{@code DESKTOP} 端必传，严禁复用开放平台 {@code X-App-Id}/{@code X-App-Key}）
+     */
+    public static final String DEVICE_ID_HEADER_NAME = "X-Device-Id";
+
+    /**
+     * 管理端员工终端设备类型白名单值：浏览器 Web 端
+     */
+    public static final String CLIENT_DEVICE_WEB = "WEB";
+
+    /**
+     * 管理端员工终端设备类型白名单值：跨平台桌面工作台
+     */
+    public static final String CLIENT_DEVICE_DESKTOP = "DESKTOP";
+
+    /**
      * 链路追踪请求头名称
      */
     public static final String TRACE_HEADER_NAME = "X-Trace-Id";

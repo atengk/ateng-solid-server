@@ -11,6 +11,7 @@ import io.github.atengk.boot.redis.cache.twolevel.l1.L1MemoryCacheFactory;
 import io.github.atengk.boot.redis.properties.RedisProperties;
 import io.github.atengk.boot.satoken.properties.SaTokenProperties;
 import io.github.atengk.boot.storage.properties.StorageProperties;
+import io.github.atengk.boot.web.cors.DefaultCorsOriginProvider;
 import io.github.atengk.boot.web.dict.EnumDictionaryRegistry;
 import io.github.atengk.boot.web.idempotent.aspect.IdempotentAspect;
 import io.github.atengk.boot.web.idempotent.properties.IdempotentProperties;
@@ -104,6 +105,8 @@ class ConfigurationBaselineIntegrationTest {
         assertThat(solidAuthProperties.isCaptchaEnabled()).isFalse();
         assertThat(solidAuthProperties.getSessionHandleSecret())
                 .isEqualTo("ateng-solid-test-session-handle-secret-key");
+        assertThat(solidAuthProperties.getDesktopSessionTimeout()).isEqualTo(Duration.ofDays(7));
+        assertThat(solidAuthProperties.getDesktopSessionActiveTimeout()).isEqualTo(Duration.ofHours(24));
 
         assertThat(solidSystemProperties.getInit().isEnabled()).isTrue();
         assertThat(solidSystemProperties.getInit().getSuperAdminUsername()).isEqualTo("superadmin");
@@ -184,6 +187,7 @@ class ConfigurationBaselineIntegrationTest {
         assertThat(webProperties.getSlowRequest().getExcludeUrls()).contains("/actuator/pre-stop");
         assertThat(webProperties.getPayloadLog().isEnabled()).isFalse();
         assertThat(webProperties.getCors().isEnabled()).isFalse();
+        assertThat(webProperties.getCors().getAllowedCustomSchemes()).isEmpty();
         assertThat(webProperties.getTrustedProxies()).isEmpty();
         assertThat(webProperties.getOperateLog().getDefaultExcludeParams())
                 .contains("password", "phone", "email", "adminPassword", "configValue",
@@ -290,6 +294,12 @@ class ConfigurationBaselineIntegrationTest {
                 .isEqualTo("prometheus");
         assertThat(base.getProperty("ateng.solid.auth.captcha-enabled"))
                 .isEqualTo("${SOLID_AUTH_CAPTCHA_ENABLED:true}");
+        assertThat(base.getProperty("ateng.solid.auth.desktop-session-timeout"))
+                .isEqualTo("${SOLID_AUTH_DESKTOP_SESSION_TIMEOUT:7d}");
+        assertThat(base.getProperty("ateng.solid.auth.desktop-session-active-timeout"))
+                .isEqualTo("${SOLID_AUTH_DESKTOP_SESSION_ACTIVE_TIMEOUT:24h}");
+        assertThat(base.getProperty("ateng.boot.web.cors.allowed-custom-schemes"))
+                .isEqualTo("${SOLID_CORS_ALLOWED_CUSTOM_SCHEMES:}");
         assertThat(resolveBooleanPlaceholder(base, "ateng.solid.auth.captcha-enabled", "SOLID_AUTH_CAPTCHA_ENABLED", null))
                 .isTrue();
         assertThat(resolveBooleanPlaceholder(base, "ateng.solid.auth.captcha-enabled", "SOLID_AUTH_CAPTCHA_ENABLED", "false"))
@@ -333,6 +343,8 @@ class ConfigurationBaselineIntegrationTest {
                 .isEqualTo("http://127.0.0.1:${SOLID_DEV_WEB_PORT:28000}");
         assertThat(devYaml.getProperty("ateng.boot.web.cors.allowed-origins[1]"))
                 .isEqualTo("http://localhost:${SOLID_DEV_WEB_PORT:28000}");
+        assertThat(devYaml.getProperty("ateng.boot.web.cors.allowed-custom-schemes"))
+                .isEqualTo("${SOLID_CORS_ALLOWED_CUSTOM_SCHEMES:}");
         assertThat(devYaml.getProperty("spring.datasource.hikari.maximum-pool-size")).isEqualTo(10);
         assertThat(devYaml.getProperty("spring.data.redis.lettuce.pool.max-active")).isEqualTo(8);
         assertThat(devYaml.getProperty("ateng.boot.redis.redisson.connection-pool-size")).isEqualTo(16);
@@ -356,6 +368,25 @@ class ConfigurationBaselineIntegrationTest {
                 .isEqualTo("${SOLID_SATOKEN_ACTIVE_TIMEOUT:30m}");
         assertThat(prod.getProperty("ateng.boot.web.cors.allow-credentials"))
                 .isEqualTo("${SOLID_CORS_ALLOW_CREDENTIALS:false}");
+        assertThat(prod.getProperty("ateng.boot.web.cors.allowed-custom-schemes"))
+                .isEqualTo("${SOLID_CORS_ALLOWED_CUSTOM_SCHEMES:}");
+        assertThat(prod.getProperty("ateng.solid.auth.desktop-session-timeout"))
+                .isEqualTo("${SOLID_AUTH_DESKTOP_SESSION_TIMEOUT:7d}");
+        assertThat(prod.getProperty("ateng.solid.auth.desktop-session-active-timeout"))
+                .isEqualTo("${SOLID_AUTH_DESKTOP_SESSION_ACTIVE_TIMEOUT:24h}");
+
+        // B97: 默认空列表 Fail-Closed 拒绝自定义 Scheme，显式 Opt-in 后才放行合法自定义 Origin
+        WebProperties.CorsProperties defaultCors = new WebProperties.CorsProperties();
+        defaultCors.setAllowedOrigins(List.of("tauri://localhost"));
+        DefaultCorsOriginProvider closedProvider = new DefaultCorsOriginProvider(defaultCors);
+        assertThat(closedProvider.isAllowed("tauri://localhost")).isFalse();
+
+        WebProperties.CorsProperties optInCors = new WebProperties.CorsProperties();
+        optInCors.setAllowedCustomSchemes(List.of("tauri"));
+        optInCors.setAllowedOrigins(List.of("tauri://localhost"));
+        DefaultCorsOriginProvider optInProvider = new DefaultCorsOriginProvider(optInCors);
+        assertThat(optInProvider.isAllowed("tauri://localhost")).isTrue();
+        assertThat(optInProvider.isAllowed("javascript://localhost")).isFalse();
         assertThat(prod.getProperty("ateng.boot.storage.s3.presign-endpoint")).isEqualTo("${SOLID_S3_PRESIGN_ENDPOINT:}");
         assertThat(prod.getProperty("ateng.boot.storage.s3.region")).isEqualTo("${SOLID_S3_REGION:us-east-1}");
         assertThat(prod.getProperty("ateng.boot.storage.s3.domain")).isEqualTo("${SOLID_S3_DOMAIN:}");

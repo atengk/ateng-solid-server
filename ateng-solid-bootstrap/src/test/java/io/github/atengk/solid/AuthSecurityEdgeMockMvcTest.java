@@ -60,6 +60,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -499,5 +500,79 @@ class AuthSecurityEdgeMockMvcTest {
                         .header("satoken-admin", aliceToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(400));
+    }
+
+    @Test
+    @DisplayName("超管跨租户观察态调用个人在线会话端点应当强锁定归属租户 0 且隔离目标租户会话句柄")
+    void shouldLockPersonalSessionsToOwnerTenantUnderSuperAdminObservation() throws Exception {
+        String superCap = issueKnownCaptcha("5566");
+        MvcResult superLoginRes = mockMvc.perform(post("/admin/auth/login")
+                        .header(SolidConstants.CLIENT_DEVICE_HEADER_NAME, "DESKTOP")
+                        .header(SolidConstants.DEVICE_ID_HEADER_NAME, "edge-super-desk-01")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "tenantCode", "000000",
+                                "username", "superadmin",
+                                "password", "Ateng@Test2026",
+                                "captchaKey", superCap,
+                                "captchaCode", "5566"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andReturn();
+        String superToken = objectMapper.readTree(superLoginRes.getResponse().getContentAsString())
+                .path("data").path("tokenValue").asText();
+
+        String aliceCap = issueKnownCaptcha("7788");
+        MvcResult aliceLoginRes = mockMvc.perform(post("/admin/auth/login")
+                        .header("X-Tenant-Id", String.valueOf(TENANT_ID))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "username", "alice_edge",
+                                "password", "Ateng@Edge1",
+                                "captchaKey", aliceCap,
+                                "captchaCode", "7788"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andReturn();
+        String aliceToken = objectMapper.readTree(aliceLoginRes.getResponse().getContentAsString())
+                .path("data").path("tokenValue").asText();
+
+        try {
+            // 超管携带 X-Tenant-Id=7001 观察态访问 /profile/sessions 仍强锁 ownerTenantId=0
+            MvcResult observedPersonal = mockMvc.perform(get("/admin/auth/profile/sessions")
+                            .header("satoken-admin", superToken)
+                            .header("X-Tenant-Id", String.valueOf(TENANT_ID)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andReturn();
+            JsonNode records = objectMapper.readTree(observedPersonal.getResponse().getContentAsString()).path("data");
+            assertThat(records.isArray()).isTrue();
+            assertThat(records.size()).isGreaterThanOrEqualTo(1);
+            for (JsonNode item : records) {
+                assertThat(item.path("tenantId").asText()).isEqualTo("0");
+                assertThat(item.path("username").asText()).isEqualTo("superadmin");
+            }
+
+            // 即使从租户 7001 在线会话列表中拿到 alice 的句柄，也不能通过 /profile/sessions/{sessionId} 下线
+            MvcResult tenantOnline = mockMvc.perform(get("/admin/auth/online/page")
+                            .header("satoken-admin", superToken)
+                            .header("X-Tenant-Id", String.valueOf(TENANT_ID))
+                            .param("username", "alice_edge"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andReturn();
+            String aliceTenantHandle = objectMapper.readTree(tenantOnline.getResponse().getContentAsString())
+                    .path("data").path("records").get(0).path("sessionId").asText();
+            mockMvc.perform(delete("/admin/auth/profile/sessions/{sessionId}", aliceTenantHandle)
+                            .header("satoken-admin", superToken)
+                            .header("X-Tenant-Id", String.valueOf(TENANT_ID)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(400));
+        } finally {
+            mockMvc.perform(post("/admin/auth/logout").header("satoken-admin", superToken));
+            mockMvc.perform(post("/admin/auth/logout").header("satoken-admin", aliceToken));
+        }
     }
 }

@@ -1,11 +1,21 @@
 package io.github.atengk.solid.cloud.auth;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.atengk.boot.core.util.PasswordUtil;
+import io.github.atengk.boot.satoken.model.OnlineUser;
+import io.github.atengk.boot.satoken.util.LoginHelper;
 import io.github.atengk.solid.cloud.auth.config.ExtAuthMfaDubboReferenceConfiguration;
+import io.github.atengk.solid.common.constant.SolidConstants;
+import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.ext.auth.mfa.api.dto.MfaUserStatusDTO;
+import io.github.atengk.solid.ext.auth.mfa.api.dto.MfaVerifyOutcomeDTO;
 import io.github.atengk.solid.ext.auth.mfa.api.result.ExtAuthMfaResultCode;
 import io.github.atengk.solid.ext.auth.mfa.api.service.RemoteMfaCredentialService;
 import io.github.atengk.solid.ext.auth.mfa.auth.grant.MfaAuthGrantHandler;
 import io.github.atengk.solid.ext.auth.mfa.auth.store.MfaChallengeStore;
+import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
 import io.github.atengk.solid.system.api.service.RemoteAuditLogService;
 import io.github.atengk.solid.system.api.service.RemoteExtensionService;
 import io.github.atengk.solid.system.api.service.RemotePermissionService;
@@ -28,6 +38,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.DefaultMockMvcBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -38,12 +49,15 @@ import java.lang.reflect.ParameterizedType;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -153,6 +167,79 @@ class CloudAuthExtAuthMfaIntegrationTest {
                             .content("{\"challengeToken\":\"nonexistent-challenge-token\"}"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(ExtAuthMfaResultCode.MFA_CHALLENGE_INVALID.getCode()));
+
+            // cloud-auth 壳内端到端 MFA 二阶段设备防篡改封存与桌面长会话发牌验证
+            ObjectMapper objectMapper = ctx.getBean(ObjectMapper.class);
+            RemoteUserService remoteUserService = ctx.getBean(RemoteUserService.class);
+            RemotePermissionService remotePermissionService = ctx.getBean(RemotePermissionService.class);
+            when(remoteUserService.getAuthUserByUsername(0L, "mfa_desk_user")).thenReturn(
+                    AdminAuthUserDTO.builder()
+                            .userId(501L)
+                            .tenantId(0L)
+                            .username("mfa_desk_user")
+                            .nickname("桌面MFA员工")
+                            .passwordHash(PasswordUtil.hash("Ateng@Mfa1"))
+                            .status(CommonStatusEnum.NORMAL.getCode())
+                            .build()
+            );
+            when(remotePermissionService.getRoleKeysByUserId(0L, 501L)).thenReturn(List.of("admin"));
+            when(remoteMfaService.getStatus(0L, 501L))
+                    .thenReturn(MfaUserStatusDTO.builder().enabled(true).remainingRecoveryCodes(8).build());
+            when(remoteMfaService.verifyTotp(any())).thenReturn(MfaVerifyOutcomeDTO.success(8));
+
+            MvcResult stage1Res = mockMvc.perform(post("/admin/auth/login")
+                            .header(SolidConstants.CLIENT_DEVICE_HEADER_NAME, "DESKTOP")
+                            .header(SolidConstants.DEVICE_ID_HEADER_NAME, "cloud-desk-0001")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "username", "mfa_desk_user",
+                                    "password", "Ateng@Mfa1"
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.mfaRequired").value(true))
+                    .andReturn();
+            String challengeToken = objectMapper.readTree(stage1Res.getResponse().getContentAsString())
+                    .path("data").path("mfaChallengeToken").asText();
+            assertThat(challengeToken).isNotBlank();
+
+            // 二阶段篡改设备类型 (WEB) 与篡改设备指纹均返回 400 且不消耗挑战
+            Map<String, Object> stage2Payload = Map.of(
+                    "grantType", "mfa",
+                    "extras", Map.of("challengeToken", challengeToken, "method", "totp", "code", "123456")
+            );
+            mockMvc.perform(post("/admin/auth/login")
+                            .header(SolidConstants.CLIENT_DEVICE_HEADER_NAME, "WEB")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(stage2Payload)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(400));
+
+            mockMvc.perform(post("/admin/auth/login")
+                            .header(SolidConstants.CLIENT_DEVICE_HEADER_NAME, "DESKTOP")
+                            .header(SolidConstants.DEVICE_ID_HEADER_NAME, "cloud-desk-9999")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(stage2Payload)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(400));
+
+            // 二阶段不传设备头按一阶段封存值 (DESKTOP, cloud-desk-0001) 签发 7d 桌面长会话
+            MvcResult stage2Ok = mockMvc.perform(post("/admin/auth/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(stage2Payload)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.mfaRequired").value(false))
+                    .andReturn();
+            JsonNode stage2Data = objectMapper.readTree(stage2Ok.getResponse().getContentAsString()).path("data");
+            String issuedToken = stage2Data.path("tokenValue").asText();
+            assertThat(issuedToken).isNotBlank();
+            assertThat(stage2Data.path("expireIn").asLong()).isGreaterThan(86400L);
+            OnlineUser onlineUser = LoginHelper.getOnlineUserByToken(SolidConstants.ADMIN_LOGIN_TYPE, issuedToken);
+            assertThat(onlineUser).isNotNull();
+            assertThat(onlineUser.getLoginDevice()).isEqualTo(SolidConstants.CLIENT_DEVICE_DESKTOP);
+            assertThat(onlineUser.getDeviceId()).isEqualTo("cloud-desk-0001");
+            LoginHelper.logoutByTokenValue(SolidConstants.ADMIN_LOGIN_TYPE, issuedToken);
         }
     }
 

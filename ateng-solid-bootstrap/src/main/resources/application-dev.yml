@@ -52,6 +52,7 @@ ateng:
         allowed-origins:
           - http://127.0.0.1:${SOLID_DEV_WEB_PORT:28000}
           - http://localhost:${SOLID_DEV_WEB_PORT:28000}
+        allowed-custom-schemes: ${SOLID_CORS_ALLOWED_CUSTOM_SCHEMES:}
     mybatis-plus:
       sql-log:
         enabled: true

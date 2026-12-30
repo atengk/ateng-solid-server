@@ -379,6 +379,8 @@ ateng:
       openapi:
         enabled: false
         guard-mode: DISABLED
+      cors:
+        allowed-custom-schemes: ${SOLID_CORS_ALLOWED_CUSTOM_SCHEMES:}
       security-headers:
         enabled: true
         content-type-options: nosniff

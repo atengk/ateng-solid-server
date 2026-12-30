@@ -5,18 +5,23 @@ import io.github.atengk.boot.core.audit.OperateTypeEnum;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.core.model.Result;
 import io.github.atengk.boot.web.annotation.OperateLog;
+import io.github.atengk.boot.web.audit.OperateLogUrlStrategy;
 import io.github.atengk.boot.web.ratelimit.annotation.LimitType;
 import io.github.atengk.boot.web.ratelimit.annotation.RateLimiter;
 import io.github.atengk.solid.auth.request.UpdatePasswordRequest;
 import io.github.atengk.solid.auth.request.UpdateProfileRequest;
+import io.github.atengk.solid.auth.service.OnlineSessionService;
 import io.github.atengk.solid.auth.service.ProfileService;
 import io.github.atengk.solid.auth.vo.AvatarUploadVO;
+import io.github.atengk.solid.auth.vo.OnlineSessionVO;
 import io.github.atengk.solid.auth.vo.PersonalProfileVO;
 import io.github.atengk.solid.common.result.CommonBizResultCode;
 import io.github.atengk.solid.system.api.command.UploadAvatarCommand;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -26,6 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.util.List;
 
 /**
  * 个人中心控制器，提供当前用户真明文资料维护、头像上传及自助改密接口（路由前缀：{@code /admin/auth}）。
@@ -41,6 +47,7 @@ public class ProfileController {
     private static final long MAX_AVATAR_BYTES = 2L * 1024 * 1024;
 
     private final ProfileService profileService;
+    private final OnlineSessionService onlineSessionService;
 
     /**
      * 获取个人中心完整内存真明文资料。
@@ -110,6 +117,37 @@ public class ProfileController {
     @PutMapping("/password")
     public Result<Void> updatePassword(@Valid @RequestBody UpdatePasswordRequest request) {
         profileService.updatePassword(request);
+        return Result.success();
+    }
+
+    /**
+     * 查询当前登录用户归属租户下本人全部活跃 {@code admin} 在线终端列表。
+     *
+     * @return 个人在线会话列表
+     */
+    @SaCheckLogin
+    @GetMapping("/profile/sessions")
+    public Result<List<OnlineSessionVO>> listProfileSessions() {
+        return Result.success(onlineSessionService.listCurrentUserSessions());
+    }
+
+    /**
+     * 下线当前登录用户本人名下的指定其他在线终端会话（禁止自踢当前会话并返回 {@code 101007}）。
+     *
+     * @param sessionId 服务端签密的不透明会话句柄
+     * @return 空成功响应
+     */
+    @SaCheckLogin
+    @OperateLog(
+            module = "个人中心",
+            type = OperateTypeEnum.DELETE,
+            description = "下线个人在线会话",
+            excludeParams = {"sessionId"},
+            urlStrategy = OperateLogUrlStrategy.BEST_MATCHING_PATTERN
+    )
+    @DeleteMapping("/profile/sessions/{sessionId}")
+    public Result<Void> kickoutProfileSession(@PathVariable String sessionId) {
+        onlineSessionService.kickoutCurrentUserSession(sessionId);
         return Result.success();
     }
 }

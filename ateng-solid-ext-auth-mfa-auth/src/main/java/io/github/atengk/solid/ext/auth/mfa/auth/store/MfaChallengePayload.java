@@ -95,6 +95,16 @@ public class MfaChallengePayload implements Serializable {
     private String primaryGrantType;
 
     /**
+     * 一阶段校验通过并封存的登录终端类型（{@code WEB} 或 {@code DESKTOP}）
+     */
+    private String loginDevice;
+
+    /**
+     * 一阶段校验通过并封存的客户端持久终端指纹标识（可为空）
+     */
+    private String deviceId;
+
+    /**
      * 允许在二阶段验证成功后安全还原供后置钩子消费的附加参数（默认为空映射）
      */
     @Builder.Default

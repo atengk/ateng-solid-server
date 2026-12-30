@@ -446,6 +446,25 @@ class ArchitectureGuardTest {
             )
             .allowEmptyShould(true);
 
+    private static final ArchRule COMMON_SEARCH_SPI_PURE_JAVA_RULE = CompositeArchRule
+            .of(noClasses()
+                    .that().resideInAPackage("io.github.atengk.solid.common.spi.search..")
+                    .should().dependOnClassesThat().resideInAnyPackage(
+                            "org.springframework.web..",
+                            "com.baomidou..",
+                            "org.apache.dubbo..",
+                            SERVLET_PACKAGE_PREFIX,
+                            "io.github.atengk.solid.ext..",
+                            "io.github.atengk.solid.system..",
+                            "io.github.atengk.solid.auth..",
+                            "io.github.atengk.solid.security.."
+                    )
+                    .allowEmptyShould(true))
+            .and(noClasses()
+                    .that().resideInAPackage("io.github.atengk.solid.common.spi.search..")
+                    .should().implement(io.github.atengk.boot.core.enums.IBaseEnum.class)
+                    .allowEmptyShould(true));
+
     private static final ArchRule EXT_MEMBER_API_PURE_JAVA_RULE = noClasses()
             .that().resideInAPackage("io.github.atengk.solid.ext.member.api..")
             .should().dependOnClassesThat(
@@ -836,6 +855,12 @@ class ArchitectureGuardTest {
         JavaClasses validAdminPerm = new ClassFileImporter()
                 .importClasses(ValidMallAdminController.class);
         EXT_MALL_PATH_AUTH_RULE.check(validAdminPerm);
+    }
+
+    @Test
+    @DisplayName("39. common 全局聚合检索 SPI 必须保持纯 Java（零 Web/ORM/Dubbo/Servlet/业务模块依赖且不实现 IBaseEnum）")
+    void commonSearchSpiMustRemainPureJava() {
+        COMMON_SEARCH_SPI_PURE_JAVA_RULE.check(importedClasses);
     }
 
     @Test

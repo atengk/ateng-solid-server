@@ -31,4 +31,16 @@ public class OnlineSessionQuery extends PageQuery {
      */
     @Size(max = 64, message = "客户端 IP 筛选条件长度不能超过 64 个字符")
     private String clientIp;
+
+    /**
+     * 登录终端设备类型筛选条件（白名单归一：{@code WEB} / {@code DESKTOP}）
+     */
+    @Size(max = 32, message = "登录终端类型筛选条件长度不能超过 32 个字符")
+    private String loginDevice;
+
+    /**
+     * 客户端持久终端指纹精确筛选条件
+     */
+    @Size(max = 64, message = "终端指纹筛选条件长度不能超过 64 个字符")
+    private String deviceId;
 }

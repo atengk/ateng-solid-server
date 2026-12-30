@@ -69,6 +69,16 @@ public class AuthenticatedPrincipal implements Serializable {
     private String loginType;
 
     /**
+     * 由二阶段挑战封存恢复或授权策略显式指定的权威终端设备类型（为空时沿用当前登录指令设备类型）
+     */
+    private String loginDevice;
+
+    /**
+     * 由二阶段挑战封存恢复或授权策略显式指定的权威终端指纹标识（可为空）
+     */
+    private String deviceId;
+
+    /**
      * 用户已授权角色编码集合（无角色时为空集合）
      */
     @Builder.Default

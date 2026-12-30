@@ -33,6 +33,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * 二阶段 MFA 登录回流授权策略处理器（{@code grantType = "mfa"}，{@link #isPrimaryLoginGrant()} 恒为 {@code false}）。
@@ -117,6 +118,15 @@ public class MfaAuthGrantHandler implements AuthGrantHandler {
             throw new BusinessException(ExtAuthMfaResultCode.MFA_CHALLENGE_INVALID);
         }
         MfaChallengePayload payload = inspected.payload();
+        String sealedLoginDevice = StringUtils.hasText(payload.getLoginDevice())
+                ? payload.getLoginDevice().trim()
+                : SolidConstants.CLIENT_DEVICE_WEB;
+        String sealedDeviceId = StringUtils.hasText(payload.getDeviceId())
+                ? payload.getDeviceId().trim()
+                : null;
+        // 校验二阶段请求若显式携带设备头须与一阶段封存值完全一致，阻断中途降级/提权篡改
+        assertDeviceHeadersNotTampered(command, sealedLoginDevice, sealedDeviceId);
+
         String loginType = StringUtils.hasText(payload.getLoginType())
                 ? payload.getLoginType().trim()
                 : SolidConstants.ADMIN_LOGIN_TYPE;
@@ -208,6 +218,8 @@ public class MfaAuthGrantHandler implements AuthGrantHandler {
                 .nickname(payload.getNickname())
                 .deptId(payload.getDeptId())
                 .loginType(loginType)
+                .loginDevice(sealedLoginDevice)
+                .deviceId(sealedDeviceId)
                 .roles(CollectionUtils.isEmpty(payload.getRoles())
                         ? Collections.emptyList()
                         : List.copyOf(payload.getRoles()))
@@ -268,6 +280,25 @@ public class MfaAuthGrantHandler implements AuthGrantHandler {
             case RECOVERY_CODE_INVALID -> new BusinessException(ExtAuthMfaResultCode.MFA_RECOVERY_CODE_INVALID);
             default -> new BusinessException(ExtAuthMfaResultCode.MFA_TOTP_CODE_INVALID);
         };
+    }
+
+    private static void assertDeviceHeadersNotTampered(
+            AuthGrantCommand command,
+            String sealedLoginDevice,
+            String sealedDeviceId
+    ) {
+        String submittedDevice = StringUtils.hasText(command.getLoginDevice())
+                ? command.getLoginDevice().trim()
+                : null;
+        if (submittedDevice != null && !Objects.equals(submittedDevice, sealedLoginDevice)) {
+            throw new BusinessException(CommonResultCode.BAD_REQUEST, "二阶段认证设备类型与一阶段不一致");
+        }
+        String submittedDeviceId = StringUtils.hasText(command.getDeviceId())
+                ? command.getDeviceId().trim()
+                : null;
+        if (submittedDeviceId != null && !Objects.equals(submittedDeviceId, sealedDeviceId)) {
+            throw new BusinessException(CommonResultCode.BAD_REQUEST, "二阶段认证设备标识与一阶段不一致");
+        }
     }
 
     private static Map<String, Object> buildSessionMetadata(

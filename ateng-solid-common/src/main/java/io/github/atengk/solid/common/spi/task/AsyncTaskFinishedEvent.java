@@ -43,6 +43,11 @@ public class AsyncTaskFinishedEvent implements DomainEvent {
     private Long tenantId;
 
     /**
+     * 提交操作人归属租户主键（用于平台超管跨租户观察态发起任务后的个人侧站内信回流；历史发布方未填时为空）
+     */
+    private Long operatorOwnerTenantId;
+
+    /**
      * 全链路追踪标识
      */
     private String traceId;
@@ -106,4 +111,16 @@ public class AsyncTaskFinishedEvent implements DomainEvent {
      * 任务进入终态时间戳
      */
     private LocalDateTime finishedAt;
+
+    /**
+     * 解析个人侧回流（如站内信通知）应当使用的有效归属租户主键。
+     * <p>
+     * 优先使用 {@link #operatorOwnerTenantId}；当历史发布方未填充该字段时向后兼容回退至 {@link #tenantId}。
+     * </p>
+     *
+     * @return 有效归属租户主键
+     */
+    public Long resolveEffectiveOwnerTenantId() {
+        return operatorOwnerTenantId != null ? operatorOwnerTenantId : tenantId;
+    }
 }

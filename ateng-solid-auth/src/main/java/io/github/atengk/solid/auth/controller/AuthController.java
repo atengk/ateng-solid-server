@@ -67,9 +67,11 @@ public class AuthController {
     /**
      * 管理端账号登录认证并签发 {@code satoken-admin} 令牌（匿名开放）。
      *
-     * @param request        登录请求载荷
-     * @param tenantIdHeader 可选工作租户请求头（开启多租户且未传 {@code tenantCode} 时作为兜底租户标识）
-     * @param httpRequest    当前 HTTP 请求（用于解析来源 IP 与 User-Agent）
+     * @param request            登录请求载荷
+     * @param tenantIdHeader     可选工作租户请求头（开启多租户且未传 {@code tenantCode} 时作为兜底租户标识）
+     * @param clientDeviceHeader 可选终端设备类型请求头（留空默认 {@code WEB}，白名单 {@code WEB}/{@code DESKTOP}）
+     * @param deviceIdHeader     可选终端持久指纹请求头（{@code DESKTOP} 端必传，格式 {@code ^[a-zA-Z0-9._:-]{8,64}$}）
+     * @param httpRequest        当前 HTTP 请求（用于解析来源 IP 与 User-Agent）
      * @return 登录凭据与生效租户摘要
      */
     @Anonymous
@@ -78,11 +80,15 @@ public class AuthController {
     public Result<AdminLoginVO> login(
             @Valid @RequestBody AdminLoginRequest request,
             @RequestHeader(value = SolidConstants.TENANT_HEADER_NAME, required = false) String tenantIdHeader,
+            @RequestHeader(value = SolidConstants.CLIENT_DEVICE_HEADER_NAME, required = false) String clientDeviceHeader,
+            @RequestHeader(value = SolidConstants.DEVICE_ID_HEADER_NAME, required = false) String deviceIdHeader,
             HttpServletRequest httpRequest
     ) {
         String clientIp = IpUtil.getClientIp(httpRequest);
         String userAgent = ServletUtil.getUserAgent(httpRequest);
-        return Result.success(authService.login(request, tenantIdHeader, clientIp, userAgent));
+        return Result.success(authService.login(
+                request, tenantIdHeader, clientDeviceHeader, deviceIdHeader, clientIp, userAgent
+        ));
     }
 
     /**

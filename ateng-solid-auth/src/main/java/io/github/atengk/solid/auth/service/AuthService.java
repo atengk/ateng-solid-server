@@ -324,7 +324,7 @@ public class AuthService {
     }
 
     /**
-     * 执行管理端登录认证、签发 {@code satoken-admin} 会话并发布全链路登录审计事件。
+     * 执行管理端登录认证、签发 {@code satoken-admin} 会话并发布全链路登录审计事件（向后兼容 4 参重载，默认按未传设备头处理）。
      *
      * @param request        登录请求参数
      * @param tenantIdHeader 可选 {@code X-Tenant-Id} 请求头
@@ -339,6 +339,29 @@ public class AuthService {
             String clientIp,
             String userAgent
     ) {
+        return login(request, tenantIdHeader, null, null, clientIp, userAgent);
+    }
+
+    /**
+     * 执行管理端登录认证、多设备请求头 Fail-Closed 校验、签发 {@code satoken-admin} 会话并发布全链路登录审计事件。
+     *
+     * @param request            登录请求参数
+     * @param tenantIdHeader     可选 {@code X-Tenant-Id} 请求头
+     * @param clientDeviceHeader 可选 {@code X-Client-Device} 请求头（主登录留空归一为 {@code WEB}）
+     * @param deviceIdHeader     可选 {@code X-Device-Id} 请求头（{@code DESKTOP} 端必传）
+     * @param clientIp           客户端来源 IP
+     * @param userAgent          客户端原始 User-Agent
+     * @return 登录凭据与生效租户摘要
+     * @throws BusinessException 请求非法、设备头校验不通过、授权模式不支持或认证前置校验失败时抛出对应业务异常
+     */
+    public AdminLoginVO login(
+            AdminLoginRequest request,
+            String tenantIdHeader,
+            String clientDeviceHeader,
+            String deviceIdHeader,
+            String clientIp,
+            String userAgent
+    ) {
         if (request == null) {
             throw new BusinessException(CommonBizResultCode.PARAM_INVALID, "登录请求参数不能为空");
         }
@@ -350,7 +373,14 @@ public class AuthService {
             throw new BusinessException(CommonBizResultCode.PARAM_INVALID, "不支持的认证授权模式: " + grantType);
         }
 
-        AuthGrantCommand command = buildGrantCommand(request, grantType, tenantIdHeader, clientIp, userAgent);
+        ClientDeviceHeaderSupport.ResolvedDeviceContext deviceContext = ClientDeviceHeaderSupport.resolveForLogin(
+                clientDeviceHeader,
+                deviceIdHeader,
+                handler.isPrimaryLoginGrant()
+        );
+        AuthGrantCommand command = buildGrantCommand(
+                request, grantType, tenantIdHeader, deviceContext, clientIp, userAgent
+        );
 
         // 1. 委派对应授权策略核验身份，合并跨阶段恢复参数并按序评估二阶段认证挑战
         AuthenticatedPrincipal principal;
@@ -370,6 +400,8 @@ public class AuthService {
                         .grantType(grantType)
                         .primaryLoginGrant(true)
                         .principal(principal)
+                        .loginDevice(command.getLoginDevice())
+                        .deviceId(command.getDeviceId())
                         .preservedExtras(extractPreservedExtras(command))
                         .build();
                 for (AuthChallengeEvaluator evaluator : challengeEvaluators) {
@@ -388,13 +420,13 @@ public class AuthService {
         }
 
         // 2. 签发 satoken-admin 会话并发布登录成功审计事件
-        AdminLoginVO loginVO = issueAdminSession(principal, clientIp);
+        AdminLoginVO loginVO = issueAdminSession(principal, effectiveCommand, clientIp);
         authAuditSupport.publishLoginSuccess(principal, resolveSafeSuccessMessage(handler, principal), clientIp, userAgent);
         return loginVO;
     }
 
     /**
-     * 注销当前管理端登录会话并发布登出审计事件。
+     * 注销当前管理端登录会话并发布登出审计事件；遵循多端登出末会话护栏，仅当该账号在 {@code admin} 体系无剩余活跃会话时触发 {@link AuthPostLogoutHook}。
      *
      * @param clientIp  客户端来源 IP
      * @param userAgent 客户端原始 User-Agent
@@ -411,7 +443,8 @@ public class AuthService {
         if (userId != null || StringUtils.hasText(username)) {
             authAuditSupport.publishLogoutSuccess(ownerTenantId, userId, username, clientIp, userAgent);
         }
-        if (ownerTenantId != null && userId != null) {
+        if (ownerTenantId != null && userId != null
+                && AuthContextSupport.hasNoRemainingAdminSessions(ownerTenantId, userId)) {
             notifyPostLogoutHooks(ownerTenantId, userId, AuthLogoutReasons.USER_LOGOUT);
         }
     }
@@ -486,6 +519,7 @@ public class AuthService {
             AdminLoginRequest request,
             String grantType,
             String tenantIdHeader,
+            ClientDeviceHeaderSupport.ResolvedDeviceContext deviceContext,
             String clientIp,
             String userAgent
     ) {
@@ -502,6 +536,8 @@ public class AuthService {
                 .captchaCode(request.getCaptchaCode())
                 .clientIp(clientIp)
                 .userAgent(userAgent)
+                .loginDevice(deviceContext != null ? deviceContext.loginDevice() : null)
+                .deviceId(deviceContext != null ? deviceContext.deviceId() : null)
                 .extras(sanitizedExtras)
                 .build();
     }
@@ -583,6 +619,8 @@ public class AuthService {
                 .captchaCode(baseCommand.getCaptchaCode())
                 .clientIp(baseCommand.getClientIp())
                 .userAgent(baseCommand.getUserAgent())
+                .loginDevice(baseCommand.getLoginDevice())
+                .deviceId(baseCommand.getDeviceId())
                 .extras(Collections.unmodifiableMap(merged))
                 .build();
     }
@@ -638,7 +676,11 @@ public class AuthService {
         return codes.isEmpty() ? null : List.copyOf(codes);
     }
 
-    private AdminLoginVO issueAdminSession(AuthenticatedPrincipal principal, String clientIp) {
+    private AdminLoginVO issueAdminSession(
+            AuthenticatedPrincipal principal,
+            AuthGrantCommand effectiveCommand,
+            String clientIp
+    ) {
         LoginUser loginUser = LoginUser.builder()
                 .userId(String.valueOf(principal.getUserId()))
                 .userAccount(principal.getUsername())
@@ -651,7 +693,34 @@ public class AuthService {
                         : new LinkedHashSet<>(principal.getRoles()))
                 .permissions(Collections.emptySet())
                 .build();
+
+        // 优先采纳二阶段挑战恢复的权威设备上下文，否则回落一阶段校验结果并保底 WEB
+        String loginDevice = StringUtils.hasText(principal.getLoginDevice())
+                ? principal.getLoginDevice().trim()
+                : (effectiveCommand != null && StringUtils.hasText(effectiveCommand.getLoginDevice())
+                        ? effectiveCommand.getLoginDevice().trim()
+                        : SolidConstants.CLIENT_DEVICE_WEB);
+        String deviceId = StringUtils.hasText(principal.getDeviceId())
+                ? principal.getDeviceId().trim()
+                : (effectiveCommand != null && StringUtils.hasText(effectiveCommand.getDeviceId())
+                        ? effectiveCommand.getDeviceId().trim()
+                        : null);
+
         SaLoginParameter loginParameter = new SaLoginParameter();
+        loginParameter.setDeviceType(loginDevice);
+        if (StringUtils.hasText(deviceId)) {
+            loginParameter.setDeviceId(deviceId);
+        }
+        if (SolidConstants.CLIENT_DEVICE_DESKTOP.equals(loginDevice)) {
+            long desktopTimeout = authProperties != null
+                    ? authProperties.resolveDesktopSessionTimeoutSeconds()
+                    : SolidAuthProperties.DEFAULT_DESKTOP_SESSION_TIMEOUT.getSeconds();
+            long desktopActiveTimeout = authProperties != null
+                    ? authProperties.resolveDesktopSessionActiveTimeoutSeconds()
+                    : SolidAuthProperties.DEFAULT_DESKTOP_SESSION_ACTIVE_TIMEOUT.getSeconds();
+            loginParameter.setTimeout(desktopTimeout);
+            loginParameter.setActiveTimeout(desktopActiveTimeout);
+        }
         if (StringUtils.hasText(clientIp)) {
             loginParameter.setTerminalExtra("loginIp", clientIp);
         }

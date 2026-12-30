@@ -1,5 +1,6 @@
 package io.github.atengk.solid.ext.auth.mfa.auth;
 
+import io.github.atengk.boot.core.code.CommonResultCode;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.mfa.template.MfaTemplate;
 import io.github.atengk.boot.satoken.model.ChallengeFailureResult;
@@ -185,15 +186,22 @@ class MfaAuthSliceUnitTest {
         assertThat(exemptDecision.isChallengeRequired()).isFalse();
         verifyNoInteractions(remoteMfaCredentialService);
 
-        // 2. 已绑定触发 VERIFY 并封存 socialBindTicket
+        // 2. 已绑定触发 VERIFY 并封存 socialBindTicket 与一阶段设备上下文
         mfaProperties.setExemptGrantTypes(List.of());
         when(remoteMfaCredentialService.getStatus(2001L, 101L))
                 .thenReturn(MfaUserStatusDTO.builder().enabled(true).remainingRecoveryCodes(8).build());
         AuthChallengeDecision verifyDecision = evaluator.evaluate(AuthChallengeContext.builder()
-                .command(AuthGrantCommand.builder().grantType("password").clientIp("203.0.113.1").build())
+                .command(AuthGrantCommand.builder()
+                        .grantType("password")
+                        .clientIp("203.0.113.1")
+                        .loginDevice(SolidConstants.CLIENT_DEVICE_DESKTOP)
+                        .deviceId("desk-mfa-0001")
+                        .build())
                 .grantType("password")
                 .primaryLoginGrant(true)
                 .principal(adminPrincipal)
+                .loginDevice(SolidConstants.CLIENT_DEVICE_DESKTOP)
+                .deviceId("desk-mfa-0001")
                 .preservedExtras(Map.of("socialBindTicket", "bind-tkt-1"))
                 .build());
         assertThat(verifyDecision.isChallengeRequired()).isTrue();
@@ -201,6 +209,8 @@ class MfaAuthSliceUnitTest {
         assertThat(verifyDecision.getAvailableMethods()).containsExactly("totp", "recovery_code");
         MfaChallengePayload sealed = challengeStore.inspect(verifyDecision.getChallengeToken()).payload();
         assertThat(sealed.getStage()).isEqualTo(MfaChallengeStage.VERIFY);
+        assertThat(sealed.getLoginDevice()).isEqualTo(SolidConstants.CLIENT_DEVICE_DESKTOP);
+        assertThat(sealed.getDeviceId()).isEqualTo("desk-mfa-0001");
         assertThat(sealed.getPreservedExtras()).containsEntry("socialBindTicket", "bind-tkt-1");
 
         InOrder lockOrder = inOrder(authKernelSupport, remoteMfaCredentialService);
@@ -350,6 +360,68 @@ class MfaAuthSliceUnitTest {
         assertThat(setupPrincipal.getAuditLoginSuccessMessage()).contains("强制首绑");
         assertThat(challengeStore.inspect(setupToken)).isNull();
         assertThat(challengeStore.getSetupSecret(setupToken)).isNull();
+    }
+
+    @Test
+    @DisplayName("MfaAuthGrantHandler 二阶段不传设备头应沿用一阶段封存值发牌，篡改设备类型或设备指纹应立即返回 400 且不消费挑战")
+    void shouldSealAndGuardDeviceContextAcrossMfaStageTwo() {
+        StaticListableBeanFactory beanFactory = new StaticListableBeanFactory();
+        beanFactory.addBean("remoteMfaCredentialService", remoteMfaCredentialService);
+        MfaAuthGrantHandler grantHandler = new MfaAuthGrantHandler(
+                authKernelSupport,
+                challengeStore,
+                beanFactory.getBeanProvider(RemoteMfaCredentialService.class)
+        );
+
+        String desktopToken = challengeStore.createChallenge(
+                MfaChallengePayload.builder()
+                        .stage(MfaChallengeStage.VERIFY)
+                        .tenantId(2001L)
+                        .tenantCode("T2001")
+                        .userId(101L)
+                        .username("alice")
+                        .loginType(SolidConstants.ADMIN_LOGIN_TYPE)
+                        .loginDevice(SolidConstants.CLIENT_DEVICE_DESKTOP)
+                        .deviceId("desk-sealed-01")
+                        .roles(List.of("admin"))
+                        .build(),
+                5,
+                Duration.ofMinutes(5)
+        );
+
+        // 1. 篡改设备类型 (DESKTOP -> WEB) 返回 400 且不调用远端核验、不消费挑战
+        assertThatThrownBy(() -> grantHandler.authenticate(AuthGrantCommand.builder()
+                .grantType("mfa")
+                .loginDevice(SolidConstants.CLIENT_DEVICE_WEB)
+                .extras(Map.of("challengeToken", desktopToken, "method", "totp", "code", "123456"))
+                .build()))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(CommonResultCode.BAD_REQUEST.getCode());
+
+        // 2. 篡改设备指纹 (desk-sealed-01 -> desk-tampered-99) 返回 400 且不消费挑战
+        assertThatThrownBy(() -> grantHandler.authenticate(AuthGrantCommand.builder()
+                .grantType("mfa")
+                .loginDevice(SolidConstants.CLIENT_DEVICE_DESKTOP)
+                .deviceId("desk-tampered-99")
+                .extras(Map.of("challengeToken", desktopToken, "method", "totp", "code", "123456"))
+                .build()))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getCode())
+                .isEqualTo(CommonResultCode.BAD_REQUEST.getCode());
+
+        verifyNoInteractions(remoteMfaCredentialService);
+        assertThat(challengeStore.inspect(desktopToken)).isNotNull();
+
+        // 3. 二阶段不传任何设备头时自动沿用一阶段封存值 (DESKTOP, desk-sealed-01)
+        when(remoteMfaCredentialService.verifyTotp(any())).thenReturn(MfaVerifyOutcomeDTO.success(8));
+        AuthenticatedPrincipal principal = grantHandler.authenticate(AuthGrantCommand.builder()
+                .grantType("mfa")
+                .extras(Map.of("challengeToken", desktopToken, "method", "totp", "code", "123456"))
+                .build());
+        assertThat(principal.getLoginDevice()).isEqualTo(SolidConstants.CLIENT_DEVICE_DESKTOP);
+        assertThat(principal.getDeviceId()).isEqualTo("desk-sealed-01");
+        assertThat(challengeStore.inspect(desktopToken)).isNull();
     }
 
     @Test

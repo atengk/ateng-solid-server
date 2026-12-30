@@ -72,6 +72,8 @@ ateng:
       openapi:
         enabled: false
         guard-mode: DISABLED
+      cors:
+        allowed-custom-schemes: ${SOLID_CORS_ALLOWED_CUSTOM_SCHEMES:}
   boot:
     core:
       logging:

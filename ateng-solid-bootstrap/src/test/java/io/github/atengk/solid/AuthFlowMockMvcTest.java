@@ -16,6 +16,8 @@ import io.github.atengk.solid.auth.result.AuthResultCode;
 import io.github.atengk.solid.auth.security.OpaqueSessionHandleCodec;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
+import io.github.atengk.solid.common.spi.auth.AuthLogoutReasons;
+import io.github.atengk.solid.common.spi.auth.AuthPostLogoutHook;
 import io.github.atengk.solid.system.entity.SysDept;
 import io.github.atengk.solid.system.entity.SysLoginLog;
 import io.github.atengk.solid.system.entity.SysOperLog;
@@ -42,6 +44,9 @@ import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -53,6 +58,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -79,6 +85,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         }
 )
 @ActiveProfiles("test")
+@Import(AuthFlowMockMvcTest.RecordingPostLogoutHookConfig.class)
 @AutoConfigureMockMvc
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -114,6 +121,8 @@ class AuthFlowMockMvcTest {
     private SysLoginLogMapper sysLoginLogMapper;
     @Autowired
     private SysOperLogMapper sysOperLogMapper;
+    @Autowired
+    private RecordingPostLogoutHook recordingPostLogoutHook;
 
     private String superAdminToken;
 
@@ -600,6 +609,196 @@ class AuthFlowMockMvcTest {
     }
 
     @Test
+    @Order(8)
+    @DisplayName("多设备 Fail-Closed 校验、DESKTOP 长会话、在线终端筛选、个人会话自管与末会话/改密登出钩子闭环")
+    void shouldEnforceMultiDeviceLoginDesktopLongSessionPersonalSessionsAndLogoutHooks() throws Exception {
+        // 1. 多设备请求头 Fail-Closed 校验
+        mockMvc.perform(post("/admin/auth/login")
+                        .header(SolidConstants.CLIENT_DEVICE_HEADER_NAME, "MOBILE")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "username", "viewer_user",
+                                "password", "Ateng@Viewer1"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(400));
+
+        mockMvc.perform(post("/admin/auth/login")
+                        .header(SolidConstants.CLIENT_DEVICE_HEADER_NAME, "DESKTOP")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "username", "viewer_user",
+                                "password", "Ateng@Viewer1"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(400));
+
+        mockMvc.perform(post("/admin/auth/login")
+                        .header(SolidConstants.CLIENT_DEVICE_HEADER_NAME, "DESKTOP")
+                        .header(SolidConstants.DEVICE_ID_HEADER_NAME, "short")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "username", "viewer_user",
+                                "password", "Ateng@Viewer1"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(400));
+
+        mockMvc.perform(post("/admin/auth/login")
+                        .header(SolidConstants.CLIENT_DEVICE_HEADER_NAME, "WEB")
+                        .header(SolidConstants.DEVICE_ID_HEADER_NAME, "bad id!")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "username", "viewer_user",
+                                "password", "Ateng@Viewer1"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(400));
+
+        // 2. viewer_user 同时登录 WEB 与 DESKTOP，验证 DESKTOP 7d 长会话与设备指纹落入会话
+        String webToken = loginAndGetToken("viewer_user", "Ateng@Viewer1");
+        MvcResult desktopLoginRes = mockMvc.perform(post("/admin/auth/login")
+                        .header(SolidConstants.CLIENT_DEVICE_HEADER_NAME, "DESKTOP")
+                        .header(SolidConstants.DEVICE_ID_HEADER_NAME, "desktop-win-0001")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "username", "viewer_user",
+                                "password", "Ateng@Viewer1"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andReturn();
+        JsonNode desktopData = objectMapper.readTree(desktopLoginRes.getResponse().getContentAsString()).path("data");
+        String desktopToken = desktopData.path("tokenValue").asText();
+        assertThat(desktopToken).isNotBlank().isNotEqualTo(webToken);
+        assertThat(desktopData.path("expireIn").asLong()).isGreaterThan(86400L);
+
+        String adminToken = loginAndGetToken("superadmin", "Ateng@New2026");
+        try {
+            // 3. 在线会话分页支持 loginDevice / deviceId 精确筛选并回显 deviceId，非法 loginDevice 返回 400
+            mockMvc.perform(get("/admin/auth/online/page")
+                            .header("satoken-admin", adminToken)
+                            .param("loginDevice", "MOBILE"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(400));
+
+            MvcResult filteredOnline = mockMvc.perform(get("/admin/auth/online/page")
+                            .header("satoken-admin", adminToken)
+                            .param("loginDevice", "DESKTOP")
+                            .param("deviceId", "desktop-win-0001")
+                            .param("current", "1")
+                            .param("size", "20"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.records.length()").value(1))
+                    .andExpect(jsonPath("$.data.records[0].username").value("viewer_user"))
+                    .andExpect(jsonPath("$.data.records[0].loginDevice").value("DESKTOP"))
+                    .andExpect(jsonPath("$.data.records[0].deviceId").value("desktop-win-0001"))
+                    .andReturn();
+            assertThat(filteredOnline.getResponse().getContentAsString()).doesNotContain(desktopToken);
+
+            // 4. 个人在线会话自管：列出本人双端、禁踢自身 101007、禁越权踢他人 403
+            MvcResult mySessionsRes = mockMvc.perform(get("/admin/auth/profile/sessions")
+                            .header("satoken-admin", desktopToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andReturn();
+            String mySessionsJson = mySessionsRes.getResponse().getContentAsString();
+            assertThat(mySessionsJson).doesNotContain(desktopToken).doesNotContain(webToken);
+
+            JsonNode mySessions = objectMapper.readTree(mySessionsJson).path("data");
+            assertThat(mySessions.size()).isEqualTo(2);
+            String selfDeskSessionId = null;
+            String otherWebSessionId = null;
+            for (JsonNode item : mySessions) {
+                if (item.path("currentSession").asBoolean()) {
+                    selfDeskSessionId = item.path("sessionId").asText();
+                    assertThat(item.path("loginDevice").asText()).isEqualTo("DESKTOP");
+                    assertThat(item.path("deviceId").asText()).isEqualTo("desktop-win-0001");
+                } else {
+                    otherWebSessionId = item.path("sessionId").asText();
+                    assertThat(item.path("loginDevice").asText()).isEqualTo("WEB");
+                }
+            }
+            assertThat(selfDeskSessionId).isNotBlank();
+            assertThat(otherWebSessionId).isNotBlank();
+
+            mockMvc.perform(delete("/admin/auth/profile/sessions/{sessionId}", selfDeskSessionId)
+                            .header("satoken-admin", desktopToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(AuthResultCode.CANNOT_KICKOUT_SELF.getCode()));
+
+            String forgedAdminHandle = opaqueSessionHandleCodec.encode(
+                    SolidConstants.ADMIN_LOGIN_TYPE, "0", adminToken
+            );
+            mockMvc.perform(delete("/admin/auth/profile/sessions/{sessionId}", forgedAdminHandle)
+                            .header("satoken-admin", desktopToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(403));
+
+            // 5. 踢出本人 WEB 会话时因 DESKTOP 仍活跃不应触发 AuthPostLogoutHook；退出最后 DESKTOP 会话才触发
+            recordingPostLogoutHook.clear();
+            mockMvc.perform(delete("/admin/auth/profile/sessions/{sessionId}", otherWebSessionId)
+                            .header("satoken-admin", desktopToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200));
+
+            mockMvc.perform(get("/admin/auth/info").header("satoken-admin", webToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(401));
+            mockMvc.perform(get("/admin/auth/info").header("satoken-admin", desktopToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200));
+            assertThat(recordingPostLogoutHook.events()).isEmpty();
+            awaitPersonalSessionKickoutOperateLog(otherWebSessionId);
+
+            mockMvc.perform(post("/admin/auth/logout").header("satoken-admin", desktopToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200));
+            assertThat(recordingPostLogoutHook.events())
+                    .containsExactly("0:" + USER_VIEWER_ID + ":" + AuthLogoutReasons.USER_LOGOUT);
+
+            // 6. 个人自助改密应全端强退并无条件触发 AuthPostLogoutHook(..., PASSWORD_RESET)
+            String viewerWeb2 = loginAndGetToken("viewer_user", "Ateng@Viewer1");
+            MvcResult viewerDesk2Res = mockMvc.perform(post("/admin/auth/login")
+                            .header(SolidConstants.CLIENT_DEVICE_HEADER_NAME, "DESKTOP")
+                            .header(SolidConstants.DEVICE_ID_HEADER_NAME, "desktop-win-0002")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "username", "viewer_user",
+                                    "password", "Ateng@Viewer1"
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andReturn();
+            String viewerDesk2 = objectMapper.readTree(viewerDesk2Res.getResponse().getContentAsString())
+                    .path("data").path("tokenValue").asText();
+
+            recordingPostLogoutHook.clear();
+            mockMvc.perform(put("/admin/auth/password")
+                            .header("satoken-admin", viewerWeb2)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "oldPassword", "Ateng@Viewer1",
+                                    "newPassword", "Ateng@Viewer2"
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200));
+            assertThat(recordingPostLogoutHook.events())
+                    .containsExactly("0:" + USER_VIEWER_ID + ":" + AuthLogoutReasons.PASSWORD_RESET);
+            mockMvc.perform(get("/admin/auth/info").header("satoken-admin", viewerDesk2))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(401));
+        } finally {
+            mockMvc.perform(post("/admin/auth/logout").header("satoken-admin", adminToken));
+            jdbcTemplate.update(
+                    "UPDATE sys_user SET password = ? WHERE id = ? AND tenant_id = 0",
+                    PasswordUtil.hash("Ateng@Viewer1"), USER_VIEWER_ID
+            );
+        }
+    }
+
+    @Test
     @Order(99)
     @DisplayName("关闭多租户模式降级运行时，携带非 0 租户历史会话令牌应当强制注销并拒绝（101005 -> 401）")
     void shouldLogoutAndRejectNonPlatformSessionWhenMultiTenantIsDisabled() throws Exception {
@@ -690,5 +889,51 @@ class AuthFlowMockMvcTest {
             Thread.sleep(50);
         }
         throw new AssertionError("等待强退在线会话操作审计落库超时");
+    }
+
+    private void awaitPersonalSessionKickoutOperateLog(String sensitiveSessionId) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + Duration.ofSeconds(5).toMillis();
+        while (System.currentTimeMillis() < deadline) {
+            List<SysOperLog> logs = sysOperLogMapper.selectList(Wrappers.<SysOperLog>lambdaQuery()
+                    .eq(SysOperLog::getModule, "个人中心")
+                    .eq(SysOperLog::getDescription, "下线个人在线会话")
+                    .orderByDesc(SysOperLog::getId));
+            if (logs != null && !logs.isEmpty()) {
+                SysOperLog latest = logs.get(0);
+                assertThat(latest.getRequestUrl()).isEqualTo("/admin/auth/profile/sessions/{sessionId}");
+                assertThat(latest.getRequestUrl()).doesNotContain(sensitiveSessionId);
+                assertThat(latest.getRequestParams()).contains("[EXCLUDED]").doesNotContain(sensitiveSessionId);
+                return;
+            }
+            Thread.sleep(50);
+        }
+        throw new AssertionError("等待个人在线会话下线操作审计落库超时");
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class RecordingPostLogoutHookConfig {
+
+        @Bean
+        RecordingPostLogoutHook recordingPostLogoutHook() {
+            return new RecordingPostLogoutHook();
+        }
+    }
+
+    static final class RecordingPostLogoutHook implements AuthPostLogoutHook {
+
+        private final CopyOnWriteArrayList<String> recorded = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void afterLogout(Long ownerTenantId, Long userId, String reason) {
+            recorded.add(ownerTenantId + ":" + userId + ":" + reason);
+        }
+
+        List<String> events() {
+            return List.copyOf(recorded);
+        }
+
+        void clear() {
+            recorded.clear();
+        }
     }
 }

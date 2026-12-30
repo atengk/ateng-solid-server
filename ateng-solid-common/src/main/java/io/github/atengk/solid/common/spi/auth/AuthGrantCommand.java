@@ -78,6 +78,16 @@ public class AuthGrantCommand implements Serializable {
     private String userAgent;
 
     /**
+     * 源自 HTTP {@code X-Client-Device} 请求头的管理端终端设备类型（主登录归一为 {@code WEB}/{@code DESKTOP}，二阶段未传头时为 {@code null}）
+     */
+    private String loginDevice;
+
+    /**
+     * 源自 HTTP {@code X-Device-Id} 请求头的客户端持久终端指纹标识（{@code DESKTOP} 端必传，可为空）
+     */
+    private String deviceId;
+
+    /**
      * 供后续扩展授权模式（如短信、三方 OAuth2）携带的附加参数（无附加参数时保底为空集合）
      */
     @Builder.Default

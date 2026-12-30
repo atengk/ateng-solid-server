@@ -195,6 +195,10 @@ class CloudConfigTemplatesContractTest {
         assertThat(authBase.getProperty("ateng.solid.tenant.enabled")).isEqualTo("${SOLID_TENANT_ENABLED:false}");
         assertThat(authBase.getProperty("ateng.solid.auth.captcha-enabled"))
                 .isEqualTo("${SOLID_AUTH_CAPTCHA_ENABLED:true}");
+        assertThat(authBase.getProperty("ateng.solid.auth.desktop-session-timeout"))
+                .isEqualTo("${SOLID_AUTH_DESKTOP_SESSION_TIMEOUT:7d}");
+        assertThat(authBase.getProperty("ateng.solid.auth.desktop-session-active-timeout"))
+                .isEqualTo("${SOLID_AUTH_DESKTOP_SESSION_ACTIVE_TIMEOUT:24h}");
         assertThat(resolveBooleanPlaceholder(authBase, "ateng.solid.tenant.enabled", "SOLID_TENANT_ENABLED", null))
                 .isFalse();
         assertThat(resolveBooleanPlaceholder(authBase, "ateng.solid.tenant.enabled", "SOLID_TENANT_ENABLED", "true"))
@@ -386,6 +390,7 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.cloud.gateway.endpoint.hyphenated-path", false),
                 Map.entry("ateng.cloud.gateway.openapi.enabled", false),
                 Map.entry("ateng.cloud.gateway.openapi.guard-mode", "DISABLED"),
+                Map.entry("ateng.cloud.gateway.cors.allowed-custom-schemes", "${SOLID_CORS_ALLOWED_CUSTOM_SCHEMES:}"),
                 Map.entry("ateng.cloud.gateway.security.trusted-proxy-count", "${SOLID_GATEWAY_TRUSTED_PROXY_COUNT:1}"),
                 Map.entry("ateng.cloud.gateway.security.default-login-type", "admin"),
                 Map.entry("ateng.cloud.gateway.security.same-token-enabled", true),
@@ -473,6 +478,9 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.solid.tenant.enabled", "${SOLID_TENANT_ENABLED:false}"),
                 Map.entry("ateng.solid.auth.captcha-enabled", "${SOLID_AUTH_CAPTCHA_ENABLED:true}"),
                 Map.entry("ateng.solid.auth.session-handle-secret", "${SOLID_AUTH_SESSION_HANDLE_SECRET}"),
+                Map.entry("ateng.solid.auth.desktop-session-timeout", "${SOLID_AUTH_DESKTOP_SESSION_TIMEOUT:7d}"),
+                Map.entry("ateng.solid.auth.desktop-session-active-timeout",
+                        "${SOLID_AUTH_DESKTOP_SESSION_ACTIVE_TIMEOUT:24h}"),
                 Map.entry("ateng.solid.cloud.dubbo.consumer-enabled", true),
                 Map.entry("management.server.port", "${SOLID_AUTH_MANAGEMENT_PORT:29101}"),
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,redis")

@@ -66,6 +66,11 @@ public class OnlineSessionVO implements Serializable {
     private String loginDevice;
 
     /**
+     * 客户端持久终端指纹标识（来自 {@code X-Device-Id}，未上报时为空）
+     */
+    private String deviceId;
+
+    /**
      * 客户端来源 IP
      */
     private String clientIp;

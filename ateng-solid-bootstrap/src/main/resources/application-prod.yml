@@ -108,6 +108,7 @@ ateng:
         allow-localhost: false
         allow-credentials: ${SOLID_CORS_ALLOW_CREDENTIALS:false}
         allowed-origins: ${SOLID_CORS_ALLOWED_ORIGINS:}
+        allowed-custom-schemes: ${SOLID_CORS_ALLOWED_CUSTOM_SCHEMES:}
       sanity-check:
         enabled: true
     mybatis-plus:
@@ -166,6 +167,8 @@ ateng:
     auth:
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}
       session-handle-secret: ${SOLID_AUTH_SESSION_HANDLE_SECRET}
+      desktop-session-timeout: ${SOLID_AUTH_DESKTOP_SESSION_TIMEOUT:7d}
+      desktop-session-active-timeout: ${SOLID_AUTH_DESKTOP_SESSION_ACTIVE_TIMEOUT:24h}
     init:
       enabled: ${SOLID_INIT_ENABLED:true}
       # 首次建号推荐显式注入强口令或留空自动生成一次性 16 位强随机口令；初始化完成后再次重启无需常驻明文环境变量

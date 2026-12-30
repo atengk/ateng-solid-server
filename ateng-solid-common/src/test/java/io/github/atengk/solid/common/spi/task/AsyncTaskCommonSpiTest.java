@@ -84,6 +84,7 @@ class AsyncTaskCommonSpiTest {
 
         AsyncTaskFinishedEvent event = AsyncTaskFinishedEvent.builder()
                 .tenantId(1001L)
+                .operatorOwnerTenantId(0L)
                 .traceId("trace-task-1")
                 .taskId(9001L)
                 .operatorUserId(2001L)
@@ -97,6 +98,14 @@ class AsyncTaskCommonSpiTest {
                 .hasArtifact(true)
                 .finishedAt(LocalDateTime.of(2026, 12, 15, 8, 30, 0))
                 .build();
+        assertThat(event.resolveEffectiveOwnerTenantId()).isEqualTo(0L);
+
+        AsyncTaskFinishedEvent legacyEvent = AsyncTaskFinishedEvent.builder()
+                .tenantId(1001L)
+                .taskId(9002L)
+                .build();
+        assertThat(legacyEvent.getOperatorOwnerTenantId()).isNull();
+        assertThat(legacyEvent.resolveEffectiveOwnerTenantId()).isEqualTo(1001L);
 
         for (Serializable payload : List.of(
                 AsyncTaskType.IMPORT,

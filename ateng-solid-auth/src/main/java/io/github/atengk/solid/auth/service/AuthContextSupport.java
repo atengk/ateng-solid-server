@@ -1,5 +1,6 @@
 package io.github.atengk.solid.auth.service;
 
+import cn.dev33.satoken.stp.StpLogic;
 import io.github.atengk.boot.core.code.CommonResultCode;
 import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.boot.core.exception.BusinessException;
@@ -77,6 +78,36 @@ final class AuthContextSupport {
             throw new BusinessException(CommonResultCode.UNAUTHORIZED, "未登录或会话已失效");
         }
         return userId;
+    }
+
+    /**
+     * 检查目标账号在 {@code admin} 体系下是否已无剩余活跃会话令牌，作为单令牌注销/强退触发 {@code AuthPostLogoutHook} 的末会话护栏。
+     * <p>
+     * 仅当全部活跃管理端会话均已退出时返回 {@code true}，避免多端并行办公时单端退出误吊销另一端活跃的 SSO 令牌家族；
+     * 若未桩化 {@code getStpLogic} 的纯单元测试返回 {@code null}，默认按无剩余会话处理保持向后兼容。
+     * </p>
+     *
+     * @param ownerTenantId 目标用户归属租户主键
+     * @param userId        目标用户主键
+     * @return 无剩余活跃 {@code admin} 会话返回 {@code true}
+     */
+    static boolean hasNoRemainingAdminSessions(Long ownerTenantId, Long userId) {
+        if (ownerTenantId == null || userId == null) {
+            return false;
+        }
+        StpLogic stpLogic = LoginHelper.getStpLogic(SolidConstants.ADMIN_LOGIN_TYPE);
+        if (stpLogic == null) {
+            return true;
+        }
+        String compositeLoginId = LoginHelper.buildCompositeLoginId(
+                String.valueOf(ownerTenantId),
+                String.valueOf(userId)
+        );
+        if (!StringUtils.hasText(compositeLoginId)) {
+            compositeLoginId = ownerTenantId + ":" + userId;
+        }
+        List<String> remainingTokens = stpLogic.getTokenValueListByLoginId(compositeLoginId);
+        return CollectionUtils.isEmpty(remainingTokens);
     }
 
     /**

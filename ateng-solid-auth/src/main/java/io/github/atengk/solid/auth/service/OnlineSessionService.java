@@ -1,5 +1,6 @@
 package io.github.atengk.solid.auth.service;
 
+import io.github.atengk.boot.core.code.CommonResultCode;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.core.model.PageResult;
 import io.github.atengk.boot.satoken.model.OnlineUser;
@@ -104,11 +105,18 @@ public class OnlineSessionService {
             return PageResult.empty(current, size);
         }
 
+        String normalizedLoginDevice = ClientDeviceHeaderSupport.normalizeOptionalLoginDeviceFilter(
+                query != null ? query.getLoginDevice() : null
+        );
+        String normalizedDeviceId = query != null ? trimToNull(query.getDeviceId()) : null;
+
         String currentToken = LoginHelper.getTokenValue(SolidConstants.ADMIN_LOGIN_TYPE);
         OnlineUserQuery baseQuery = OnlineUserQuery.builder()
                 .tenantId(effectiveTenantId)
                 .userAccount(query != null ? trimToNull(query.getUsername()) : null)
                 .loginIp(query != null ? trimToNull(query.getClientIp()) : null)
+                .loginDevice(normalizedLoginDevice)
+                .deviceId(normalizedDeviceId)
                 .prioritizeTokenValue(currentToken)
                 .build();
 
@@ -170,9 +178,92 @@ public class OnlineSessionService {
         if (kicked && targetSession != null) {
             Long targetTenantId = AuthContextSupport.parseLongOrNull(targetSession.getTenantId());
             Long targetUserId = AuthContextSupport.parseLongOrNull(targetSession.getUserId());
-            if (targetTenantId != null && targetUserId != null) {
+            if (targetTenantId != null && targetUserId != null
+                    && AuthContextSupport.hasNoRemainingAdminSessions(targetTenantId, targetUserId)) {
                 notifyPostLogoutHooks(targetTenantId, targetUserId, AuthLogoutReasons.ADMIN_KICKOUT);
             }
+        }
+    }
+
+    /**
+     * 查询当前登录用户在其归属租户（{@code ownerTenantId}）下的全部活跃 {@code admin} 会话列表。
+     * <p>
+     * 强锁定归属租户与本人 {@code userId}，严禁受平台超管跨租户观察态污染；返回的不透明句柄按 {@code ownerTenantId} 签密。
+     * </p>
+     *
+     * @return 本人活跃在线会话列表（当前请求会话优先置顶）
+     * @throws BusinessException 未登录或会话上下文失效时抛出 {@code 401}
+     */
+    public List<OnlineSessionVO> listCurrentUserSessions() {
+        Long ownerTenantId = AuthContextSupport.requireOwnerTenantId();
+        Long currentUserId = AuthContextSupport.requireCurrentUserId();
+        String ownerTenantIdStr = String.valueOf(ownerTenantId);
+        String currentToken = LoginHelper.getTokenValue(SolidConstants.ADMIN_LOGIN_TYPE);
+
+        OnlineUserQuery query = OnlineUserQuery.builder()
+                .tenantId(ownerTenantIdStr)
+                .userId(String.valueOf(currentUserId))
+                .prioritizeTokenValue(currentToken)
+                .build();
+        PageResult<OnlineUser> rawPage = LoginHelper.searchOnlineUserPage(
+                SolidConstants.ADMIN_LOGIN_TYPE,
+                query,
+                1,
+                MAX_PAGE_SIZE
+        );
+        if (rawPage == null || CollectionUtils.isEmpty(rawPage.getRecords())) {
+            return Collections.emptyList();
+        }
+        return rawPage.getRecords().stream()
+                .map(onlineUser -> toOnlineSessionVO(onlineUser, ownerTenantIdStr, currentToken))
+                .toList();
+    }
+
+    /**
+     * 下线当前登录用户本人名下的指定其他在线 {@code admin} 会话。
+     * <p>
+     * 强锁定 {@code ownerTenantId} 与本人 {@code userId} 防越权踢他人，禁止自踢当前会话（抛出 {@code 101007}）；
+     * 踢出成功后遵循末会话护栏，仅当账号已无剩余活跃会话时触发 {@link AuthPostLogoutHook}。
+     * </p>
+     *
+     * @param sessionId 服务端按 {@code ownerTenantId} 签密的不透明会话句柄
+     * @throws BusinessException 句柄无效抛出 {@code 400}，自踢当前会话抛出 {@code 101007}，尝试下线他人会话抛出 {@code 403}
+     */
+    public void kickoutCurrentUserSession(String sessionId) {
+        Long ownerTenantId = AuthContextSupport.requireOwnerTenantId();
+        Long currentUserId = AuthContextSupport.requireCurrentUserId();
+        String ownerTenantIdStr = String.valueOf(ownerTenantId);
+        String currentUserIdStr = String.valueOf(currentUserId);
+
+        // 1. 按归属租户 AAD 解密句柄并阻断自踢当前会话
+        String realToken = opaqueSessionHandleCodec.decode(
+                SolidConstants.ADMIN_LOGIN_TYPE,
+                ownerTenantIdStr,
+                sessionId
+        );
+        String currentToken = LoginHelper.getTokenValue(SolidConstants.ADMIN_LOGIN_TYPE);
+        if (Objects.equals(currentToken, realToken)) {
+            throw new BusinessException(AuthResultCode.CANNOT_KICKOUT_SELF);
+        }
+
+        // 2. 强校验目标会话归属本人租户与本人 userId（目标已自然过期时幂等返回）
+        OnlineUser targetSession = LoginHelper.getOnlineUserByToken(SolidConstants.ADMIN_LOGIN_TYPE, realToken);
+        if (targetSession == null) {
+            return;
+        }
+        if (!ownerTenantIdStr.equals(targetSession.getTenantId())
+                || !currentUserIdStr.equals(targetSession.getUserId())) {
+            throw new BusinessException(CommonResultCode.FORBIDDEN, "无权下线他人在线会话");
+        }
+
+        // 3. 执行单令牌强退并按末会话护栏决定是否级联触发登出后置钩子
+        boolean kicked = LoginHelper.kickoutByTokenForTenant(
+                SolidConstants.ADMIN_LOGIN_TYPE,
+                realToken,
+                ownerTenantIdStr
+        );
+        if (kicked && AuthContextSupport.hasNoRemainingAdminSessions(ownerTenantId, currentUserId)) {
+            notifyPostLogoutHooks(ownerTenantId, currentUserId, AuthLogoutReasons.USER_LOGOUT);
         }
     }
 
@@ -227,6 +318,7 @@ public class OnlineSessionService {
                 .nickname(onlineUser.getUserName())
                 .tenantId(AuthContextSupport.parseLongOrNull(onlineUser.getTenantId()))
                 .loginDevice(onlineUser.getLoginDevice())
+                .deviceId(onlineUser.getDeviceId())
                 .clientIp(onlineUser.getLoginIp())
                 .loginTime(loginTime)
                 .tokenTimeout(tokenTimeout)

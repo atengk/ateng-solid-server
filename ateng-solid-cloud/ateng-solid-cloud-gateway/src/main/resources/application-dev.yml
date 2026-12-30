@@ -58,6 +58,10 @@ management:
           show-details: always
 
 ateng:
+  cloud:
+    gateway:
+      cors:
+        allowed-custom-schemes: ${SOLID_CORS_ALLOWED_CUSTOM_SCHEMES:}
   boot:
     observability:
       metrics:

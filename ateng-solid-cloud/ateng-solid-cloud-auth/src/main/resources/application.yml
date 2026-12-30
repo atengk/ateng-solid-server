@@ -328,6 +328,8 @@ ateng:
       status-cache-ttl: 60s
     auth:
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}
+      desktop-session-timeout: ${SOLID_AUTH_DESKTOP_SESSION_TIMEOUT:7d}
+      desktop-session-active-timeout: ${SOLID_AUTH_DESKTOP_SESSION_ACTIVE_TIMEOUT:24h}
     ext:
       # === EXT:OPENAPI_CFG:START ===
       openapi:

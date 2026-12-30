@@ -50,6 +50,16 @@ public class AuthChallengeContext implements Serializable {
     private AuthenticatedPrincipal principal;
 
     /**
+     * 一阶段主登录校验通过并归一后的终端设备类型（{@code WEB} 或 {@code DESKTOP}）
+     */
+    private String loginDevice;
+
+    /**
+     * 一阶段主登录校验通过的客户端持久终端指纹标识（可为空）
+     */
+    private String deviceId;
+
+    /**
      * 经内核白名单筛选后允许跨阶段安全延续的只读附加参数（如 {@code socialBindTicket}，无参数时为空映射）
      */
     @Builder.Default
