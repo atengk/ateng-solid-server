@@ -316,6 +316,37 @@ spring:
           metadata:
             response-timeout: 30000
         # === EXT:MALL_CFG:END ===
+        # === EXT:DESKTOP_CFG:START ===
+        - id: solid-ext-desktop-public
+          uri: lb://ateng-solid-cloud-system
+          order: -10
+          predicates:
+            - Path=/public/ext/desktop/**
+          filters:
+            - name: RequestRateLimiter
+              args:
+                key-resolver: "#{@ipKeyResolver}"
+                redis-rate-limiter.replenishRate: ${SOLID_EXT_DESKTOP_PUBLIC_GW_REPLENISH:30}
+                redis-rate-limiter.burstCapacity: ${SOLID_EXT_DESKTOP_PUBLIC_GW_BURST:60}
+          metadata:
+            response-timeout: 15000
+        - id: solid-ext-desktop
+          uri: lb://ateng-solid-cloud-system
+          order: 0
+          predicates:
+            - Path=/admin/ext/desktop/**
+          metadata:
+            response-timeout: 30000
+        # === EXT:DESKTOP_CFG:END ===
+        # === EXT:WORKSPACE_CFG:START ===
+        - id: solid-ext-workspace
+          uri: lb://ateng-solid-cloud-system
+          order: 0
+          predicates:
+            - Path=/admin/ext/workspace/**
+          metadata:
+            response-timeout: 30000
+        # === EXT:WORKSPACE_CFG:END ===
         - id: solid-auth-online
           uri: lb://ateng-solid-cloud-auth
           order: -10
@@ -470,6 +501,9 @@ ateng:
           # === EXT:FILE_CFG:START ===
           - /public/ext/file/share/**
           # === EXT:FILE_CFG:END ===
+          # === EXT:DESKTOP_CFG:START ===
+          - /public/ext/desktop/**
+          # === EXT:DESKTOP_CFG:END ===
         # === EXT:SCREEN_CFG:START ===
         ws-ticket:
           enabled: false
@@ -489,6 +523,9 @@ ateng:
           # === EXT:FILE_CFG:START ===
           - /public/ext/file/share/**
           # === EXT:FILE_CFG:END ===
+          # === EXT:DESKTOP_CFG:START ===
+          - /public/ext/desktop/**
+          # === EXT:DESKTOP_CFG:END ===
       sign:
         exclude-paths:
           # === EXT:SSO_SERVER_CFG:START ===
@@ -504,6 +541,9 @@ ateng:
           # === EXT:FILE_CFG:START ===
           - /public/ext/file/share/**
           # === EXT:FILE_CFG:END ===
+          # === EXT:DESKTOP_CFG:START ===
+          - /public/ext/desktop/**
+          # === EXT:DESKTOP_CFG:END ===
       tenant:
         enabled: true
         header-name: X-Tenant-Id

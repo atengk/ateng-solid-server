@@ -434,6 +434,7 @@ class CloudConfigTemplatesContractTest {
         // === EXT:SSO_SERVER_CFG:START ===
         // === EXT:PAY_CFG:START ===
         // === EXT:FILE_CFG:START ===
+        // === EXT:DESKTOP_CFG:START ===
         assertListEquals(gw, "ateng.cloud.gateway.security.anonymous-only-paths",
                 "/open/**",
                 "/admin/ext/screen/ws",
@@ -441,7 +442,9 @@ class CloudConfigTemplatesContractTest {
                 "/.well-known/*",
                 "/oauth2/*",
                 "/public/ext/pay/notify/**",
-                "/public/ext/file/share/**");
+                "/public/ext/file/share/**",
+                "/public/ext/desktop/**");
+        // === EXT:DESKTOP_CFG:END ===
         // === EXT:FILE_CFG:END ===
         // === EXT:PAY_CFG:END ===
         // === EXT:SSO_SERVER_CFG:END ===
@@ -507,7 +510,8 @@ class CloudConfigTemplatesContractTest {
                         "idTokenHint", "id_token_hint", "rawSecret", "refreshToken",
                         "refresh_token", "accessToken", "access_token",
                         "jsCode", "phoneCode", "sessionKey", "secretConfigJson",
-                        "identityToken", "authorizationCode", "applePrivateKeyPem", "revokeToken", "extractCode");
+                        "identityToken", "authorizationCode", "applePrivateKeyPem", "revokeToken", "extractCode",
+                        "deviceSecret", "signature");
         assertForbiddenPrefixes(auth, "spring.datasource.", "ateng.boot.mybatis-plus.", "ateng.boot.storage.");
     }
 
@@ -607,6 +611,20 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.solid.ext.member.token-timeout", "7d"),
                 Map.entry("ateng.solid.ext.member.active-timeout", "-1s"),
                 // === EXT:MEMBER_CFG:END ===
+                // === EXT:DESKTOP_CFG:START ===
+                Map.entry("ateng.solid.ext.desktop.enabled", "${SOLID_EXT_DESKTOP_ENABLED:false}"),
+                Map.entry("ateng.solid.ext.desktop.allow-http-download-url",
+                        "${SOLID_EXT_DESKTOP_ALLOW_HTTP_DOWNLOAD_URL:false}"),
+                Map.entry("ateng.solid.ext.desktop.proof-max-skew", "300s"),
+                Map.entry("ateng.solid.ext.desktop.proof-nonce-ttl", "10m"),
+                // === EXT:DESKTOP_CFG:END ===
+                // === EXT:WORKSPACE_CFG:START ===
+                Map.entry("ateng.solid.ext.workspace.enabled", "${SOLID_EXT_WORKSPACE_ENABLED:false}"),
+                Map.entry("ateng.solid.ext.workspace.max-push-batch-size", 100),
+                Map.entry("ateng.solid.ext.workspace.default-pull-limit", 100),
+                Map.entry("ateng.solid.ext.workspace.max-pull-limit", 200),
+                Map.entry("ateng.solid.ext.workspace.search-provider-timeout", "1500ms"),
+                // === EXT:WORKSPACE_CFG:END ===
                 Map.entry("management.server.port", "${SOLID_SYSTEM_MANAGEMENT_PORT:29102}"),
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,dynamicDatasource,redis")
         ));
@@ -644,7 +662,8 @@ class CloudConfigTemplatesContractTest {
                         "newOwnerPassword", "newUserPassword", "pdfPassword", "decryptPassword",
                         "apiKey", "customHeaders", "customHeadersJson",
                         "jsCode", "phoneCode", "sessionKey", "secretConfigJson",
-                        "identityToken", "authorizationCode", "applePrivateKeyPem", "revokeToken", "extractCode");
+                        "identityToken", "authorizationCode", "applePrivateKeyPem", "revokeToken", "extractCode",
+                        "deviceSecret", "signature");
         // === EXT:PAY_CFG:START ===
         assertListEquals(system, "ateng.boot.web.xss.exclude-urls", "/public/ext/pay/notify/**");
         // === EXT:PAY_CFG:END ===

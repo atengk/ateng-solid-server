@@ -554,6 +554,57 @@ class ArchitectureGuardTest {
             .should(enforceExtMallPathAuth())
             .allowEmptyShould(true);
 
+    private static final ArchRule EXT_DESKTOP_AND_WORKSPACE_ISOLATION_RULE = CompositeArchRule
+            .of(noClasses()
+                    .that().resideInAPackage("io.github.atengk.solid.ext.desktop..")
+                    .should().dependOnClassesThat(otherExtensionPackageExcluding("io.github.atengk.solid.ext.desktop"))
+                    .allowEmptyShould(true))
+            .and(noClasses()
+                    .that().resideInAPackage("io.github.atengk.solid.ext.workspace..")
+                    .should().dependOnClassesThat(otherExtensionPackageExcluding("io.github.atengk.solid.ext.workspace"))
+                    .allowEmptyShould(true))
+            .and(noClasses()
+                    .that().resideInAnyPackage(
+                            "io.github.atengk.solid.ext.desktop.autoconfigure..",
+                            "io.github.atengk.solid.ext.desktop.entity..",
+                            "io.github.atengk.solid.ext.desktop.enums..",
+                            "io.github.atengk.solid.ext.desktop.guard..",
+                            "io.github.atengk.solid.ext.desktop.listener..",
+                            "io.github.atengk.solid.ext.desktop.mapper..",
+                            "io.github.atengk.solid.ext.desktop.properties..",
+                            "io.github.atengk.solid.ext.desktop.request..",
+                            "io.github.atengk.solid.ext.desktop.result..",
+                            "io.github.atengk.solid.ext.desktop.service..",
+                            "io.github.atengk.solid.ext.desktop.support..",
+                            "io.github.atengk.solid.ext.desktop.vo..",
+                            "io.github.atengk.solid.ext.workspace.autoconfigure..",
+                            "io.github.atengk.solid.ext.workspace.entity..",
+                            "io.github.atengk.solid.ext.workspace.enums..",
+                            "io.github.atengk.solid.ext.workspace.listener..",
+                            "io.github.atengk.solid.ext.workspace.mapper..",
+                            "io.github.atengk.solid.ext.workspace.properties..",
+                            "io.github.atengk.solid.ext.workspace.request..",
+                            "io.github.atengk.solid.ext.workspace.result..",
+                            "io.github.atengk.solid.ext.workspace.search..",
+                            "io.github.atengk.solid.ext.workspace.service..",
+                            "io.github.atengk.solid.ext.workspace.support..",
+                            "io.github.atengk.solid.ext.workspace.vo.."
+                    )
+                    .should().dependOnClassesThat().resideInAPackage(SERVLET_PACKAGE_PREFIX)
+                    .allowEmptyShould(true));
+
+    private static final ArchRule PUBLIC_DESKTOP_PATH_ANONYMOUS_RULE = methods()
+            .that().areDeclaredInClassesThat(CONTROLLER_TYPE)
+            .and(HTTP_MAPPING_METHOD)
+            .should(requireMethodAnonymousOnPublicDesktopPaths())
+            .allowEmptyShould(true);
+
+    private static final ArchRule ADMIN_DESKTOP_AND_WORKSPACE_NO_ANONYMOUS_RULE = methods()
+            .that().areDeclaredInClassesThat(CONTROLLER_TYPE)
+            .and(HTTP_MAPPING_METHOD)
+            .should(forbidAnonymousOnAdminDesktopAndWorkspacePaths())
+            .allowEmptyShould(true);
+
     private static JavaClasses importedClasses;
 
     @BeforeAll
@@ -874,6 +925,62 @@ class ArchitectureGuardTest {
     @DisplayName("40. 所有映射到 /public/ext/file/share/** 路径的公开文件外链控制器方法必须在类或方法上显式标注 @Anonymous")
     void publicFileShareControllersMustDeclareAnonymous() {
         PUBLIC_FILE_SHARE_PATH_ANONYMOUS_RULE.check(importedClasses);
+    }
+
+    @Test
+    @DisplayName("41. ext-desktop 与 ext-workspace 必须跨扩展零编译耦合且非 Web 核心包严禁依赖 jakarta.servlet")
+    void extDesktopAndWorkspaceMustStayIsolatedAndCoreNoServlet() {
+        EXT_DESKTOP_AND_WORKSPACE_ISOLATION_RULE.check(importedClasses);
+
+        // 正负单点样本自检：防止跨扩展谓词与 Servlet 谓词逻辑空洞
+        ArchRule desktopCrossExtFixtureRule = noClasses()
+                .should().dependOnClassesThat(otherExtensionPackageExcluding("io.github.atengk.solid.ext.desktop"));
+        JavaClasses crossExtLeakSample = new ClassFileImporter().importClasses(ForbiddenCrossExtensionCaller.class);
+        assertThatThrownBy(() -> desktopCrossExtFixtureRule.check(crossExtLeakSample))
+                .isInstanceOf(AssertionError.class);
+
+        ArchRule coreNoServletFixtureRule = noClasses()
+                .should().dependOnClassesThat().resideInAPackage(SERVLET_PACKAGE_PREFIX);
+        JavaClasses servletLeakSample = new ClassFileImporter().importClasses(ForbiddenNonInterceptorServletUser.class);
+        assertThatThrownBy(() -> coreNoServletFixtureRule.check(servletLeakSample))
+                .isInstanceOf(AssertionError.class);
+    }
+
+    @Test
+    @DisplayName("42. 所有映射到 /public/ext/desktop/** 路径的控制器方法必须显式标注方法级 @Anonymous")
+    void publicDesktopControllersMustDeclareMethodAnonymous() {
+        PUBLIC_DESKTOP_PATH_ANONYMOUS_RULE.check(importedClasses);
+
+        JavaClasses forbiddenNoMethodAnon = new ClassFileImporter()
+                .importClasses(ForbiddenPublicDesktopWithoutMethodAnonymousController.class);
+        assertThatThrownBy(() -> PUBLIC_DESKTOP_PATH_ANONYMOUS_RULE.check(forbiddenNoMethodAnon))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses validMethodAnon = new ClassFileImporter()
+                .importClasses(ValidPublicDesktopMethodAnonymousController.class);
+        CONTROLLER_HTTP_MAPPINGS_AUTH_RULE.check(validMethodAnon);
+        PUBLIC_DESKTOP_PATH_ANONYMOUS_RULE.check(validMethodAnon);
+    }
+
+    @Test
+    @DisplayName("43. 所有映射到 /admin/ext/desktop/** 与 /admin/ext/workspace/** 路径的控制器严禁标注 @Anonymous")
+    void adminDesktopAndWorkspaceControllersMustForbidAnonymous() {
+        ADMIN_DESKTOP_AND_WORKSPACE_NO_ANONYMOUS_RULE.check(importedClasses);
+
+        JavaClasses forbiddenDesktopAnon = new ClassFileImporter()
+                .importClasses(ForbiddenAdminDesktopAnonymousController.class);
+        assertThatThrownBy(() -> ADMIN_DESKTOP_AND_WORKSPACE_NO_ANONYMOUS_RULE.check(forbiddenDesktopAnon))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses forbiddenWorkspaceAnon = new ClassFileImporter()
+                .importClasses(ForbiddenAdminWorkspaceAnonymousController.class);
+        assertThatThrownBy(() -> ADMIN_DESKTOP_AND_WORKSPACE_NO_ANONYMOUS_RULE.check(forbiddenWorkspaceAnon))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses validAdminSamples = new ClassFileImporter()
+                .importClasses(ValidAdminDesktopController.class, ValidAdminWorkspaceController.class);
+        CONTROLLER_HTTP_MAPPINGS_AUTH_RULE.check(validAdminSamples);
+        ADMIN_DESKTOP_AND_WORKSPACE_NO_ANONYMOUS_RULE.check(validAdminSamples);
     }
 
     @Test
@@ -1640,6 +1747,54 @@ class ArchitectureGuardTest {
         };
     }
 
+    private static ArchCondition<JavaMethod> requireMethodAnonymousOnPublicDesktopPaths() {
+        return new ArchCondition<>("映射到 /public/ext/desktop/** 的公开桌面端点方法必须显式标注方法级 @Anonymous") {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                List<String> fullPaths = resolveMethodMappingPaths(method);
+                boolean targetsPublicDesktop = fullPaths.stream()
+                        .anyMatch(path -> "/public/ext/desktop".equals(path)
+                                || path.startsWith("/public/ext/desktop/"));
+                if (!targetsPublicDesktop) {
+                    return;
+                }
+                if (!hasAnonymousAnnotation(method.getAnnotations())) {
+                    events.add(SimpleConditionEvent.violated(
+                            method,
+                            String.format("桌面公开映射方法 %s（路径 %s）必须在方法上显式标注 @Anonymous",
+                                    method.getFullName(), fullPaths)
+                    ));
+                }
+            }
+        };
+    }
+
+    private static ArchCondition<JavaMethod> forbidAnonymousOnAdminDesktopAndWorkspacePaths() {
+        return new ArchCondition<>("禁止映射到 /admin/ext/desktop/** 与 /admin/ext/workspace/** 的控制器类或方法标注 @Anonymous") {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                List<String> fullPaths = resolveMethodMappingPaths(method);
+                boolean targetsProtectedExt = fullPaths.stream()
+                        .anyMatch(path -> "/admin/ext/desktop".equals(path)
+                                || path.startsWith("/admin/ext/desktop/")
+                                || "/admin/ext/workspace".equals(path)
+                                || path.startsWith("/admin/ext/workspace/"));
+                if (!targetsProtectedExt) {
+                    return;
+                }
+                boolean hasAnonymous = hasAnonymousAnnotation(method.getAnnotations())
+                        || hasAnonymousAnnotation(method.getOwner().getAnnotations());
+                if (hasAnonymous) {
+                    events.add(SimpleConditionEvent.violated(
+                            method,
+                            String.format("受保护扩展映射方法 %s（路径 %s）严禁标注 @Anonymous，必须显式鉴权",
+                                    method.getFullName(), fullPaths)
+                    ));
+                }
+            }
+        };
+    }
+
     private static boolean hasSaCheckLoginApp(Collection<? extends JavaAnnotation<?>> annotations) {
         for (JavaAnnotation<?> annotation : annotations) {
             if (SaCheckLogin.class.getName().equals(annotation.getRawType().getName())) {
@@ -2064,6 +2219,67 @@ class ArchitectureGuardTest {
     private static final class ValidPublicFileShareWithAnonymousController {
         @Anonymous
         @GetMapping("/{shareCode}")
+        public String ok() {
+            return "ok";
+        }
+    }
+
+    @Anonymous
+    @RestController
+    @RequestMapping("/public/ext/desktop/updates")
+    private static final class ForbiddenPublicDesktopWithoutMethodAnonymousController {
+        @GetMapping("/stable/windows/x86_64/1.0.0")
+        public String bad() {
+            return "bad";
+        }
+    }
+
+    @Anonymous
+    @RestController
+    @RequestMapping("/public/ext/desktop/updates")
+    private static final class ValidPublicDesktopMethodAnonymousController {
+        @Anonymous
+        @GetMapping("/stable/windows/x86_64/1.0.0")
+        public String ok() {
+            return "ok";
+        }
+    }
+
+    @RestController
+    @RequestMapping("/admin/ext/desktop/devices")
+    private static final class ForbiddenAdminDesktopAnonymousController {
+        @Anonymous
+        @PostMapping("/heartbeat")
+        public String bad() {
+            return "bad";
+        }
+    }
+
+    @Anonymous
+    @RestController
+    @RequestMapping("/admin/ext/workspace/sync")
+    private static final class ForbiddenAdminWorkspaceAnonymousController {
+        @PostMapping("/pull")
+        public String bad() {
+            return "bad";
+        }
+    }
+
+    @SaCheckLogin
+    @RestController
+    @RequestMapping("/admin/ext/desktop/devices")
+    private static final class ValidAdminDesktopController {
+        @PostMapping("/heartbeat")
+        public String ok() {
+            return "ok";
+        }
+    }
+
+    @SaCheckLogin
+    @RestController
+    @RequestMapping("/admin/ext/workspace/sync")
+    private static final class ValidAdminWorkspaceController {
+        @PostMapping("/pull")
         public String ok() {
             return "ok";
         }
