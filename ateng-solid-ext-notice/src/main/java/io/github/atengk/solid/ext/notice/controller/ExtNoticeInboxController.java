@@ -4,14 +4,20 @@ import cn.dev33.satoken.annotation.SaCheckLogin;
 import io.github.atengk.boot.core.model.PageResult;
 import io.github.atengk.boot.core.model.Result;
 import io.github.atengk.solid.ext.notice.request.NoticeInboxQueryRequest;
+import io.github.atengk.solid.ext.notice.request.NoticeInboxSyncRequest;
+import io.github.atengk.solid.ext.notice.request.NoticeUserPrefUpdateRequest;
 import io.github.atengk.solid.ext.notice.service.ExtNoticeInboxService;
+import io.github.atengk.solid.ext.notice.service.ExtNoticePreferenceService;
+import io.github.atengk.solid.ext.notice.vo.NoticeInboxSyncVO;
 import io.github.atengk.solid.ext.notice.vo.NoticeInboxVO;
+import io.github.atengk.solid.ext.notice.vo.NoticeUserPrefVO;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -33,6 +39,7 @@ import java.util.List;
 public class ExtNoticeInboxController {
 
     private final ExtNoticeInboxService extNoticeInboxService;
+    private final ExtNoticePreferenceService extNoticePreferenceService;
 
     /**
      * 分页查询登录人个人收件箱可见通知列表（不返回大正文）。
@@ -56,6 +63,17 @@ public class ExtNoticeInboxController {
             @RequestParam(value = "limit", required = false) Integer limit
     ) {
         return Result.success(extNoticeInboxService.listRecentInbox(limit));
+    }
+
+    /**
+     * 按 {@code (publish_time, id)} 升序元组游标增量同步个人收件箱最新条目及真实已读/隐藏状态。
+     *
+     * @param request 增量同步游标参数
+     * @return 增量同步视图
+     */
+    @GetMapping("/inbox/sync")
+    public Result<NoticeInboxSyncVO> syncInbox(NoticeInboxSyncRequest request) {
+        return Result.success(extNoticeInboxService.syncInbox(request));
     }
 
     /**
@@ -112,5 +130,26 @@ public class ExtNoticeInboxController {
     public Result<Void> hide(@PathVariable Long id) {
         extNoticeInboxService.hideNotice(id);
         return Result.success();
+    }
+
+    /**
+     * 获取当前登录人在归属租户下的跨端免打扰偏好配置。
+     *
+     * @return 跨端免打扰偏好视图
+     */
+    @GetMapping("/preferences")
+    public Result<NoticeUserPrefVO> getPreferences() {
+        return Result.success(extNoticePreferenceService.getCurrentUserPreference());
+    }
+
+    /**
+     * 保存或更新当前登录人在归属租户下的跨端免打扰偏好配置。
+     *
+     * @param request 免打扰偏好更新请求体
+     * @return 更新后的偏好视图
+     */
+    @PutMapping("/preferences")
+    public Result<NoticeUserPrefVO> updatePreferences(@RequestBody NoticeUserPrefUpdateRequest request) {
+        return Result.success(extNoticePreferenceService.updateCurrentUserPreference(request));
     }
 }

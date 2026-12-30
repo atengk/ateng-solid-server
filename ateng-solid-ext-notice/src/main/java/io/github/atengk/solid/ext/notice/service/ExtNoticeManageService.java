@@ -46,6 +46,7 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -149,7 +150,7 @@ public class ExtNoticeManageService implements NoticeSendService {
     public Long createNotice(NoticeSaveRequest request) {
         Long tenantId = requireTenantId();
         NormalizedNoticeInput input = validateAndNormalizeSaveInput(request);
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = nowSeconds();
 
         ExtNotice notice = new ExtNotice();
         notice.setTenantId(tenantId);
@@ -217,7 +218,7 @@ public class ExtNoticeManageService implements NoticeSendService {
         }
 
         NormalizedNoticeInput input = validateAndNormalizeSaveInput(request);
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = nowSeconds();
 
         String targetStatus;
         LocalDateTime nextPublishTime;
@@ -308,7 +309,7 @@ public class ExtNoticeManageService implements NoticeSendService {
 
         NoticeTargetTypeEnum targetType = ExtNoticeContextSupport.requireTargetType(notice.getTargetType());
         List<Long> targetIds = ExtNoticeContextSupport.parseSerializedTargetIds(notice.getTargetIds());
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = nowSeconds();
         LocalDateTime requestedTime = request != null ? request.getPublishTime() : null;
 
         if (requestedTime != null) {
@@ -403,7 +404,7 @@ public class ExtNoticeManageService implements NoticeSendService {
                     "仅已发布状态的通知允许撤回"
             );
         }
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = nowSeconds();
         int updated = TenantContextHolder.runWithTenant(tenantId, () -> extNoticeMapper.update(
                 null,
                 Wrappers.<ExtNotice>lambdaUpdate()
@@ -570,7 +571,7 @@ public class ExtNoticeManageService implements NoticeSendService {
 
             NoticeTargetTypeEnum targetType = ExtNoticeContextSupport.requireTargetType(current.getTargetType());
             List<Long> targetIds = ExtNoticeContextSupport.parseSerializedTargetIds(current.getTargetIds());
-            LocalDateTime now = LocalDateTime.now();
+            LocalDateTime now = nowSeconds();
 
             int maxUsers = noticeProperties.getMaxTargetUsers();
             List<Long> recipients = resolveTargetRecipientsBounded(tenantId, targetType, targetIds, maxUsers + 1);
@@ -659,7 +660,7 @@ public class ExtNoticeManageService implements NoticeSendService {
         String bizUrl = ExtNoticeContextSupport.validateAndNormalizeBizUrl(command.getBizUrl());
 
         return TenantContextHolder.runWithTenant(tenantId, () -> {
-            LocalDateTime now = LocalDateTime.now();
+            LocalDateTime now = nowSeconds();
             boolean isScheduled = command.getPublishTime() != null;
 
             ExtNotice notice = new ExtNotice();
@@ -743,6 +744,10 @@ public class ExtNoticeManageService implements NoticeSendService {
         return new NormalizedNoticeInput(
                 title, content, noticeType, level, targetType, targetIds, bizUrl, action, request.getPublishTime()
         );
+    }
+
+    private static LocalDateTime nowSeconds() {
+        return LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
     }
 
     private static LocalDateTime requireFuturePublishTime(LocalDateTime candidate, LocalDateTime now) {

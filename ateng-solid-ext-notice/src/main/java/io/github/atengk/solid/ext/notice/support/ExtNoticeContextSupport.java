@@ -34,6 +34,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -60,6 +61,11 @@ public final class ExtNoticeContextSupport {
     public static final char LIKE_ESCAPE_CHAR = '!';
 
     private static final int MAX_BIZ_URL_LENGTH = 255;
+
+    /**
+     * 安全查询串键与值字符白名单（仅允许字母、数字、点、下划线与连字符）
+     */
+    private static final Pattern SAFE_QUERY_TOKEN_PATTERN = Pattern.compile("^[a-zA-Z0-9._-]+$");
 
     private ExtNoticeContextSupport() {
     }
@@ -96,7 +102,8 @@ public final class ExtNoticeContextSupport {
 
     /**
      * 校验并规范化站内业务跳转路径：{@code null} 或空白归一为 {@code null}；
-     * 非空时仅允许单斜杠开头的纯相对路由，严禁双斜杠、协议头、路径穿越、查询串、片段或空白控制符。
+     * 非空时仅允许单斜杠开头的站内相对路由，严禁双斜杠、协议头、路径穿越、反斜杠、冒号、片段或空白控制符，
+     * 允许携带可选安全字符白名单查询串（{@code ?k1=v1&k2=v2}，键与值均须匹配 {@code ^[a-zA-Z0-9._-]+$}，总长不超过 255）。
      *
      * @param rawBizUrl 原始业务跳转路径
      * @return 规范化后的相对路径或 {@code null}
@@ -111,7 +118,6 @@ public final class ExtNoticeContextSupport {
                 || trimmed.startsWith("//")
                 || trimmed.contains("..")
                 || trimmed.contains("\\")
-                || trimmed.contains("?")
                 || trimmed.contains(":")
                 || trimmed.contains("#")) {
             throw new BusinessException(ExtNoticeResultCode.NOTICE_BIZ_URL_INVALID);
@@ -120,6 +126,27 @@ public final class ExtNoticeContextSupport {
             char ch = trimmed.charAt(i);
             if (Character.isWhitespace(ch) || Character.isISOControl(ch)) {
                 throw new BusinessException(ExtNoticeResultCode.NOTICE_BIZ_URL_INVALID);
+            }
+        }
+        int queryIdx = trimmed.indexOf('?');
+        if (queryIdx >= 0) {
+            String query = trimmed.substring(queryIdx + 1);
+            if (query.isEmpty() || query.indexOf('?') >= 0) {
+                throw new BusinessException(ExtNoticeResultCode.NOTICE_BIZ_URL_INVALID);
+            }
+            // 使用 limit=-1 保留末尾空段，防止 /ext/notice?a=1& 或 && 被静默忽略
+            String[] pairs = query.split("&", -1);
+            for (String pair : pairs) {
+                int eqIdx = pair.indexOf('=');
+                if (eqIdx <= 0 || eqIdx == pair.length() - 1 || pair.indexOf('=', eqIdx + 1) >= 0) {
+                    throw new BusinessException(ExtNoticeResultCode.NOTICE_BIZ_URL_INVALID);
+                }
+                String key = pair.substring(0, eqIdx);
+                String value = pair.substring(eqIdx + 1);
+                if (!SAFE_QUERY_TOKEN_PATTERN.matcher(key).matches()
+                        || !SAFE_QUERY_TOKEN_PATTERN.matcher(value).matches()) {
+                    throw new BusinessException(ExtNoticeResultCode.NOTICE_BIZ_URL_INVALID);
+                }
             }
         }
         return trimmed;

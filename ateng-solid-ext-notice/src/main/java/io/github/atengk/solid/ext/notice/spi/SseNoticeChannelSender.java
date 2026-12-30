@@ -45,7 +45,12 @@ public class SseNoticeChannelSender implements NoticeChannelSender {
                 .publishTime(context.getPublishTime())
                 .bizUrl(context.getBizUrl())
                 .build();
-        RealtimeMessage<NoticeSseEnvelopeVO> message = RealtimeMessage.of(RealtimeMessage.EVENT_NOTICE, envelope);
+        String eventId = context.getNoticeId() != null ? String.valueOf(context.getNoticeId()) : null;
+        RealtimeMessage<NoticeSseEnvelopeVO> message = RealtimeMessage.of(
+                eventId,
+                RealtimeMessage.EVENT_NOTICE,
+                envelope
+        );
 
         if (NoticeTargetTypeEnum.ALL.getCode().equals(context.getTargetType())) {
             realtimeTemplate.sendToTenant(context.getTenantId(), message);

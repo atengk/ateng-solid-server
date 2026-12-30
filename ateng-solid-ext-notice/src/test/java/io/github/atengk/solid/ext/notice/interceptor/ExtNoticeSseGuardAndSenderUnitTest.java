@@ -113,6 +113,7 @@ class ExtNoticeSseGuardAndSenderUnitTest {
 
         ArgumentCaptor<RealtimeMessage<?>> allMsgCaptor = ArgumentCaptor.forClass(RealtimeMessage.class);
         verify(template).sendToTenant(eq(2001L), allMsgCaptor.capture());
+        assertThat(allMsgCaptor.getValue().getId()).isEqualTo("11");
         assertThat(allMsgCaptor.getValue().getEvent()).isEqualTo(RealtimeMessage.EVENT_NOTICE);
         NoticeSseEnvelopeVO envelope = (NoticeSseEnvelopeVO) allMsgCaptor.getValue().getData();
         assertThat(envelope.getNoticeId()).isEqualTo(11L);
@@ -130,7 +131,10 @@ class ExtNoticeSseGuardAndSenderUnitTest {
                 .recipientUserIds(List.of(101L, 102L))
                 .build());
 
-        verify(template).sendToUser(eq("101"), eq(2001L), any(RealtimeMessage.class));
+        ArgumentCaptor<RealtimeMessage<?>> userMsgCaptor = ArgumentCaptor.forClass(RealtimeMessage.class);
+        verify(template).sendToUser(eq("101"), eq(2001L), userMsgCaptor.capture());
+        assertThat(userMsgCaptor.getValue().getId()).isEqualTo("12");
+        assertThat(userMsgCaptor.getValue().getEvent()).isEqualTo(RealtimeMessage.EVENT_NOTICE);
         verify(template).sendToUser(eq("102"), eq(2001L), any(RealtimeMessage.class));
     }
 

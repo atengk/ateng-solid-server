@@ -16,10 +16,12 @@ import io.github.atengk.solid.ext.notice.mapper.ExtNoticeMapper;
 import io.github.atengk.solid.ext.notice.mapper.ExtNoticeReceiptMapper;
 import io.github.atengk.solid.ext.notice.properties.SolidExtNoticeProperties;
 import io.github.atengk.solid.ext.notice.request.NoticeInboxQueryRequest;
+import io.github.atengk.solid.ext.notice.request.NoticeInboxSyncRequest;
 import io.github.atengk.solid.ext.notice.support.ExtNoticeContextSupport;
 import io.github.atengk.solid.ext.notice.support.ExtNoticePersonalAccessSupport;
 import io.github.atengk.solid.ext.notice.support.ExtNoticePersonalAccessSupport.PersonalActor;
 import io.github.atengk.solid.ext.notice.support.ExtNoticeReceiptBatchWriter;
+import io.github.atengk.solid.ext.notice.vo.NoticeInboxSyncVO;
 import io.github.atengk.solid.ext.notice.vo.NoticeInboxVO;
 import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
 import io.github.atengk.solid.system.api.service.RemoteUserService;
@@ -27,6 +29,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.util.CollectionUtils;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -38,6 +41,9 @@ import java.util.List;
  */
 @RequiredArgsConstructor
 public class ExtNoticeInboxService {
+
+    private static final int DEFAULT_SYNC_LIMIT = 50;
+    private static final int MAX_SYNC_LIMIT = 100;
 
     private final ExtNoticeMapper extNoticeMapper;
     private final ExtNoticeReceiptMapper extNoticeReceiptMapper;
@@ -79,6 +85,7 @@ public class ExtNoticeInboxService {
                         level,
                         isRead,
                         likeTitlePattern,
+                        safeQuery.getSincePublishTime(),
                         false
                 )
         );
@@ -113,6 +120,7 @@ public class ExtNoticeInboxService {
                         null,
                         null,
                         null,
+                        null,
                         true
                 )
         );
@@ -120,6 +128,74 @@ public class ExtNoticeInboxService {
             return Collections.emptyList();
         }
         return result.getRecords();
+    }
+
+    /**
+     * 按 {@code (publish_time, id)} 升序元组游标增量同步个人收件箱最新条目及真实已读/隐藏状态。
+     *
+     * @param request 增量游标请求参数
+     * @return 增量同步结果与下一次游标信息
+     */
+    public NoticeInboxSyncVO syncInbox(NoticeInboxSyncRequest request) {
+        PersonalActor actor = personalAccessSupport.requireAuthenticatedOwnerWithPackageGate();
+        NoticeInboxSyncRequest safeReq = request != null ? request : new NoticeInboxSyncRequest();
+        LocalDateTime sincePublishTime = safeReq.getSincePublishTime();
+        Long afterNoticeId = safeReq.getAfterNoticeId();
+        if (sincePublishTime == null && afterNoticeId != null) {
+            throw new BusinessException(
+                    ExtNoticeResultCode.NOTICE_SYNC_CURSOR_INVALID,
+                    "传入 afterNoticeId 时必须同时提供 sincePublishTime"
+            );
+        }
+        if (afterNoticeId != null && afterNoticeId <= 0L) {
+            throw new BusinessException(
+                    ExtNoticeResultCode.NOTICE_SYNC_CURSOR_INVALID,
+                    "afterNoticeId 必须为正整数"
+            );
+        }
+        Integer rawLimit = safeReq.getLimit();
+        if (rawLimit != null && rawLimit < 1) {
+            throw new BusinessException(
+                    ExtNoticeResultCode.NOTICE_SYNC_CURSOR_INVALID,
+                    "limit 必须为正整数"
+            );
+        }
+        int effectiveLimit = rawLimit == null ? DEFAULT_SYNC_LIMIT : Math.min(rawLimit, MAX_SYNC_LIMIT);
+        LocalDateTime userCreateTime = loadUserCreateTime(actor);
+
+        // 多查 1 条以精确判断 hasMore，避免额外 COUNT 查询
+        Page<NoticeInboxVO> pageRequest = new Page<>(1L, effectiveLimit + 1L, false);
+        Page<NoticeInboxVO> batch = TenantContextHolder.runWithTenant(actor.ownerTenantId(), () ->
+                extNoticeMapper.selectInboxSyncBatch(
+                        pageRequest,
+                        actor.ownerTenantId(),
+                        actor.userId(),
+                        userCreateTime,
+                        sincePublishTime,
+                        afterNoticeId
+                )
+        );
+        List<NoticeInboxVO> fetched = batch != null && batch.getRecords() != null
+                ? batch.getRecords()
+                : Collections.emptyList();
+        boolean hasMore = fetched.size() > effectiveLimit;
+        List<NoticeInboxVO> items = hasMore
+                ? new ArrayList<>(fetched.subList(0, effectiveLimit))
+                : fetched;
+
+        LocalDateTime nextSincePublishTime = sincePublishTime;
+        Long nextAfterNoticeId = afterNoticeId;
+        if (!items.isEmpty()) {
+            NoticeInboxVO last = items.get(items.size() - 1);
+            nextSincePublishTime = last.getPublishTime();
+            nextAfterNoticeId = last.getId();
+        }
+        return NoticeInboxSyncVO.builder()
+                .items(items)
+                .nextSincePublishTime(nextSincePublishTime)
+                .nextAfterNoticeId(nextAfterNoticeId)
+                .hasMore(hasMore)
+                .build();
     }
 
     /**
@@ -146,6 +222,7 @@ public class ExtNoticeInboxService {
                 .publishTime(notice.getPublishTime())
                 .isRead(receipt != null && receipt.getIsRead() != null ? receipt.getIsRead() : 1)
                 .readTime(receipt != null ? receipt.getReadTime() : null)
+                .isHidden(receipt != null && receipt.getIsHidden() != null ? receipt.getIsHidden() : 0)
                 .build();
     }
 

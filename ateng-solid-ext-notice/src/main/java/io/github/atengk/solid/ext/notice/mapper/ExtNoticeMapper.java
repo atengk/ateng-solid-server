@@ -29,6 +29,7 @@ public interface ExtNoticeMapper extends AtengBaseMapper<ExtNotice> {
      * @param level            重要程度筛选（可空）
      * @param isRead           已读状态筛选（0/1，可空）
      * @param likeTitlePattern 已转义 LIKE 模式串（可空）
+     * @param sincePublishTime 可选发布时间下界过滤（含，可空）
      * @param prioritizeUnread 是否优先将未读排在前面
      * @return 个人收件箱分页列表
      */
@@ -42,7 +43,8 @@ public interface ExtNoticeMapper extends AtengBaseMapper<ExtNotice> {
                    n.biz_url AS bizUrl,
                    n.publish_time AS publishTime,
                    COALESCE(r.is_read, 0) AS isRead,
-                   r.read_time AS readTime
+                   r.read_time AS readTime,
+                   COALESCE(r.is_hidden, 0) AS isHidden
             FROM ext_notice n
             LEFT JOIN ext_notice_receipt r
               ON r.tenant_id = n.tenant_id
@@ -72,6 +74,9 @@ public interface ExtNoticeMapper extends AtengBaseMapper<ExtNotice> {
               <if test="likeTitlePattern != null">
                 AND n.title LIKE #{likeTitlePattern} ESCAPE '!'
               </if>
+              <if test="sincePublishTime != null">
+                AND n.publish_time &gt;= #{sincePublishTime}
+              </if>
             <choose>
               <when test="prioritizeUnread">
                 ORDER BY COALESCE(r.is_read, 0) ASC, n.publish_time DESC, n.id DESC
@@ -91,7 +96,68 @@ public interface ExtNoticeMapper extends AtengBaseMapper<ExtNotice> {
             @Param("level") String level,
             @Param("isRead") Integer isRead,
             @Param("likeTitlePattern") String likeTitlePattern,
+            @Param("sincePublishTime") LocalDateTime sincePublishTime,
             @Param("prioritizeUnread") boolean prioritizeUnread
+    );
+
+    /**
+     * 个人收件箱增量游标同步查询（按 {@code (publish_time ASC, id ASC)} 升序返回完整最新回执状态，包含已隐藏项供客户端校准）。
+     *
+     * @param page             限制条数的分页对象（{@code searchCount=false}）
+     * @param tenantId         登录人归属租户主键
+     * @param userId           登录人用户主键
+     * @param userCreateTime   登录人账号创建时间（全员公告时间下界，可空）
+     * @param sincePublishTime 发布时间游标（可空）
+     * @param afterNoticeId    同发布时间秒内的通知主键游标（仅与 {@code sincePublishTime} 联用，可空）
+     * @return 增量同步通知批次
+     */
+    @Select("""
+            <script>
+            SELECT n.id AS id,
+                   n.notice_type AS noticeType,
+                   n.level AS level,
+                   n.title AS title,
+                   n.target_type AS targetType,
+                   n.biz_url AS bizUrl,
+                   n.publish_time AS publishTime,
+                   COALESCE(r.is_read, 0) AS isRead,
+                   r.read_time AS readTime,
+                   COALESCE(r.is_hidden, 0) AS isHidden
+            FROM ext_notice n
+            LEFT JOIN ext_notice_receipt r
+              ON r.tenant_id = n.tenant_id
+             AND r.notice_id = n.id
+             AND r.user_id = #{userId}
+            WHERE n.tenant_id = #{tenantId}
+              AND n.deleted = 0
+              AND n.status = 'PUBLISHED'
+              AND (
+                   (n.target_type = 'ALL'
+                    <if test="userCreateTime != null">
+                      AND n.publish_time &gt;= #{userCreateTime}
+                    </if>
+                   )
+                OR (n.target_type &lt;&gt; 'ALL' AND r.id IS NOT NULL)
+              )
+              <if test="sincePublishTime != null and afterNoticeId != null">
+                AND (
+                     n.publish_time &gt; #{sincePublishTime}
+                  OR (n.publish_time = #{sincePublishTime} AND n.id &gt; #{afterNoticeId})
+                )
+              </if>
+              <if test="sincePublishTime != null and afterNoticeId == null">
+                AND n.publish_time &gt;= #{sincePublishTime}
+              </if>
+            ORDER BY n.publish_time ASC, n.id ASC
+            </script>
+            """)
+    Page<NoticeInboxVO> selectInboxSyncBatch(
+            Page<NoticeInboxVO> page,
+            @Param("tenantId") Long tenantId,
+            @Param("userId") Long userId,
+            @Param("userCreateTime") LocalDateTime userCreateTime,
+            @Param("sincePublishTime") LocalDateTime sincePublishTime,
+            @Param("afterNoticeId") Long afterNoticeId
     );
 
     /**

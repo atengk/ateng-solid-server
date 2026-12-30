@@ -21,12 +21,20 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ExtNoticeContextSupportTest {
 
     @Test
-    @DisplayName("bizUrl 仅接受单斜杠站内相对路径，空白归一为 null，拒绝外链协议双斜杠穿越或参数串")
+    @DisplayName("bizUrl 仅接受单斜杠站内相对路径与安全白名单查询串，空白归一为 null，拒绝外链协议双斜杠穿越或非法查询串")
     void shouldValidateAndNormalizeBizUrlStrictly() {
         assertThat(ExtNoticeContextSupport.validateAndNormalizeBizUrl(null)).isNull();
         assertThat(ExtNoticeContextSupport.validateAndNormalizeBizUrl("   ")).isNull();
         assertThat(ExtNoticeContextSupport.validateAndNormalizeBizUrl(" /system/user ")).isEqualTo("/system/user");
+        assertThat(ExtNoticeContextSupport.validateAndNormalizeBizUrl("/ext/task-center?taskId=123"))
+                .isEqualTo("/ext/task-center?taskId=123");
+        assertThat(ExtNoticeContextSupport.validateAndNormalizeBizUrl(
+                " /ext/workflow/workbench?tab=todo&instanceId=1&taskId=2 "
+        )).isEqualTo("/ext/workflow/workbench?tab=todo&instanceId=1&taskId=2");
+        assertThat(ExtNoticeContextSupport.validateAndNormalizeBizUrl("/ext/file?fileId=doc_1.2-3"))
+                .isEqualTo("/ext/file?fileId=doc_1.2-3");
 
+        String oversized = "/ext/notice?key=" + "a".repeat(250);
         List<String> invalidUrls = List.of(
                 "system/user",
                 "//evil.example.com/phish",
@@ -36,12 +44,23 @@ class ExtNoticeContextSupportTest {
                 "data:text/html,<script>",
                 "/ext/../system/user",
                 "/ext\\notice",
-                "/ext/notice?redirect=1",
                 "/ext/notice#section",
-                "/ext/notice with space"
+                "/ext/notice with space",
+                "/ext/notice?",
+                "/ext/notice?a=1&",
+                "/ext/notice?a=1&&b=2",
+                "/ext/notice?a=",
+                "/ext/notice?=1",
+                "/ext/notice?a=1=2",
+                "/ext/notice?a=1?b=2",
+                "/ext/notice?redirect=https://evil.com",
+                "/ext/notice?payload=<script>",
+                "/ext/notice?q=hello%20world",
+                oversized
         );
         for (String bad : invalidUrls) {
             assertThatThrownBy(() -> ExtNoticeContextSupport.validateAndNormalizeBizUrl(bad))
+                    .as("非法 bizUrl 应当被拦截: %s", bad)
                     .isInstanceOf(BusinessException.class)
                     .extracting(ex -> ((BusinessException) ex).getCode())
                     .isEqualTo(ExtNoticeResultCode.NOTICE_BIZ_URL_INVALID.getCode());

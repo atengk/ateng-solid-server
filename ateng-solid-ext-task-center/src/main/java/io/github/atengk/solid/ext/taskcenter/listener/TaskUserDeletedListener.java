@@ -97,6 +97,7 @@ public class TaskUserDeletedListener {
                     cancelCoordinator.broadcastCancel(task.getId());
                     executionEngine.publishFinishedEventSafely(AsyncTaskFinishedEvent.builder()
                             .tenantId(task.getTenantId())
+                            .operatorOwnerTenantId(task.getOperatorOwnerTenantId())
                             .traceId(task.getTraceId())
                             .taskId(task.getId())
                             .operatorUserId(task.getOperatorUserId())

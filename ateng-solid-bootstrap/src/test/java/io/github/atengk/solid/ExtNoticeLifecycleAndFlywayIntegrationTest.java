@@ -12,6 +12,11 @@ import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
 import io.github.atengk.solid.common.spi.notice.NoopNoticeSendService;
 import io.github.atengk.solid.common.spi.notice.NoticeSendCommand;
 import io.github.atengk.solid.common.spi.notice.NoticeSendService;
+import io.github.atengk.solid.common.spi.search.SolidGlobalSearchCategories;
+import io.github.atengk.solid.common.spi.search.SolidGlobalSearchContext;
+import io.github.atengk.solid.common.spi.search.SolidGlobalSearchHit;
+import io.github.atengk.solid.common.spi.search.SolidGlobalSearchProvider;
+import io.github.atengk.solid.common.spi.search.SolidGlobalSearchQuery;
 import io.github.atengk.solid.ext.notice.entity.ExtNotice;
 import io.github.atengk.solid.ext.notice.enums.NoticeLevelEnum;
 import io.github.atengk.solid.ext.notice.enums.NoticeStatusEnum;
@@ -53,6 +58,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -109,7 +115,7 @@ class ExtNoticeLifecycleAndFlywayIntegrationTest {
 
             JdbcTemplate jdbc = ctx.getBean(JdbcTemplate.class);
             Integer tableCount = jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE LOWER(TABLE_NAME) IN ('ext_notice', 'ext_notice_receipt', 'flyway_schema_history_ext_notice')",
+                    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE LOWER(TABLE_NAME) IN ('ext_notice', 'ext_notice_receipt', 'ext_notice_user_pref', 'flyway_schema_history_ext_notice')",
                     Integer.class
             );
             Integer menuSeedCount = jdbc.queryForObject(
@@ -148,14 +154,14 @@ class ExtNoticeLifecycleAndFlywayIntegrationTest {
 
             JdbcTemplate jdbc = ctx.getBean(JdbcTemplate.class);
             Integer extTableCount = jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE LOWER(TABLE_NAME) IN ('ext_notice', 'ext_notice_receipt', 'flyway_schema_history_ext_notice')",
+                    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE LOWER(TABLE_NAME) IN ('ext_notice', 'ext_notice_receipt', 'ext_notice_user_pref', 'flyway_schema_history_ext_notice')",
                     Integer.class
             );
             Integer seedCount = jdbc.queryForObject(
                     "SELECT COUNT(*) FROM sys_menu WHERE id BETWEEN 52000 AND 52006 AND platform_only = 0",
                     Integer.class
             );
-            assertThat(extTableCount).isEqualTo(3);
+            assertThat(extTableCount).isEqualTo(4);
             assertThat(seedCount).isEqualTo(7);
 
             MockMvc mockMvc = buildMockMvc(ctx);
@@ -188,6 +194,21 @@ class ExtNoticeLifecycleAndFlywayIntegrationTest {
                                     "level", "NORMAL",
                                     "targetType", "ALL",
                                     "bizUrl", "//evil.example.com",
+                                    "publishAction", "DRAFT"
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(111005));
+
+            mockMvc.perform(post("/admin/ext/notice")
+                            .header("satoken-admin", superToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of(
+                                    "title", "非法查询串拦截测试",
+                                    "content", "正文",
+                                    "noticeType", "ANNOUNCEMENT",
+                                    "level", "NORMAL",
+                                    "targetType", "ALL",
+                                    "bizUrl", "/ext/task-center?payload=<script>",
                                     "publishAction", "DRAFT"
                             ))))
                     .andExpect(status().isOk())
@@ -377,7 +398,7 @@ class ExtNoticeLifecycleAndFlywayIntegrationTest {
                 assertThat(overflowNotice.getFailReason()).contains("上限");
             });
 
-            // 6. 内部 NoticeSendService 与 NoticeChannelSender SPI 事务后派发验证
+            // 6. 内部 NoticeSendService（带安全深链查询串）与 NoticeChannelSender SPI 事务后派发验证
             RecordingChannelSender spySender = ctx.getBean(RecordingChannelSender.class);
             NoticeSendService sendService = ctx.getBean(NoticeSendService.class);
             assertThat(sendService.isAvailable()).isTrue();
@@ -387,15 +408,38 @@ class ExtNoticeLifecycleAndFlywayIntegrationTest {
                     .content("请处理您的待办工单")
                     .targetType(NoticeTargetTypeEnum.USER.getCode())
                     .targetIds(List.of(9630L))
-                    .bizUrl("/system/user")
+                    .bizUrl("/ext/workflow/workbench?tab=todo&instanceId=1&taskId=2")
                     .build());
             assertThat(internalNoticeId).isNotNull();
             waitUntilSpiDispatched(spySender, internalNoticeId);
             assertThat(spySender.getDispatched()).anySatisfy(ctxItem -> {
                 assertThat(ctxItem.getNoticeId()).isEqualTo(internalNoticeId);
                 assertThat(ctxItem.getNoticeType()).isEqualTo(NoticeTypeEnum.MESSAGE.getCode());
+                assertThat(ctxItem.getBizUrl()).isEqualTo("/ext/workflow/workbench?tab=todo&instanceId=1&taskId=2");
                 assertThat(ctxItem.getRecipientUserIds()).containsExactly(9630L);
             });
+
+            // 7. 通知全局检索提供者（NOTICE）：锁定 ownerTenantId 返回本人可见通知，超管观察态隔离外部租户
+            SolidGlobalSearchProvider noticeSearchProvider = ctx.getBeansOfType(SolidGlobalSearchProvider.class)
+                    .values().stream()
+                    .filter(p -> SolidGlobalSearchCategories.NOTICE.equals(p.getCategory()))
+                    .findFirst()
+                    .orElseThrow();
+            assertThat(noticeSearchProvider.isEnabledFor(new SolidGlobalSearchContext(
+                    tenantId, tenantId, 9630L, Set.of(), Set.of("notice")
+            ))).isTrue();
+            List<SolidGlobalSearchHit> memberHits = noticeSearchProvider.search(new SolidGlobalSearchQuery(
+                    tenantId, tenantId, 9630L, Set.of(), "审批提醒", 5
+            ));
+            assertThat(memberHits).anySatisfy(hit -> {
+                assertThat(hit.id()).isEqualTo(String.valueOf(internalNoticeId));
+                assertThat(hit.bizUrl()).isEqualTo("/ext/workflow/workbench?tab=todo&instanceId=1&taskId=2");
+            });
+            // 超管归属租户 0 观察租户 tenantId，不得跨租户检出 tenantId 内部通知
+            List<SolidGlobalSearchHit> superObserverHits = noticeSearchProvider.search(new SolidGlobalSearchQuery(
+                    0L, tenantId, superAdmin.getId(), Set.of("*:*:*"), "审批提醒", 5
+            ));
+            assertThat(superObserverHits).isEmpty();
         }
     }
 

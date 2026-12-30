@@ -9,14 +9,18 @@ import io.github.atengk.boot.realtime.properties.RealtimeProperties;
 import io.github.atengk.boot.realtime.sse.AtengSseController;
 import io.github.atengk.boot.realtime.template.RealtimeTemplate;
 import io.github.atengk.boot.realtime.websocket.AtengWebSocketHandler;
+import io.github.atengk.solid.common.event.DomainEventPublisher;
+import io.github.atengk.solid.common.event.UserDeletedEvent;
 import io.github.atengk.solid.ext.notice.entity.ExtNotice;
 import io.github.atengk.solid.ext.notice.entity.ExtNoticeReceipt;
+import io.github.atengk.solid.ext.notice.entity.ExtNoticeUserPref;
 import io.github.atengk.solid.ext.notice.enums.NoticeLevelEnum;
 import io.github.atengk.solid.ext.notice.enums.NoticeStatusEnum;
 import io.github.atengk.solid.ext.notice.enums.NoticeTargetTypeEnum;
 import io.github.atengk.solid.ext.notice.enums.NoticeTypeEnum;
 import io.github.atengk.solid.ext.notice.mapper.ExtNoticeMapper;
 import io.github.atengk.solid.ext.notice.mapper.ExtNoticeReceiptMapper;
+import io.github.atengk.solid.ext.notice.mapper.ExtNoticeUserPrefMapper;
 import io.github.atengk.solid.ext.notice.spi.SseNoticeChannelSender;
 import io.github.atengk.solid.system.entity.SysUser;
 import io.github.atengk.solid.system.mapper.SysRoleMapper;
@@ -45,6 +49,8 @@ import org.springframework.web.context.WebApplicationContext;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -201,7 +207,7 @@ class ExtNoticeInboxAndSseIntegrationTest {
             ));
 
             // 调整用户A createTime 为 1 小时前，便于精确验证 ALL 历史公告时间下界
-            LocalDateTime userCreateBoundary = LocalDateTime.now().minusHours(1);
+            LocalDateTime userCreateBoundary = LocalDateTime.now().minusHours(1).truncatedTo(ChronoUnit.SECONDS);
             SysUserMapper sysUserMapper = ctx.getBean(SysUserMapper.class);
             TenantContextHolder.runWithTenant(tenantAId, () -> {
                 SysUser updateUser = new SysUser();
@@ -218,8 +224,8 @@ class ExtNoticeInboxAndSseIntegrationTest {
             ExtNoticeMapper noticeMapper = ctx.getBean(ExtNoticeMapper.class);
             ExtNoticeReceiptMapper receiptMapper = ctx.getBean(ExtNoticeReceiptMapper.class);
             Long oldAllId = insertAllNotice(noticeMapper, tenantAId, "入职前历史公告", NoticeStatusEnum.PUBLISHED, userCreateBoundary.minusDays(2));
-            Long newAllId = insertAllNotice(noticeMapper, tenantAId, "入职后全员公告", NoticeStatusEnum.PUBLISHED, LocalDateTime.now().minusMinutes(5));
-            Long revokedAllId = insertAllNotice(noticeMapper, tenantAId, "已撤回全员公告", NoticeStatusEnum.REVOKED, LocalDateTime.now().minusMinutes(2));
+            Long newAllId = insertAllNotice(noticeMapper, tenantAId, "入职后全员公告", NoticeStatusEnum.PUBLISHED, LocalDateTime.now().minusMinutes(5).truncatedTo(ChronoUnit.SECONDS));
+            Long revokedAllId = insertAllNotice(noticeMapper, tenantAId, "已撤回全员公告", NoticeStatusEnum.REVOKED, LocalDateTime.now().minusMinutes(2).truncatedTo(ChronoUnit.SECONDS));
 
             // 通过管理端在租户 A 发布一条定向给用户 A 的站内信
             MvcResult msgRes = mockMvc.perform(post("/admin/ext/notice")
@@ -313,6 +319,143 @@ class ExtNoticeInboxAndSseIntegrationTest {
             mockMvc.perform(get("/admin/ext/notice/" + newAllId).header("satoken-admin", tokenA))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.readCount").value(1));
+
+            // 6.1 增量游标同步 GET /inbox/sync：非法游标 111010、元组升序续拉、包含真实 isRead/isHidden 态与观察态隔离
+            mockMvc.perform(get("/admin/ext/notice/inbox/sync")
+                            .param("afterNoticeId", String.valueOf(newAllId))
+                            .header("satoken-admin", tokenA))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(111010));
+            mockMvc.perform(get("/admin/ext/notice/inbox/sync")
+                            .param("limit", "0")
+                            .header("satoken-admin", tokenA))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(111010));
+            mockMvc.perform(get("/admin/ext/notice/inbox/sync")
+                            .header("satoken-admin", tokenB))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(403));
+            mockMvc.perform(get("/admin/ext/notice/inbox/sync")
+                            .header("satoken-admin", superToken)
+                            .header("X-Tenant-Id", String.valueOf(tenantAId)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.items.length()").value(0))
+                    .andExpect(jsonPath("$.data.hasMore").value(false));
+
+            // 按 limit=1 首次同步：应先返回最早的 newAllId（已读、未隐藏），hasMore=true
+            MvcResult syncPage1 = mockMvc.perform(get("/admin/ext/notice/inbox/sync")
+                            .param("limit", "1")
+                            .header("satoken-admin", tokenA))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.items.length()").value(1))
+                    .andExpect(jsonPath("$.data.items[0].id").value(String.valueOf(newAllId)))
+                    .andExpect(jsonPath("$.data.items[0].isRead").value(1))
+                    .andExpect(jsonPath("$.data.items[0].isHidden").value(0))
+                    .andExpect(jsonPath("$.data.hasMore").value(true))
+                    .andReturn();
+            JsonNode sync1Data = mapper.readTree(syncPage1.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                    .path("data");
+            String nextSince = sync1Data.path("nextSincePublishTime").asText();
+            String nextAfterId = sync1Data.path("nextAfterNoticeId").asText();
+
+            // 携带上一批游标续拉：返回已隐藏但未读的 msgId（真实 isHidden=1, isRead=0），hasMore=false
+            mockMvc.perform(get("/admin/ext/notice/inbox/sync")
+                            .param("sincePublishTime", nextSince)
+                            .param("afterNoticeId", nextAfterId)
+                            .param("limit", "10")
+                            .header("satoken-admin", tokenA))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.items.length()").value(1))
+                    .andExpect(jsonPath("$.data.items[0].id").value(String.valueOf(msgId)))
+                    .andExpect(jsonPath("$.data.items[0].isRead").value(0))
+                    .andExpect(jsonPath("$.data.items[0].isHidden").value(1))
+                    .andExpect(jsonPath("$.data.hasMore").value(false));
+
+            // inbox/page 增量 sincePublishTime 过滤兼容校验
+            String futureCursor = LocalDateTime.now().plusMinutes(10)
+                    .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+            mockMvc.perform(get("/admin/ext/notice/inbox/page")
+                            .param("sincePublishTime", futureCursor)
+                            .header("satoken-admin", tokenA))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.total").value(0));
+
+            // 6.2 跨端免打扰偏好 GET/PUT /preferences：默认值、111011 校验、归属租户锁定与 UserDeletedEvent 自动清理
+            mockMvc.perform(get("/admin/ext/notice/preferences").header("satoken-admin", tokenB))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(403));
+
+            mockMvc.perform(get("/admin/ext/notice/preferences").header("satoken-admin", tokenA))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.dndEnabled").value(false))
+                    .andExpect(jsonPath("$.data.allowUrgentBreakthrough").value(true))
+                    .andExpect(jsonPath("$.data.mutedTypes.length()").value(0));
+
+            mockMvc.perform(put("/admin/ext/notice/preferences")
+                            .header("satoken-admin", tokenA)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of(
+                                    "dndEnabled", true,
+                                    "dndStartTime", "25:99",
+                                    "dndEndTime", "08:00"
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(111011));
+
+            mockMvc.perform(put("/admin/ext/notice/preferences")
+                            .header("satoken-admin", tokenA)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of(
+                                    "dndEnabled", true,
+                                    "dndStartTime", "22:00",
+                                    "dndEndTime", "08:00",
+                                    "mutedTypes", List.of("ANNOUNCEMENT"),
+                                    "allowUrgentBreakthrough", true
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.dndEnabled").value(true))
+                    .andExpect(jsonPath("$.data.dndStartTime").value("22:00"))
+                    .andExpect(jsonPath("$.data.dndEndTime").value("08:00"))
+                    .andExpect(jsonPath("$.data.mutedTypes[0]").value("ANNOUNCEMENT"))
+                    .andExpect(jsonPath("$.data.allowUrgentBreakthrough").value(true));
+
+            // 超管跨租户观察态保存偏好仍写入归属租户 0，不影响租户 A 的用户偏好
+            mockMvc.perform(put("/admin/ext/notice/preferences")
+                            .header("satoken-admin", superToken)
+                            .header("X-Tenant-Id", String.valueOf(tenantAId))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of(
+                                    "dndEnabled", true,
+                                    "allowUrgentBreakthrough", false
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.allowUrgentBreakthrough").value(false));
+
+            ExtNoticeUserPrefMapper prefMapper = ctx.getBean(ExtNoticeUserPrefMapper.class);
+            Long superPrefInTenantA = TenantContextHolder.runWithTenant(tenantAId, () ->
+                    prefMapper.selectCount(com.baomidou.mybatisplus.core.toolkit.Wrappers.<ExtNoticeUserPref>lambdaQuery()
+                            .eq(ExtNoticeUserPref::getTenantId, tenantAId)
+                            .eq(ExtNoticeUserPref::getUserId, 9730L))
+            );
+            assertThat(superPrefInTenantA).isEqualTo(1L);
+
+            // 触发用户删除事件后自动物理清理租户 A 用户 9730 的免打扰偏好
+            ctx.getBean(DomainEventPublisher.class).publish(UserDeletedEvent.builder()
+                    .tenantId(tenantAId)
+                    .userIds(List.of(9730L))
+                    .build());
+            Long prefAfterDelete = TenantContextHolder.runWithTenant(tenantAId, () ->
+                    prefMapper.selectCount(com.baomidou.mybatisplus.core.toolkit.Wrappers.<ExtNoticeUserPref>lambdaQuery()
+                            .eq(ExtNoticeUserPref::getTenantId, tenantAId)
+                            .eq(ExtNoticeUserPref::getUserId, 9730L))
+            );
+            assertThat(prefAfterDelete).isZero();
 
             // 7. SSE 防参数伪造 + 正常建连 + 接收新通知投递 + 注销精确断连
             mockMvc.perform(get("/admin/ext/notice/stream")

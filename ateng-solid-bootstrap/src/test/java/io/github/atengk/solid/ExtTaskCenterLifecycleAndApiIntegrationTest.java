@@ -11,11 +11,15 @@ import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
 import io.github.atengk.boot.mybatisplus.context.DataPermissionContextHolder;
 import io.github.atengk.boot.mybatisplus.handler.EncryptTypeHandler;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.common.spi.notice.NoticeSendService;
 import io.github.atengk.solid.common.spi.task.AsyncTaskCommitMode;
 import io.github.atengk.solid.common.spi.task.AsyncTaskType;
 import io.github.atengk.solid.common.spi.task.SolidAsyncTaskContext;
 import io.github.atengk.solid.common.spi.task.SolidAsyncTaskHandler;
 import io.github.atengk.solid.common.spi.task.SolidAsyncTaskSubmitter;
+import io.github.atengk.solid.ext.notice.entity.ExtNotice;
+import io.github.atengk.solid.ext.notice.mapper.ExtNoticeMapper;
+import io.github.atengk.solid.ext.notice.service.ExtNoticeManageService;
 import io.github.atengk.solid.ext.taskcenter.autoconfigure.ExtTaskCenterAutoConfiguration;
 import io.github.atengk.solid.ext.taskcenter.enums.ExtTaskCenterResultCode;
 import io.github.atengk.solid.ext.taskcenter.properties.SolidExtTaskCenterProperties;
@@ -445,6 +449,195 @@ class ExtTaskCenterLifecycleAndApiIntegrationTest {
         }
     }
 
+    @ParameterizedTest(name = "任务终态真实穿透 ext-notice 双库模式：{0}")
+    @ValueSource(strings = {"MySQL", "PostgreSQL"})
+    @DisplayName("TaskNoticeBridgeListener 真实穿透 ExtNoticeManageService：非取消三态落库、取消不发信与超管观察态回流租户 0")
+    void shouldBridgeTaskTerminalStatesToRealExtNoticeAcrossDialects(String mode) throws Exception {
+        String dbUrl = "jdbc:h2:mem:ext_task_notice_bridge_" + mode.toLowerCase() + "_" + System.nanoTime()
+                + ";MODE=" + mode + ";DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
+        try (ConfigurableApplicationContext ctx = startContext(dbUrl, true, true, true, storageTempDir)) {
+            NoticeSendService realNoticeSendService = ctx.getBean(NoticeSendService.class);
+            assertThat(realNoticeSendService).isInstanceOf(ExtNoticeManageService.class);
+            assertThat(realNoticeSendService.isAvailable()).isTrue();
+
+            Spec4TestFixtures.TenantMappers mappers = new Spec4TestFixtures.TenantMappers(
+                    ctx.getBean(SysTenantPackageMapper.class),
+                    ctx.getBean(SysTenantPackageMenuMapper.class),
+                    ctx.getBean(SysTenantMapper.class),
+                    ctx.getBean(SysRoleMapper.class),
+                    ctx.getBean(SysRoleMenuMapper.class),
+                    ctx.getBean(SysUserMapper.class),
+                    ctx.getBean(SysUserRoleMapper.class)
+            );
+            long tenantId = 9950L;
+            Spec4TestFixtures.seedTenantWithUser(
+                    mappers,
+                    new Spec4TestFixtures.TenantSeed(
+                            9951L, "任务与通知联合套餐", tenantId, "T9950", "任务通知桥测试租户",
+                            9952L, "普通任务成员", "task_notice_user", 9953L,
+                            "task_notice_u", "通知桥用户", "Ateng@9950",
+                            List.of(1000L, 2000L, 52000L, 52001L, 58000L, 58001L)
+                    )
+            );
+
+            MockMvc mockMvc = buildMockMvc(ctx);
+            ObjectMapper mapper = ctx.getBean(ObjectMapper.class);
+            String userToken = Spec4TestFixtures.loginAndGetToken(mockMvc, mapper, "T9950", "task_notice_u", "Ateng@9950");
+            String superToken = Spec4TestFixtures.loginAsSuperAdmin(mockMvc, mapper);
+            ExtNoticeMapper noticeMapper = ctx.getBean(ExtNoticeMapper.class);
+
+            // 1. SUCCESS 终态 -> 真实落库 NORMAL 站内信，bizUrl="/ext/task-center?taskId=..."
+            long successTaskId = submitTask(mockMvc, mapper, userToken, null, "stub_readonly_export", "桥接成功导出");
+            waitForTerminalStatus(mockMvc, mapper, userToken, successTaskId, "SUCCESS");
+            ExtNotice successNotice = waitUntilNoticeByBizUrl(noticeMapper, tenantId, "/ext/task-center?taskId=" + successTaskId);
+            assertThat(successNotice).isNotNull();
+            assertThat(successNotice.getStatus()).isEqualTo("PUBLISHED");
+            assertThat(successNotice.getLevel()).isEqualTo("NORMAL");
+            assertThat(successNotice.getPublishTime()).isNotNull();
+
+            // 2. PARTIAL_SUCCESS 终态 -> 真实落库 NORMAL 站内信
+            long partialTaskId = submitTask(mockMvc, mapper, userToken, null, "stub_partial_success_batch", "桥接部分成功导入");
+            waitForTerminalStatus(mockMvc, mapper, userToken, partialTaskId, "PARTIAL_SUCCESS");
+            ExtNotice partialNotice = waitUntilNoticeByBizUrl(noticeMapper, tenantId, "/ext/task-center?taskId=" + partialTaskId);
+            assertThat(partialNotice).isNotNull();
+            assertThat(partialNotice.getStatus()).isEqualTo("PUBLISHED");
+            assertThat(partialNotice.getLevel()).isEqualTo("NORMAL");
+
+            // 3. FAILED 终态 -> 真实落库 IMPORTANT 站内信
+            long failedTaskId = submitTask(mockMvc, mapper, userToken, null, "stub_failing_export", "桥接失败导出");
+            waitForTerminalStatus(mockMvc, mapper, userToken, failedTaskId, "FAILED");
+            ExtNotice failedNotice = waitUntilNoticeByBizUrl(noticeMapper, tenantId, "/ext/task-center?taskId=" + failedTaskId);
+            assertThat(failedNotice).isNotNull();
+            assertThat(failedNotice.getStatus()).isEqualTo("PUBLISHED");
+            assertThat(failedNotice.getLevel()).isEqualTo("IMPORTANT");
+            assertThat(failedNotice.getContent()).contains("模拟导出异常");
+
+            // 4. CANCELLED 终态 -> 明确跳过不发站内信
+            StubTaskControllerLatch latch = ctx.getBean(StubTaskControllerLatch.class);
+            latch.armBlockingMode();
+            long cancelledTaskId;
+            try {
+                cancelledTaskId = submitTask(mockMvc, mapper, userToken, null, "stub_blocking_export", "桥接取消导出");
+                latch.awaitFirstEntered();
+                mockMvc.perform(post("/admin/ext/task-center/my/tasks/" + cancelledTaskId + "/cancel")
+                                .header(ADMIN_TOKEN_HEADER, userToken))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.code").value(200));
+                waitForTerminalStatus(mockMvc, mapper, userToken, cancelledTaskId, "CANCELLED");
+            } finally {
+                latch.releaseAll();
+            }
+            ExtNotice cancelledNotice = findNoticeByBizUrl(noticeMapper, tenantId, "/ext/task-center?taskId=" + cancelledTaskId);
+            assertThat(cancelledNotice).isNull();
+
+            // 5. 平台超管携带 X-Tenant-Id 观察态提交任务 -> 任务在 tenantId，站内信精准回流至归属租户 0 收件箱
+            long observerTaskId = submitTask(mockMvc, mapper, superToken, String.valueOf(tenantId), "stub_readonly_export", "超管观察态导出");
+            waitForTerminalStatusWithTenant(mockMvc, mapper, superToken, String.valueOf(tenantId), observerTaskId, "SUCCESS");
+
+            String observerBizUrl = "/ext/task-center?taskId=" + observerTaskId;
+            ExtNotice superOwnerNotice = waitUntilNoticeByBizUrl(noticeMapper, 0L, observerBizUrl);
+            assertThat(superOwnerNotice).isNotNull();
+            assertThat(superOwnerNotice.getTenantId()).isEqualTo(0L);
+            assertThat(superOwnerNotice.getStatus()).isEqualTo("PUBLISHED");
+            assertThat(findNoticeByBizUrl(noticeMapper, tenantId, observerBizUrl)).isNull();
+
+            // 校验超管收件箱接口（即使携带观察态 X-Tenant-Id）可见该条归属租户 0 通知
+            long deadline = System.currentTimeMillis() + 5000L;
+            boolean foundInSuperInbox = false;
+            while (System.currentTimeMillis() < deadline) {
+                MvcResult inboxRes = mockMvc.perform(get("/admin/ext/notice/inbox/page")
+                                .header(ADMIN_TOKEN_HEADER, superToken)
+                                .header("X-Tenant-Id", String.valueOf(tenantId)))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.code").value(200))
+                        .andReturn();
+                String body = inboxRes.getResponse().getContentAsString(StandardCharsets.UTF_8);
+                if (body.contains(observerBizUrl)) {
+                    foundInSuperInbox = true;
+                    break;
+                }
+                Thread.sleep(50L);
+            }
+            assertThat(foundInSuperInbox).isTrue();
+        }
+    }
+
+    private static long submitTask(
+            MockMvc mockMvc,
+            ObjectMapper mapper,
+            String token,
+            String tenantHeader,
+            String taskCode,
+            String taskName
+    ) throws Exception {
+        var req = post("/admin/ext/task-center/my/tasks")
+                .header(ADMIN_TOKEN_HEADER, token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of(
+                        "taskCode", taskCode,
+                        "taskName", taskName
+                )));
+        if (StringUtils.hasText(tenantHeader)) {
+            req.header("X-Tenant-Id", tenantHeader);
+        }
+        String body = mockMvc.perform(req)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return Long.parseLong(mapper.readTree(body).path("data").path("taskId").asText());
+    }
+
+    private static void waitForTerminalStatusWithTenant(
+            MockMvc mockMvc,
+            ObjectMapper mapper,
+            String token,
+            String tenantHeader,
+            long taskId,
+            String expectedStatus
+    ) throws Exception {
+        long deadline = System.currentTimeMillis() + 8000L;
+        String lastStatus = "";
+        while (System.currentTimeMillis() < deadline) {
+            MvcResult res = mockMvc.perform(get("/admin/ext/task-center/my/tasks/" + taskId)
+                            .header(ADMIN_TOKEN_HEADER, token)
+                            .header("X-Tenant-Id", tenantHeader))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andReturn();
+            lastStatus = mapper.readTree(res.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                    .path("data").path("status").asText();
+            if (expectedStatus.equals(lastStatus)) {
+                return;
+            }
+            Thread.sleep(40L);
+        }
+        throw new AssertionError("等待观察态任务进入期望终态超时: taskId=" + taskId + ", lastStatus=" + lastStatus);
+    }
+
+    private static ExtNotice waitUntilNoticeByBizUrl(
+            ExtNoticeMapper noticeMapper,
+            long tenantId,
+            String bizUrl
+    ) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 5000L;
+        while (System.currentTimeMillis() < deadline) {
+            ExtNotice found = findNoticeByBizUrl(noticeMapper, tenantId, bizUrl);
+            if (found != null) {
+                return found;
+            }
+            Thread.sleep(40L);
+        }
+        return null;
+    }
+
+    private static ExtNotice findNoticeByBizUrl(ExtNoticeMapper noticeMapper, long tenantId, String bizUrl) {
+        return TenantContextHolder.runWithTenant(tenantId, () -> noticeMapper.selectOne(
+                com.baomidou.mybatisplus.core.toolkit.Wrappers.<ExtNotice>lambdaQuery()
+                        .eq(ExtNotice::getTenantId, tenantId)
+                        .eq(ExtNotice::getBizUrl, bizUrl)
+        ));
+    }
+
     private static void waitForTerminalStatus(
             MockMvc mockMvc,
             ObjectMapper mapper,
@@ -549,6 +742,16 @@ class ExtTaskCenterLifecycleAndApiIntegrationTest {
             boolean multiTenant,
             Path storageDir
     ) {
+        return startContext(dbUrl, enabled, false, multiTenant, storageDir);
+    }
+
+    private static ConfigurableApplicationContext startContext(
+            String dbUrl,
+            boolean enabled,
+            boolean noticeEnabled,
+            boolean multiTenant,
+            Path storageDir
+    ) {
         return new SpringApplicationBuilder(SolidApplication.class, StubTaskCenterHandlersConfig.class)
                 .run(
                         "--spring.profiles.active=test",
@@ -563,6 +766,8 @@ class ExtTaskCenterLifecycleAndApiIntegrationTest {
                         "--ateng.boot.mybatis-plus.tenant.enabled=" + multiTenant,
                         "--ateng.solid.ext.task-center.enabled=" + enabled,
                         "--ateng.solid.ext.task-center.max-node-concurrency=1",
+                        "--ateng.solid.ext.notice.enabled=" + noticeEnabled,
+                        "--ateng.solid.ext.notice.schedule-poll-interval=1h",
                         "--ateng.boot.storage.enabled=true",
                         "--ateng.boot.storage.type=local",
                         "--ateng.boot.storage.local.base-path=" + storageDir.toAbsolutePath()
@@ -761,6 +966,77 @@ class ExtTaskCenterLifecycleAndApiIntegrationTest {
                         }
                         break;
                     }
+                }
+            };
+        }
+
+        @Bean
+        SolidAsyncTaskHandler stubPartialSuccessBatchHandler() {
+            return new SolidAsyncTaskHandler() {
+                @Override
+                public String getTaskCode() {
+                    return "stub_partial_success_batch";
+                }
+
+                @Override
+                public String getDisplayName() {
+                    return "测试部分成功批处理";
+                }
+
+                @Override
+                public AsyncTaskType getTaskType() {
+                    return AsyncTaskType.IMPORT;
+                }
+
+                @Override
+                public AsyncTaskCommitMode getCommitMode() {
+                    return AsyncTaskCommitMode.PARTIAL_COMMIT;
+                }
+
+                @Override
+                public String getRequiredPermission() {
+                    return "ext:task-center:list";
+                }
+
+                @Override
+                public void execute(SolidAsyncTaskContext context) {
+                    context.reportTotal(5L);
+                    context.reportProgress(5L, 3L, 2L, "部分成功完成");
+                }
+            };
+        }
+
+        @Bean
+        SolidAsyncTaskHandler stubFailingExportHandler() {
+            return new SolidAsyncTaskHandler() {
+                @Override
+                public String getTaskCode() {
+                    return "stub_failing_export";
+                }
+
+                @Override
+                public String getDisplayName() {
+                    return "测试失败导出";
+                }
+
+                @Override
+                public AsyncTaskType getTaskType() {
+                    return AsyncTaskType.EXPORT;
+                }
+
+                @Override
+                public AsyncTaskCommitMode getCommitMode() {
+                    return AsyncTaskCommitMode.READ_ONLY;
+                }
+
+                @Override
+                public String getRequiredPermission() {
+                    return "ext:task-center:list";
+                }
+
+                @Override
+                public void execute(SolidAsyncTaskContext context) {
+                    throw new IllegalStateException("模拟导出异常");
                 }
             };
         }

@@ -9,6 +9,7 @@ import io.github.atengk.solid.common.event.DomainEventPublisher;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
 import io.github.atengk.solid.common.spi.extension.ExtensionFlywayConventions;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.common.spi.notice.NoticeSendService;
 import io.github.atengk.solid.common.spi.task.SolidAsyncTaskHandler;
 import io.github.atengk.solid.ext.taskcenter.controller.ManageTaskController;
 import io.github.atengk.solid.ext.taskcenter.controller.MyTaskController;
@@ -28,6 +29,7 @@ import io.github.atengk.solid.ext.taskcenter.engine.TaskDistributedLock;
 import io.github.atengk.solid.ext.taskcenter.engine.TaskHandlerRegistry;
 import io.github.atengk.solid.ext.taskcenter.engine.TaskProgressStore;
 import io.github.atengk.solid.ext.taskcenter.guard.ExtTaskCenterProdFailFastGuard;
+import io.github.atengk.solid.ext.taskcenter.listener.TaskNoticeBridgeListener;
 import io.github.atengk.solid.ext.taskcenter.listener.TaskUserDeletedListener;
 import io.github.atengk.solid.ext.taskcenter.mapper.ExtAsyncTaskMapper;
 import io.github.atengk.solid.ext.taskcenter.properties.SolidExtTaskCenterProperties;
@@ -631,6 +633,22 @@ public class ExtTaskCenterAutoConfiguration {
                     executionEngine,
                     clockProvider.getIfAvailable(Clock::systemDefaultZone)
             );
+        }
+
+        /**
+         * 注册异步任务非取消终态向站内信中心桥接投递的事件监听器（零跨扩展强依赖）。
+         *
+         * @param properties                任务中心配置
+         * @param noticeSendServiceProvider 站内通知投递 SPI 提供器
+         * @return {@link TaskNoticeBridgeListener}
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public TaskNoticeBridgeListener taskNoticeBridgeListener(
+                SolidExtTaskCenterProperties properties,
+                ObjectProvider<NoticeSendService> noticeSendServiceProvider
+        ) {
+            return new TaskNoticeBridgeListener(properties, noticeSendServiceProvider);
         }
 
         /**

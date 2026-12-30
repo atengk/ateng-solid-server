@@ -169,6 +169,7 @@ public class TaskOrphanRecoveryScheduler {
     private void publishRecoveryFinishedEvent(ExtAsyncTask task, String errorMessage, LocalDateTime now) {
         executionEngine.publishFinishedEventSafely(AsyncTaskFinishedEvent.builder()
                 .tenantId(task.getTenantId())
+                .operatorOwnerTenantId(task.getOperatorOwnerTenantId())
                 .traceId(task.getTraceId())
                 .taskId(task.getId())
                 .operatorUserId(task.getOperatorUserId())

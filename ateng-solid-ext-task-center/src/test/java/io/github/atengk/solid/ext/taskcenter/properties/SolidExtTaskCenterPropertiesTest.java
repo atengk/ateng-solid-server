@@ -26,6 +26,7 @@ class SolidExtTaskCenterPropertiesTest {
         assertThatCode(props::afterPropertiesSet).doesNotThrowAnyException();
 
         assertThat(props.isEnabled()).isFalse();
+        assertThat(props.isNotifyEnabled()).isTrue();
         assertThat(props.getUploadMode()).isEqualTo(TaskUploadMode.AUTO);
         assertThat(props.getMaxFileSize()).isEqualTo(DataSize.ofMegabytes(50));
         assertThat(props.getPresignedSingleThreshold()).isEqualTo(DataSize.ofMegabytes(20));

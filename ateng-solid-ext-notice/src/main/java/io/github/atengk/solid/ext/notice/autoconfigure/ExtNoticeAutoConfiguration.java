@@ -11,11 +11,15 @@ import io.github.atengk.solid.ext.notice.controller.ExtNoticeController;
 import io.github.atengk.solid.ext.notice.controller.ExtNoticeInboxController;
 import io.github.atengk.solid.ext.notice.interceptor.ExtNoticeSseGuardInterceptor;
 import io.github.atengk.solid.ext.notice.job.ExtNoticeScheduleJob;
+import io.github.atengk.solid.ext.notice.listener.ExtNoticeUserDeletedListener;
 import io.github.atengk.solid.ext.notice.mapper.ExtNoticeMapper;
 import io.github.atengk.solid.ext.notice.mapper.ExtNoticeReceiptMapper;
+import io.github.atengk.solid.ext.notice.mapper.ExtNoticeUserPrefMapper;
 import io.github.atengk.solid.ext.notice.properties.SolidExtNoticeProperties;
+import io.github.atengk.solid.ext.notice.search.ExtNoticeGlobalSearchProvider;
 import io.github.atengk.solid.ext.notice.service.ExtNoticeInboxService;
 import io.github.atengk.solid.ext.notice.service.ExtNoticeManageService;
+import io.github.atengk.solid.ext.notice.service.ExtNoticePreferenceService;
 import io.github.atengk.solid.ext.notice.spi.NoticeChannelSender;
 import io.github.atengk.solid.ext.notice.spi.SseNoticeChannelSender;
 import io.github.atengk.solid.ext.notice.support.ExtNoticePersonalAccessSupport;
@@ -333,6 +337,54 @@ public class ExtNoticeAutoConfiguration {
                 ExtNoticeManageService extNoticeManageService
         ) {
             return new ExtNoticeScheduleJob(extNoticeMapper, extNoticeManageService);
+        }
+
+        /**
+         * 注册跨端通知免打扰偏好管理服务。
+         *
+         * @param userPrefMapper        免打扰偏好持久层
+         * @param personalAccessSupport 归属租户访问裁决支持
+         * @return 跨端免打扰偏好服务
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public ExtNoticePreferenceService extNoticePreferenceService(
+                ExtNoticeUserPrefMapper userPrefMapper,
+                ExtNoticePersonalAccessSupport personalAccessSupport
+        ) {
+            return new ExtNoticePreferenceService(userPrefMapper, personalAccessSupport);
+        }
+
+        /**
+         * 注册员工逻辑删除联动清理跨端通知免打扰偏好监听器。
+         *
+         * @param preferenceService 跨端免打扰偏好服务
+         * @return 用户删除监听器
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public ExtNoticeUserDeletedListener extNoticeUserDeletedListener(
+                ExtNoticePreferenceService preferenceService
+        ) {
+            return new ExtNoticeUserDeletedListener(preferenceService);
+        }
+
+        /**
+         * 注册通知中心跨扩展全局聚合检索提供者（类别 {@code NOTICE}）。
+         *
+         * @param extNoticeMapper       通知主表持久层
+         * @param personalAccessSupport 归属租户访问裁决支持
+         * @param remoteUserService     用户基础档案远程契约
+         * @return 全局检索提供者
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public ExtNoticeGlobalSearchProvider extNoticeGlobalSearchProvider(
+                ExtNoticeMapper extNoticeMapper,
+                ExtNoticePersonalAccessSupport personalAccessSupport,
+                RemoteUserService remoteUserService
+        ) {
+            return new ExtNoticeGlobalSearchProvider(extNoticeMapper, personalAccessSupport, remoteUserService);
         }
 
     }

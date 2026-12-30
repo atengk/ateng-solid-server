@@ -521,6 +521,7 @@ public class AsyncTaskExecutionEngine implements SmartLifecycle {
         if (updated > 0) {
             publishFinishedEventSafely(AsyncTaskFinishedEvent.builder()
                     .tenantId(task.getTenantId())
+                    .operatorOwnerTenantId(task.getOperatorOwnerTenantId())
                     .traceId(task.getTraceId())
                     .taskId(taskId)
                     .operatorUserId(task.getOperatorUserId())
@@ -616,6 +617,7 @@ public class AsyncTaskExecutionEngine implements SmartLifecycle {
         if (updated > 0) {
             publishFinishedEventSafely(AsyncTaskFinishedEvent.builder()
                     .tenantId(task.getTenantId())
+                    .operatorOwnerTenantId(task.getOperatorOwnerTenantId())
                     .traceId(task.getTraceId())
                     .taskId(task.getId())
                     .operatorUserId(task.getOperatorUserId())
@@ -651,6 +653,7 @@ public class AsyncTaskExecutionEngine implements SmartLifecycle {
         if (updated > 0) {
             publishFinishedEventSafely(AsyncTaskFinishedEvent.builder()
                     .tenantId(task.getTenantId())
+                    .operatorOwnerTenantId(task.getOperatorOwnerTenantId())
                     .traceId(task.getTraceId())
                     .taskId(task.getId())
                     .operatorUserId(task.getOperatorUserId())
@@ -740,6 +743,7 @@ public class AsyncTaskExecutionEngine implements SmartLifecycle {
             if (updated > 0) {
                 publishFinishedEventSafely(AsyncTaskFinishedEvent.builder()
                         .tenantId(task.getTenantId())
+                        .operatorOwnerTenantId(task.getOperatorOwnerTenantId())
                         .traceId(task.getTraceId())
                         .taskId(task.getId())
                         .operatorUserId(task.getOperatorUserId())

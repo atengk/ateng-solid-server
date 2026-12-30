@@ -31,6 +31,11 @@ public class SolidExtTaskCenterProperties implements InitializingBean {
     private boolean enabled = false;
 
     /**
+     * 异步任务进入非取消终态（SUCCESS / PARTIAL_SUCCESS / FAILED）后是否自动桥接发送站内信通知（默认 true）
+     */
+    private boolean notifyEnabled = true;
+
+    /**
      * 上传模式裁决策略（默认 AUTO，可选 SERVER_PROXY）
      */
     private TaskUploadMode uploadMode = TaskUploadMode.AUTO;

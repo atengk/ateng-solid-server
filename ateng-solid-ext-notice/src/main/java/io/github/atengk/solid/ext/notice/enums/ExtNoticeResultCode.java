@@ -5,7 +5,7 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 
 /**
- * 通知公告与站内信扩展模块业务错误码枚举（专属分段：111001 ~ 111009）。
+ * 通知公告与站内信扩展模块业务错误码枚举（专属分段：111001 ~ 111011）。
  *
  * @author Ateng
  * @since 2026-12-05
@@ -35,7 +35,7 @@ public enum ExtNoticeResultCode implements IResultCode {
     NOTICE_DELETE_BATCH_TOO_LARGE(111004, "单次批量删除通知数量超出上限"),
 
     /**
-     * 业务跳转路径不合法（仅允许单斜杠开头的纯站内相对路由，禁协议头、双斜杠、路径穿越或查询串）
+     * 业务跳转路径不合法（仅允许单斜杠开头的合法站内相对路由及可选安全字符白名单查询串）
      */
     NOTICE_BIZ_URL_INVALID(111005, "跳转路径仅允许以单斜杠开头的合法站内相对路由"),
 
@@ -57,7 +57,17 @@ public enum ExtNoticeResultCode implements IResultCode {
     /**
      * 实时通道未启用、主开关关闭或存在越权/非法身份覆盖请求
      */
-    NOTICE_REALTIME_FORBIDDEN(111009, "通知实时通道未启用或无权访问");
+    NOTICE_REALTIME_FORBIDDEN(111009, "通知实时通道未启用或无权访问"),
+
+    /**
+     * 收件箱增量同步游标或条数参数不合法（如缺失 sincePublishTime 却单传 afterNoticeId）
+     */
+    NOTICE_SYNC_CURSOR_INVALID(111010, "通知增量同步游标参数不合法"),
+
+    /**
+     * 跨端免打扰偏好配置参数不合法（非法 HH:mm 时段或未知静音通知分类）
+     */
+    NOTICE_PREFERENCE_INVALID(111011, "通知免打扰偏好参数不合法");
 
     /**
      * 6 位唯一业务状态码

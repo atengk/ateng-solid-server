@@ -4,6 +4,9 @@ import io.github.atengk.boot.core.model.PageQuery;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
+import org.springframework.format.annotation.DateTimeFormat;
+
+import java.time.LocalDateTime;
 
 /**
  * 终端用户个人收件箱分页查询请求。
@@ -37,4 +40,10 @@ public class NoticeInboxQueryRequest extends PageQuery {
      * 可选已读筛选（0未读 1已读）
      */
     private Integer isRead;
+
+    /**
+     * 可选发布时间下界过滤（含，格式 {@code yyyy-MM-dd HH:mm:ss}）
+     */
+    @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    private LocalDateTime sincePublishTime;
 }

@@ -73,4 +73,9 @@ public class NoticeInboxVO implements Serializable {
      * 当前登录人首次已读时间
      */
     private LocalDateTime readTime;
+
+    /**
+     * 当前登录人是否已隐藏（0显示 1隐藏，供增量同步校准隐藏态）
+     */
+    private Integer isHidden;
 }
