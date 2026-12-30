@@ -91,6 +91,36 @@ public interface ExtWsSnippetMapper extends BaseMapper<ExtWsSnippet> {
     );
 
     /**
+     * 按标题或快捷触发词不区分大小写检索本人归属租户下未删文本片段（供全局聚合检索消费，已转义 LIKE 通配符）。
+     *
+     * @param tenantId         归属租户主键
+     * @param ownerUserId      员工主键
+     * @param lowerLikePattern 小写且经 {@code !} 转义的包含匹配模式
+     * @param limit            最大返回条数
+     * @return 按最近更新时间倒序排列的活跃片段列表
+     */
+    @Select("""
+            SELECT id, tenant_id, owner_user_id, client_uid, title, shortcut, category, use_count,
+                   client_updated_at, sync_seq, version, create_time, update_time
+            FROM ext_ws_snippet
+            WHERE tenant_id = #{tenantId}
+              AND owner_user_id = #{ownerUserId}
+              AND deleted = 0
+              AND (
+                  LOWER(title) LIKE #{lowerLikePattern} ESCAPE '!'
+                  OR (shortcut IS NOT NULL AND LOWER(shortcut) LIKE #{lowerLikePattern} ESCAPE '!')
+              )
+            ORDER BY update_time DESC, id DESC
+            LIMIT #{limit}
+            """)
+    List<ExtWsSnippet> searchActiveByTitleOrShortcut(
+            @Param("tenantId") Long tenantId,
+            @Param("ownerUserId") Long ownerUserId,
+            @Param("lowerLikePattern") String lowerLikePattern,
+            @Param("limit") int limit
+    );
+
+    /**
      * 原子更新活跃文本片段内容并推进同步游标与版本号。
      *
      * @return 受影响行数

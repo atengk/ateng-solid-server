@@ -4,14 +4,23 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.boot.core.context.UserContextHolder;
+import io.github.atengk.boot.core.util.PasswordUtil;
 import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
 import io.github.atengk.boot.mybatisplus.context.DataPermissionContextHolder;
+import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.common.event.DomainEventPublisher;
 import io.github.atengk.solid.common.event.UserDeletedEvent;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.common.spi.search.SolidGlobalSearchCategories;
+import io.github.atengk.solid.common.spi.search.SolidGlobalSearchHit;
+import io.github.atengk.solid.common.spi.search.SolidGlobalSearchProvider;
+import io.github.atengk.solid.common.spi.search.SolidGlobalSearchQuery;
 import io.github.atengk.solid.ext.workspace.request.WorkspaceSyncPullRequest;
 import io.github.atengk.solid.ext.workspace.request.WorkspaceSyncPushItemRequest;
 import io.github.atengk.solid.ext.workspace.request.WorkspaceSyncPushRequest;
+import io.github.atengk.solid.system.entity.SysDept;
+import io.github.atengk.solid.system.entity.SysUser;
+import io.github.atengk.solid.system.mapper.SysDeptMapper;
 import io.github.atengk.solid.system.mapper.SysRoleMapper;
 import io.github.atengk.solid.system.mapper.SysRoleMenuMapper;
 import io.github.atengk.solid.system.mapper.SysTenantMapper;
@@ -28,6 +37,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.MDC;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
@@ -36,7 +47,9 @@ import org.springframework.test.web.servlet.MvcResult;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -75,6 +88,10 @@ class ExtWorkspaceLifecycleAndApiIntegrationTest {
             assertThat(ctx.getBeansOfType(FlywayModuleRegistration.class))
                     .doesNotContainKey("extWorkspaceFlywayRegistration");
             assertThat(ctx.containsBean("workspaceSyncController")).isFalse();
+            assertThat(ctx.containsBean("workspaceDirectoryController")).isFalse();
+            assertThat(ctx.containsBean("workspaceGlobalSearchController")).isFalse();
+            assertThat(ctx.containsBean("workspaceColleagueGlobalSearchProvider")).isFalse();
+            assertThat(ctx.containsBean("workspacePersonalGlobalSearchProvider")).isFalse();
 
             JdbcTemplate jdbc = ctx.getBean(JdbcTemplate.class);
             Integer tableCount = jdbc.queryForObject(
@@ -448,6 +465,216 @@ class ExtWorkspaceLifecycleAndApiIntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("应打通脱敏同事通讯录与 6 源虚拟线程并发聚合检索，精准隔离权限与超管观察态并降级慢/故障提供者")
+    void shouldServeMaskedColleagueDirectoryAndSixSourceGlobalSearchWithDegradation() throws Exception {
+        String dbUrl = "jdbc:h2:mem:ext_workspace_search_" + System.nanoTime()
+                + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
+        List<String> extraArgs = List.of(
+                "--ateng.solid.ext.notice.enabled=true",
+                "--ateng.solid.ext.workflow.enabled=true",
+                "--ateng.solid.ext.file.enabled=true",
+                "--ateng.solid.ext.document.enabled=true",
+                "--ateng.solid.ext.workspace.search-provider-timeout=200ms"
+        );
+        try (ConfigurableApplicationContext ctx = startContextWithExtraConfig(
+                dbUrl, true, true, DegradingSearchProviderConfig.class, extraArgs.toArray(String[]::new)
+        )) {
+            // 1. 验证容器同台装配全部 6 类官方 SolidGlobalSearchProvider 且顺序符合规范
+            Map<String, Integer> providerOrders = new LinkedHashMap<>();
+            ctx.getBeansOfType(SolidGlobalSearchProvider.class).values()
+                    .forEach(p -> providerOrders.put(p.getCategory(), p.getOrder()));
+            assertThat(providerOrders)
+                    .containsEntry(SolidGlobalSearchCategories.COLLEAGUE, 5)
+                    .containsEntry(SolidGlobalSearchCategories.NOTICE, 10)
+                    .containsEntry(SolidGlobalSearchCategories.WORKFLOW, 20)
+                    .containsEntry(SolidGlobalSearchCategories.FILE, 30)
+                    .containsEntry(SolidGlobalSearchCategories.DOCUMENT, 40)
+                    .containsEntry(SolidGlobalSearchCategories.WORKSPACE, 50);
+
+            MockMvc mockMvc = Spec4TestFixtures.buildMockMvc(ctx);
+            ObjectMapper mapper = ctx.getBean(ObjectMapper.class);
+
+            // 2. 种子双租户（9910 与 9920）、部门及在职/停用同事（含加密手机号与邮箱）
+            Spec4TestFixtures.TenantMappers mappers = new Spec4TestFixtures.TenantMappers(
+                    ctx.getBean(SysTenantPackageMapper.class),
+                    ctx.getBean(SysTenantPackageMenuMapper.class),
+                    ctx.getBean(SysTenantMapper.class),
+                    ctx.getBean(SysRoleMapper.class),
+                    ctx.getBean(SysRoleMenuMapper.class),
+                    ctx.getBean(SysUserMapper.class),
+                    ctx.getBean(SysUserRoleMapper.class)
+            );
+            Spec4TestFixtures.seedTenantWithUser(
+                    mappers,
+                    new Spec4TestFixtures.TenantSeed(
+                            9961L, "通讯录演示套餐A", 9910L, "T9910", "通讯录演示租户A",
+                            9971L, "普通员工", "employee", 9931L,
+                            "alice_a", "爱丽丝", "Ateng@9910",
+                            List.of()
+                    )
+            );
+            Spec4TestFixtures.seedTenantWithUser(
+                    mappers,
+                    new Spec4TestFixtures.TenantSeed(
+                            9962L, "通讯录演示套餐B", 9920L, "T9920", "通讯录演示租户B",
+                            9972L, "普通员工", "employee", 9941L,
+                            "bob_b", "星辰同事B", "Ateng@9920",
+                            List.of()
+                    )
+            );
+
+            SysDeptMapper deptMapper = ctx.getBean(SysDeptMapper.class);
+            SysUserMapper userMapper = ctx.getBean(SysUserMapper.class);
+            TenantContextHolder.runWithTenant(9910L, () -> {
+                SysDept rdDept = new SysDept();
+                rdDept.setId(99101L);
+                rdDept.setTenantId(9910L);
+                rdDept.setParentId(0L);
+                rdDept.setAncestors("0");
+                rdDept.setDeptName("星辰研发部");
+                rdDept.setSort(1);
+                rdDept.setStatus(CommonStatusEnum.NORMAL.getCode());
+                deptMapper.insert(rdDept);
+
+                SysUser activeColleague = new SysUser();
+                activeColleague.setId(9932L);
+                activeColleague.setTenantId(9910L);
+                activeColleague.setDeptId(99101L);
+                activeColleague.setUsername("star_dev");
+                activeColleague.setNickname("星辰工程师");
+                activeColleague.setPassword(PasswordUtil.hash("Ateng@9910"));
+                activeColleague.setPhone("13812348001");
+                activeColleague.setEmail("stardev@example.com");
+                activeColleague.setStatus(CommonStatusEnum.NORMAL.getCode());
+                userMapper.insert(activeColleague);
+
+                SysUser disabledColleague = new SysUser();
+                disabledColleague.setId(9933L);
+                disabledColleague.setTenantId(9910L);
+                disabledColleague.setDeptId(99101L);
+                disabledColleague.setUsername("star_disabled");
+                disabledColleague.setNickname("星辰已停用");
+                disabledColleague.setPassword(PasswordUtil.hash("Ateng@9910"));
+                disabledColleague.setStatus(CommonStatusEnum.DISABLED.getCode());
+                userMapper.insert(disabledColleague);
+            });
+
+            String superToken = Spec4TestFixtures.loginAsSuperAdmin(mockMvc, mapper);
+            String tenantAToken = Spec4TestFixtures.loginAndGetToken(
+                    mockMvc, mapper, "T9910", "alice_a", "Ateng@9910"
+            );
+
+            // 3. 验证 SolidGlobalSearchCategories 不污染 /admin/system/enums
+            MvcResult enumsRes = mockMvc.perform(get("/admin/system/enums").header("satoken-admin", superToken))
+                    .andExpect(status().isOk())
+                    .andReturn();
+            assertThat(enumsRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                    .doesNotContain("SolidGlobalSearchCategories");
+
+            // 4. 全员只读脱敏同事通讯录：零权限门槛、手机号/邮箱强制脱敏、不泄停用与跨租户用户、不存在/跨租户返 130007
+            mockMvc.perform(get("/admin/ext/workspace/directory/depts")
+                            .header("satoken-admin", tenantAToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data[0].deptName").value("星辰研发部"));
+
+            MvcResult dirPageRes = mockMvc.perform(get("/admin/ext/workspace/directory/colleagues/page")
+                            .header("satoken-admin", tenantAToken)
+                            .param("deptId", "99101")
+                            .param("keyword", "星辰"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.total").value(1))
+                    .andExpect(jsonPath("$.data.records[0].userId").value(9932))
+                    .andExpect(jsonPath("$.data.records[0].nickname").value("星辰工程师"))
+                    .andReturn();
+            String dirPageBody = dirPageRes.getResponse().getContentAsString(StandardCharsets.UTF_8);
+            assertThat(dirPageBody)
+                    .doesNotContain("13812348001")
+                    .doesNotContain("stardev@example.com")
+                    .doesNotContain("star_disabled")
+                    .doesNotContain("bob_b");
+
+            mockMvc.perform(get("/admin/ext/workspace/directory/colleagues/9932")
+                            .header("satoken-admin", tenantAToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.username").value("star_dev"));
+
+            // 停用用户与跨租户用户均统一返回 130007
+            mockMvc.perform(get("/admin/ext/workspace/directory/colleagues/9933")
+                            .header("satoken-admin", tenantAToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(130007));
+            mockMvc.perform(get("/admin/ext/workspace/directory/colleagues/9941")
+                            .header("satoken-admin", tenantAToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(130007));
+
+            // 平台超管携带跨租户观察态头仍锁定归属租户 0，查租户 9910 同事返回 130007
+            mockMvc.perform(get("/admin/ext/workspace/directory/colleagues/9932")
+                            .header("satoken-admin", superToken)
+                            .header("X-Tenant-Id", "9910"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(130007));
+
+            // 5. 为员工写入个人便签与文本片段，测试 6 源并发检索、分类过滤、单类夹逼与慢/异常源降级
+            LocalDateTime now = LocalDateTime.of(2026, 12, 30, 13, 0, 0);
+            WorkspaceSyncPushRequest seedWs = new WorkspaceSyncPushRequest();
+            seedWs.setItems(List.of(
+                    noteUpsert("ws-search-n1", null, null, "星辰项目复盘", "正文", true, List.of("复盘"), now),
+                    snippetUpsert("ws-search-s1", null, "星辰代码模板", "/star-tpl", "研发", "template", 3, now.plusMinutes(1))
+            ));
+            mockMvc.perform(post("/admin/ext/workspace/sync/push")
+                            .header("satoken-admin", tenantAToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(seedWs)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200));
+
+            // 空关键词与超长关键词返回 130008
+            mockMvc.perform(get("/admin/ext/workspace/search")
+                            .header("satoken-admin", tenantAToken)
+                            .param("keyword", "   "))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(130008));
+            mockMvc.perform(get("/admin/ext/workspace/search")
+                            .header("satoken-admin", tenantAToken)
+                            .param("keyword", "x".repeat(101)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(130008));
+
+            // 全量聚合：命中 COLLEAGUE 与 WORKSPACE，且慢源与异常源在超时后自动记入 degradedCategories
+            long startMs = System.currentTimeMillis();
+            mockMvc.perform(get("/admin/ext/workspace/search")
+                            .header("satoken-admin", tenantAToken)
+                            .param("keyword", "星辰")
+                            .param("limit", "1"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.groups.length()").value(2))
+                    .andExpect(jsonPath("$.data.groups[0].category").value(SolidGlobalSearchCategories.COLLEAGUE))
+                    .andExpect(jsonPath("$.data.groups[0].hits.length()").value(1))
+                    .andExpect(jsonPath("$.data.groups[0].hits[0].bizUrl").value("/ext/workspace/directory?userId=9932"))
+                    .andExpect(jsonPath("$.data.groups[1].category").value(SolidGlobalSearchCategories.WORKSPACE))
+                    .andExpect(jsonPath("$.data.groups[1].hits.length()").value(1))
+                    .andExpect(jsonPath("$.data.degradedCategories").value(Matchers.hasItems("SLOW_DEGRADE", "ERROR_DEGRADE")));
+            assertThat(System.currentTimeMillis() - startMs).isLessThan(1500L);
+
+            // 按 categories=WORKSPACE 精确过滤时不再触发慢/异常源，degradedCategories 为空
+            mockMvc.perform(get("/admin/ext/workspace/search")
+                            .header("satoken-admin", tenantAToken)
+                            .param("keyword", "星辰")
+                            .param("categories", "WORKSPACE")
+                            .param("limit", "5"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.groups.length()").value(1))
+                    .andExpect(jsonPath("$.data.groups[0].category").value(SolidGlobalSearchCategories.WORKSPACE))
+                    .andExpect(jsonPath("$.data.groups[0].hits.length()").value(2))
+                    .andExpect(jsonPath("$.data.degradedCategories.length()").value(0));
+        }
+    }
+
     private static int countTableRows(JdbcTemplate jdbc, String tableName, long tenantId, long userId) {
         Integer count = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM " + tableName + " WHERE tenant_id = ? AND owner_user_id = ?",
@@ -549,12 +776,23 @@ class ExtWorkspaceLifecycleAndApiIntegrationTest {
             boolean multiTenant,
             String... extraArgs
     ) {
+        return startContextWithExtraConfig(dbUrl, enabled, multiTenant, null, extraArgs);
+    }
+
+    private static ConfigurableApplicationContext startContextWithExtraConfig(
+            String dbUrl,
+            boolean enabled,
+            boolean multiTenant,
+            Class<?> extraConfigClass,
+            String... extraArgs
+    ) {
         List<String> args = new ArrayList<>(List.of(
                 "--spring.profiles.active=test",
                 "--server.port=0",
                 "--spring.main.banner-mode=off",
                 "--spring.flyway.enabled=true",
                 "--spring.datasource.url=" + dbUrl,
+                "--ateng.boot.mybatis-plus.crypto.secret-key=AtengSolidTestAesSecretKey202632",
                 "--ateng.solid.init.enabled=true",
                 "--ateng.solid.init.super-admin-password=Ateng@Test2026",
                 "--ateng.solid.auth.captcha-enabled=false",
@@ -563,6 +801,58 @@ class ExtWorkspaceLifecycleAndApiIntegrationTest {
                 "--ateng.solid.ext.workspace.enabled=" + enabled
         ));
         args.addAll(List.of(extraArgs));
-        return new SpringApplicationBuilder(SolidApplication.class).run(args.toArray(String[]::new));
+        SpringApplicationBuilder builder = extraConfigClass != null
+                ? new SpringApplicationBuilder(SolidApplication.class, extraConfigClass)
+                : new SpringApplicationBuilder(SolidApplication.class);
+        return builder.run(args.toArray(String[]::new));
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class DegradingSearchProviderConfig {
+
+        @Bean
+        SolidGlobalSearchProvider slowDegradeProvider() {
+            return new SolidGlobalSearchProvider() {
+                @Override
+                public String getCategory() {
+                    return "SLOW_DEGRADE";
+                }
+
+                @Override
+                public int getOrder() {
+                    return 90;
+                }
+
+                @Override
+                public List<SolidGlobalSearchHit> search(SolidGlobalSearchQuery query) {
+                    try {
+                        Thread.sleep(3000L);
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return List.of();
+                }
+            };
+        }
+
+        @Bean
+        SolidGlobalSearchProvider errorDegradeProvider() {
+            return new SolidGlobalSearchProvider() {
+                @Override
+                public String getCategory() {
+                    return "ERROR_DEGRADE";
+                }
+
+                @Override
+                public int getOrder() {
+                    return 95;
+                }
+
+                @Override
+                public List<SolidGlobalSearchHit> search(SolidGlobalSearchQuery query) {
+                    throw new IllegalStateException("模拟提供者执行异常");
+                }
+            };
+        }
     }
 }

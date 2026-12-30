@@ -9,6 +9,11 @@ package io.github.atengk.solid.common.spi.search;
 public final class SolidGlobalSearchCategories {
 
     /**
+     * 全员只读脱敏同事通讯录类别
+     */
+    public static final String COLLEAGUE = "COLLEAGUE";
+
+    /**
      * 通知公告与站内信收件箱类别
      */
     public static final String NOTICE = "NOTICE";

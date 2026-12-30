@@ -91,6 +91,33 @@ public interface ExtWsNoteMapper extends BaseMapper<ExtWsNote> {
     );
 
     /**
+     * 按标题不区分大小写检索本人归属租户下未删便签（供全局聚合检索消费，已转义 LIKE 通配符）。
+     *
+     * @param tenantId         归属租户主键
+     * @param ownerUserId      员工主键
+     * @param lowerLikePattern 小写且经 {@code !} 转义的包含匹配模式
+     * @param limit            最大返回条数
+     * @return 按最近更新时间倒序排列的活跃便签列表
+     */
+    @Select("""
+            SELECT id, tenant_id, owner_user_id, client_uid, title, pinned, tags_json,
+                   client_updated_at, sync_seq, version, create_time, update_time
+            FROM ext_ws_note
+            WHERE tenant_id = #{tenantId}
+              AND owner_user_id = #{ownerUserId}
+              AND deleted = 0
+              AND LOWER(title) LIKE #{lowerLikePattern} ESCAPE '!'
+            ORDER BY update_time DESC, id DESC
+            LIMIT #{limit}
+            """)
+    List<ExtWsNote> searchActiveByTitle(
+            @Param("tenantId") Long tenantId,
+            @Param("ownerUserId") Long ownerUserId,
+            @Param("lowerLikePattern") String lowerLikePattern,
+            @Param("limit") int limit
+    );
+
+    /**
      * 在版本号严格匹配且未删除的前提下原子更新活跃便签并推进同步游标与版本号。
      *
      * @return 受影响行数（为 1 表示更新成功）

@@ -5,6 +5,9 @@ import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
 import io.github.atengk.solid.common.spi.extension.ExtensionFlywayConventions;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.common.spi.search.SolidGlobalSearchProvider;
+import io.github.atengk.solid.ext.workspace.controller.WorkspaceDirectoryController;
+import io.github.atengk.solid.ext.workspace.controller.WorkspaceGlobalSearchController;
 import io.github.atengk.solid.ext.workspace.controller.WorkspaceSyncController;
 import io.github.atengk.solid.ext.workspace.listener.WorkspaceUserDeletedListener;
 import io.github.atengk.solid.ext.workspace.mapper.ExtWsNoteMapper;
@@ -12,8 +15,15 @@ import io.github.atengk.solid.ext.workspace.mapper.ExtWsSnippetMapper;
 import io.github.atengk.solid.ext.workspace.mapper.ExtWsSyncCursorMapper;
 import io.github.atengk.solid.ext.workspace.mapper.ExtWsTodoMapper;
 import io.github.atengk.solid.ext.workspace.properties.SolidExtWorkspaceProperties;
+import io.github.atengk.solid.ext.workspace.search.WorkspaceColleagueGlobalSearchProvider;
+import io.github.atengk.solid.ext.workspace.search.WorkspacePersonalGlobalSearchProvider;
+import io.github.atengk.solid.ext.workspace.service.WorkspaceDirectoryService;
+import io.github.atengk.solid.ext.workspace.service.WorkspaceGlobalSearchService;
 import io.github.atengk.solid.ext.workspace.service.WorkspaceSyncService;
 import io.github.atengk.solid.ext.workspace.support.ExtWorkspaceAccessSupport;
+import io.github.atengk.solid.system.api.service.RemoteExtensionService;
+import io.github.atengk.solid.system.api.service.RemotePermissionService;
+import io.github.atengk.solid.system.api.service.RemoteRecipientService;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -53,7 +63,11 @@ public class ExtWorkspaceAutoConfiguration {
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnProperty(prefix = "ateng.solid.ext.workspace", name = "enabled", havingValue = "true")
     @MapperScan("io.github.atengk.solid.ext.workspace.mapper")
-    @Import(WorkspaceSyncController.class)
+    @Import({
+            WorkspaceSyncController.class,
+            WorkspaceDirectoryController.class,
+            WorkspaceGlobalSearchController.class
+    })
     static class EnabledWorkspaceConfiguration {
 
         /**
@@ -167,6 +181,85 @@ public class ExtWorkspaceAutoConfiguration {
                 WorkspaceSyncService workspaceSyncService
         ) {
             return new WorkspaceUserDeletedListener(workspaceSyncService);
+        }
+
+        /**
+         * 注册全员只读脱敏同事通讯录服务。
+         *
+         * @param remoteRecipientService 跨模块组织与同事脱敏查询服务
+         * @param accessSupport          归属租户身份守卫
+         * @return 脱敏同事通讯录服务 Bean
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public WorkspaceDirectoryService workspaceDirectoryService(
+                RemoteRecipientService remoteRecipientService,
+                ExtWorkspaceAccessSupport accessSupport
+        ) {
+            return new WorkspaceDirectoryService(remoteRecipientService, accessSupport);
+        }
+
+        /**
+         * 注册同事通讯录全局聚合检索提供者（类别 {@code COLLEAGUE}，排序 {@code 5}）。
+         *
+         * @param remoteRecipientService 跨模块同事脱敏查询服务
+         * @return 同事全局检索提供者 Bean
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public WorkspaceColleagueGlobalSearchProvider workspaceColleagueGlobalSearchProvider(
+                RemoteRecipientService remoteRecipientService
+        ) {
+            return new WorkspaceColleagueGlobalSearchProvider(remoteRecipientService);
+        }
+
+        /**
+         * 注册个人工作空间全局聚合检索提供者（类别 {@code WORKSPACE}，排序 {@code 50}）。
+         *
+         * @param noteMapper    便签持久层
+         * @param todoMapper    待办持久层
+         * @param snippetMapper 文本片段持久层
+         * @return 个人工作空间全局检索提供者 Bean
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public WorkspacePersonalGlobalSearchProvider workspacePersonalGlobalSearchProvider(
+                ExtWsNoteMapper noteMapper,
+                ExtWsTodoMapper todoMapper,
+                ExtWsSnippetMapper snippetMapper
+        ) {
+            return new WorkspacePersonalGlobalSearchProvider(noteMapper, todoMapper, snippetMapper);
+        }
+
+        /**
+         * 注册基于 Java 21 虚拟线程的 6 源并发全局聚合检索编排服务。
+         *
+         * @param providersProvider               全局检索提供者集合提供器
+         * @param remotePermissionServiceProvider 实时权限查询服务提供器
+         * @param remoteExtensionServiceProvider  扩展与租户套餐查询服务提供器
+         * @param tenantPropertiesProvider        全局多租户配置提供器
+         * @param properties                      工作空间强类型配置
+         * @param accessSupport                   归属租户身份守卫
+         * @return 全局聚合检索服务 Bean
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public WorkspaceGlobalSearchService workspaceGlobalSearchService(
+                ObjectProvider<SolidGlobalSearchProvider> providersProvider,
+                ObjectProvider<RemotePermissionService> remotePermissionServiceProvider,
+                ObjectProvider<RemoteExtensionService> remoteExtensionServiceProvider,
+                ObjectProvider<SolidTenantProperties> tenantPropertiesProvider,
+                SolidExtWorkspaceProperties properties,
+                ExtWorkspaceAccessSupport accessSupport
+        ) {
+            return new WorkspaceGlobalSearchService(
+                    providersProvider,
+                    remotePermissionServiceProvider,
+                    remoteExtensionServiceProvider,
+                    tenantPropertiesProvider,
+                    properties,
+                    accessSupport
+            );
         }
     }
 }
