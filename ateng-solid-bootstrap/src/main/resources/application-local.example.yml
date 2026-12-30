@@ -597,6 +597,20 @@ ateng:
         proof-nonce-ttl: 10m
         public-rate-limit-per-minute: 120
       # === EXT:DESKTOP_CFG:END ===
+      # === EXT:WORKSPACE_CFG:START ===
+      workspace:
+        # 个人效率工作空间（Local-First 增量同步、脱敏同事通讯录与全局聚合检索）扩展总开关（默认关闭）
+        enabled: ${SOLID_EXT_WORKSPACE_ENABLED:false}
+        max-notes-per-user: 500
+        max-todos-per-user: 1000
+        max-snippets-per-user: 500
+        max-note-content-length: 100000
+        max-snippet-content-length: 20000
+        max-push-batch-size: 100
+        default-pull-limit: 100
+        max-pull-limit: 200
+        search-provider-timeout: 1500ms
+      # === EXT:WORKSPACE_CFG:END ===
     auth:
       # 是否开启登录图形验证码（本地调试可设为 false 免输验证码）
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}

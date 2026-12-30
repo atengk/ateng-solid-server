@@ -106,6 +106,16 @@ class FlywayMigrationContractTest {
                 .containsExactlyInAnyOrderElementsOf(desktopMysql.keySet());
         assertThat(extractVersions(desktopMysql.keySet(), "ext_desktop/mysql"))
                 .contains("V1.0.0");
+
+        // 对称校验 ext_workspace 双库方言迁移（V1.0.0 3+1 表模型，零 sys_menu 种子）
+        Map<String, Resource> workspaceMysql = scanModuleScripts("ext_workspace", "mysql");
+        Map<String, Resource> workspacePostgres = scanModuleScripts("ext_workspace", "postgresql");
+        assertThat(workspaceMysql).as("ext_workspace mysql 目录不应为空").isNotEmpty();
+        assertThat(workspacePostgres.keySet())
+                .as("ext_workspace mysql 与 postgresql 迁移文件名应当 1:1 对称")
+                .containsExactlyInAnyOrderElementsOf(workspaceMysql.keySet());
+        assertThat(extractVersions(workspaceMysql.keySet(), "ext_workspace/mysql"))
+                .contains("V1.0.0");
     }
 
     @Test
@@ -131,6 +141,11 @@ class FlywayMigrationContractTest {
                 "ext_desktop",
                 scanModuleScripts("ext_desktop", "mysql"),
                 scanModuleScripts("ext_desktop", "postgresql")
+        );
+        assertForeignKeywordsAbsent(
+                "ext_workspace",
+                scanModuleScripts("ext_workspace", "mysql"),
+                scanModuleScripts("ext_workspace", "postgresql")
         );
     }
 

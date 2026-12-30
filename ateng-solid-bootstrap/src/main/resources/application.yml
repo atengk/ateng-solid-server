@@ -794,6 +794,19 @@ ateng:
         proof-nonce-ttl: 10m
         public-rate-limit-per-minute: 120
       # === EXT:DESKTOP_CFG:END ===
+      # === EXT:WORKSPACE_CFG:START ===
+      workspace:
+        enabled: ${SOLID_EXT_WORKSPACE_ENABLED:false}
+        max-notes-per-user: 500
+        max-todos-per-user: 1000
+        max-snippets-per-user: 500
+        max-note-content-length: 100000
+        max-snippet-content-length: 20000
+        max-push-batch-size: 100
+        default-pull-limit: 100
+        max-pull-limit: 200
+        search-provider-timeout: 1500ms
+      # === EXT:WORKSPACE_CFG:END ===
 
 sa-token:
   dynamic-active-timeout: true
