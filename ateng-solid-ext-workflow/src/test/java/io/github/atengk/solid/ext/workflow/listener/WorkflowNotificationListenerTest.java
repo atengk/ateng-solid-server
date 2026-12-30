@@ -84,6 +84,7 @@ class WorkflowNotificationListenerTest {
         assertThat(sentNotice.getTitle()).contains("【待办审批】张三年假申请");
         assertThat(sentNotice.getTargetIds()).containsExactly(20L);
         assertThat(sentNotice.getBizUrl()).isEqualTo("/ext/workflow/workbench?tab=todo&instanceId=88&taskId=99");
+        assertThat(sentNotice.getPublishTime()).isNull();
         assertThat(sentNotice.getPublishUserId()).isEqualTo(10L);
 
         ArgumentCaptor<MessageSendCommand> msgCaptor = ArgumentCaptor.forClass(MessageSendCommand.class);
@@ -122,6 +123,7 @@ class WorkflowNotificationListenerTest {
         verify(noticeService).sendNotice(noticeCaptor.capture());
         assertThat(noticeCaptor.getValue().getTargetIds()).containsExactly(30L, 31L);
         assertThat(noticeCaptor.getValue().getBizUrl()).isEqualTo("/ext/workflow/workbench?tab=cc&instanceId=88");
+        assertThat(noticeCaptor.getValue().getPublishTime()).isNull();
         verify(messageService, never()).sendAfterCommit(any());
     }
 
@@ -154,6 +156,7 @@ class WorkflowNotificationListenerTest {
         verify(noticeService).sendNotice(captor.capture());
         assertThat(captor.getValue().getTargetIds()).containsExactly(10L);
         assertThat(captor.getValue().getBizUrl()).isEqualTo("/ext/workflow/workbench?tab=started&instanceId=89");
+        assertThat(captor.getValue().getPublishTime()).isNull();
     }
 
     @Test
@@ -182,7 +185,9 @@ class WorkflowNotificationListenerTest {
         ArgumentCaptor<NoticeSendCommand> captor = ArgumentCaptor.forClass(NoticeSendCommand.class);
         verify(noticeService, org.mockito.Mockito.times(2)).sendNotice(captor.capture());
         assertThat(captor.getAllValues().get(0).getTitle()).contains("已通过");
+        assertThat(captor.getAllValues().get(0).getPublishTime()).isNull();
         assertThat(captor.getAllValues().get(1).getTitle()).contains("已被管理员终止");
+        assertThat(captor.getAllValues().get(1).getPublishTime()).isNull();
     }
 
     @Test

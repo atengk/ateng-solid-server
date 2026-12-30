@@ -641,8 +641,9 @@ public class WorkflowRuntimeService {
                         .map(h -> viewAssembler.toHistoryVO(h, activeUsers))
                         .toList();
 
+                boolean quickApproveAllowed = pending && !WorkflowFormReadMasker.hasEffectiveRequiredFields(nodePerms);
                 return WorkflowTaskDetailVO.builder()
-                        .task(viewAssembler.toTaskVO(task, baseInstanceVo, activeUsers, false))
+                        .task(viewAssembler.toTaskVO(task, baseInstanceVo, activeUsers, false, quickApproveAllowed))
                         .instance(viewAssembler.toInstanceVO(instance, processName, visibleForm, activeUsers))
                         .graph(version != null ? version.getGraph() : null)
                         .formSchema(version != null && version.getFormSchema() != null
@@ -1158,7 +1159,37 @@ public class WorkflowRuntimeService {
                 Map<Long, RecipientUserDTO> activeUsers = viewAssembler.fetchActiveUsersMap(
                         operator.effectiveTenantId(), userIds);
 
-                return page.map(t -> viewAssembler.toTaskVO(t, instanceMap.get(t.getInstanceId()), activeUsers, false));
+                // 待办列表批量按去重 (processKey, versionNo) 一次加载定义版本并缓存节点必填预判结果（零 N+1）
+                Map<String, ProcessDefinitionVersion> versionCache = new HashMap<>();
+                Map<String, Boolean> quickApproveCache = new HashMap<>();
+                boolean canQuickApproveInContext = todo && !operator.isCrossTenantObservation();
+                if (canQuickApproveInContext && !CollectionUtils.isEmpty(records)) {
+                    for (WorkflowTaskVO t : records) {
+                        if (t == null || t.getStatus() != WorkflowTaskStatus.PENDING) {
+                            continue;
+                        }
+                        ProcessInstanceVO inst = instanceMap.get(t.getInstanceId());
+                        if (inst == null || !StringUtils.hasText(inst.getProcessKey()) || inst.getVersionNo() == null) {
+                            continue;
+                        }
+                        String nodeCacheKey = inst.getProcessKey() + "@" + inst.getVersionNo() + "#" + t.getNodeId();
+                        if (!quickApproveCache.containsKey(nodeCacheKey)) {
+                            ProcessDefinitionVersion ver = getCachedVersion(
+                                    tenantIdStr, inst.getProcessKey(), inst.getVersionNo(), versionCache);
+                            quickApproveCache.put(nodeCacheKey, formReadMasker.isQuickApproveAllowed(ver, t.getNodeId()));
+                        }
+                    }
+                }
+
+                return page.map(t -> {
+                    ProcessInstanceVO inst = instanceMap.get(t.getInstanceId());
+                    boolean quickAllowed = false;
+                    if (canQuickApproveInContext && t.getStatus() == WorkflowTaskStatus.PENDING && inst != null) {
+                        String nodeCacheKey = inst.getProcessKey() + "@" + inst.getVersionNo() + "#" + t.getNodeId();
+                        quickAllowed = Boolean.TRUE.equals(quickApproveCache.get(nodeCacheKey));
+                    }
+                    return viewAssembler.toTaskVO(t, inst, activeUsers, false, quickAllowed);
+                });
             } catch (RuntimeException ex) {
                 throw WorkflowContextSupport.unwrapExtBusinessException(ex);
             }

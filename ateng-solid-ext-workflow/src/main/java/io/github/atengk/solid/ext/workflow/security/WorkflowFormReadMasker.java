@@ -45,6 +45,65 @@ public class WorkflowFormReadMasker {
     }
 
     /**
+     * 判断指定待办节点是否存在生效的 {@link FieldPermission#REQUIRED} 必填字段。
+     * <p>
+     * 严格对齐底座 {@link FieldPermissionGuard} 校验口径：当子表列（{@code subformKey.childKey}）标记为
+     * {@code REQUIRED} 但其父级子表（{@code subformKey}）处于不可写态（{@code READONLY} 或 {@code HIDDEN}）时，
+     * 忽略该子列的必填约束。
+     * </p>
+     *
+     * @param version    流程发布版本快照
+     * @param taskNodeId 当前审批任务节点标识
+     * @return {@code true} 表示存在生效必填字段（不允许快捷无表单批量同意）
+     */
+    public boolean hasEffectiveRequiredFields(ProcessDefinitionVersion version, String taskNodeId) {
+        return hasEffectiveRequiredFields(resolveTaskPermissions(version, taskNodeId));
+    }
+
+    /**
+     * 判断指定待办节点是否允许快捷批量同意（即不存在生效的必填字段）。
+     *
+     * @param version    流程发布版本快照
+     * @param taskNodeId 当前审批任务节点标识
+     * @return {@code true} 表示允许快捷批量同意
+     */
+    public boolean isQuickApproveAllowed(ProcessDefinitionVersion version, String taskNodeId) {
+        return !hasEffectiveRequiredFields(version, taskNodeId);
+    }
+
+    /**
+     * 基于有效权限矩阵判断是否存在生效的 {@link FieldPermission#REQUIRED} 必填字段。
+     *
+     * @param effectivePermissions 节点有效字段权限矩阵
+     * @return {@code true} 表示存在生效必填字段
+     */
+    public static boolean hasEffectiveRequiredFields(Map<String, FieldPermission> effectivePermissions) {
+        if (CollectionUtils.isEmpty(effectivePermissions)) {
+            return false;
+        }
+        for (Map.Entry<String, FieldPermission> entry : effectivePermissions.entrySet()) {
+            if (entry.getValue() != FieldPermission.REQUIRED) {
+                continue;
+            }
+            String fieldKey = entry.getKey();
+            if (!StringUtils.hasText(fieldKey)) {
+                continue;
+            }
+            int dotIdx = fieldKey.indexOf('.');
+            if (dotIdx > 0 && dotIdx < fieldKey.length() - 1) {
+                String parentKey = fieldKey.substring(0, dotIdx);
+                FieldPermission parentPerm = effectivePermissions.get(parentKey);
+                if (parentPerm != null && !parentPerm.isWritable()) {
+                    // 父级子表为 READONLY 或 HIDDEN 时，按底座规则忽略子列 REQUIRED 约束
+                    continue;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /**
      * 按待办节点有效权限矩阵剥离 {@code HIDDEN} 字段（覆盖顶层字段与 {@code subformKey.childKey}）。
      *
      * @param version    流程发布版本快照

@@ -5,7 +5,7 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 
 /**
- * 轻量审批工作流（{@code ext-workflow}）专属业务错误码枚举（号段：{@code 120001 ~ 120025}）。
+ * 轻量审批工作流（{@code ext-workflow}）专属业务错误码枚举（号段：{@code 120001 ~ 120029}）。
  *
  * @author Ateng
  * @since 2026-12-15
@@ -137,10 +137,30 @@ public enum ExtWorkflowResultCode implements IResultCode {
     /**
      * 附件上传会话存储不可用
      */
-    UPLOAD_SESSION_UNAVAILABLE(120025, 503, "附件上传会话存储当前不可用");
+    UPLOAD_SESSION_UNAVAILABLE(120025, 503, "附件上传会话存储当前不可用"),
 
     /**
-     * 业务错误码（唯一号段：{@code 120001 ~ 120025}）
+     * 快捷批量同意遇到当前节点存在生效必填表单字段的待办任务
+     */
+    WORKFLOW_BATCH_APPROVE_REQUIRED_FIELDS(120026, 400, "当前待办节点包含必填表单字段，请打开详情填写后审批"),
+
+    /**
+     * 单次快捷批量同意任务数量超过 20 条安全上限
+     */
+    WORKFLOW_BATCH_APPROVE_LIMIT_EXCEEDED(120027, 400, "单次快捷批量同意任务数量超出上限（最多 20 条）"),
+
+    /**
+     * 个人常用审批语不存在或无权操作他人短语
+     */
+    WORKFLOW_APPROVAL_PHRASE_NOT_FOUND(120028, 404, "常用审批语不存在或无权操作"),
+
+    /**
+     * 个人常用审批语数量超过 20 条上限
+     */
+    WORKFLOW_APPROVAL_PHRASE_LIMIT_EXCEEDED(120029, 400, "个人常用审批语数量已达上限（最多 20 条）");
+
+    /**
+     * 业务错误码（唯一号段：{@code 120001 ~ 120029}）
      */
     private final Integer code;
 

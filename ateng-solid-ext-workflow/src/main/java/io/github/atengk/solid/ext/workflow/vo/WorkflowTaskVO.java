@@ -93,6 +93,11 @@ public class WorkflowTaskVO {
     private boolean assigneeInactive;
 
     /**
+     * 当前待办是否允许无表单快捷批量同意（仅 {@code PENDING} 且当前节点无生效必填字段时为 {@code true}）
+     */
+    private boolean quickApproveAllowed;
+
+    /**
      * 节点会签模式（SINGLE / OR_SIGN / AND_SIGN）
      */
     private SignType signType;

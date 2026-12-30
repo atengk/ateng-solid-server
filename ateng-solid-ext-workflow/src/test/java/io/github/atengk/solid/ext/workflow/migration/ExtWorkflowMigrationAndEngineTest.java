@@ -72,12 +72,18 @@ import static org.mockito.Mockito.when;
 class ExtWorkflowMigrationAndEngineTest {
 
     @Test
-    @DisplayName("H2 MySQL 与 PostgreSQL 双兼容模式均应幂等初始化 8 张工作流表与 59000~59401 菜单种子")
+    @DisplayName("H2 MySQL 与 PostgreSQL 双兼容模式均应幂等初始化 9 张工作流表（含 V1.0.1 常用审批语）与 59000~59401 菜单种子")
     void shouldExecuteDualDialectMigrationsIdempotently() throws Exception {
         verifyDialectMigration("jdbc:h2:mem:ext_wf_mysql;MODE=MySQL;DB_CLOSE_DELAY=-1",
-                "db/migration/ext_workflow/mysql/V1.0.0__ext_workflow_init.sql");
+                List.of(
+                        "db/migration/ext_workflow/mysql/V1.0.0__ext_workflow_init.sql",
+                        "db/migration/ext_workflow/mysql/V1.0.1__ext_workflow_approval_phrase.sql"
+                ));
         verifyDialectMigration("jdbc:h2:mem:ext_wf_pg;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
-                "db/migration/ext_workflow/postgresql/V1.0.0__ext_workflow_init.sql");
+                List.of(
+                        "db/migration/ext_workflow/postgresql/V1.0.0__ext_workflow_init.sql",
+                        "db/migration/ext_workflow/postgresql/V1.0.1__ext_workflow_approval_phrase.sql"
+                ));
     }
 
     @Test
@@ -226,7 +232,7 @@ class ExtWorkflowMigrationAndEngineTest {
                 .isInstanceOf(RuntimeException.class);
     }
 
-    private static void verifyDialectMigration(String jdbcUrl, String scriptClasspath) throws Exception {
+    private static void verifyDialectMigration(String jdbcUrl, List<String> scriptClasspaths) throws Exception {
         try (Connection conn = DriverManager.getConnection(jdbcUrl, "sa", "");
              Statement stmt = conn.createStatement()) {
             stmt.execute("""
@@ -255,10 +261,12 @@ class ExtWorkflowMigrationAndEngineTest {
                     )
                     """);
 
-            // 连续重复执行两次验证全量脚本幂等无报错
-            ClassPathResource resource = new ClassPathResource(scriptClasspath);
-            ScriptUtils.executeSqlScript(conn, resource);
-            ScriptUtils.executeSqlScript(conn, resource);
+            // 连续重复执行两次验证全量脚本（V1.0.0 + V1.0.1）幂等无报错
+            for (String scriptClasspath : scriptClasspaths) {
+                ClassPathResource resource = new ClassPathResource(scriptClasspath);
+                ScriptUtils.executeSqlScript(conn, resource);
+                ScriptUtils.executeSqlScript(conn, resource);
+            }
 
             Set<String> tables = new HashSet<>();
             try (ResultSet rs = stmt.executeQuery(
@@ -275,7 +283,8 @@ class ExtWorkflowMigrationAndEngineTest {
                     "ext_wf_task",
                     "ext_wf_task_history",
                     "ext_wf_cc_record",
-                    "ext_wf_attachment"
+                    "ext_wf_attachment",
+                    "ext_wf_approval_phrase"
             );
 
             try (ResultSet rs = stmt.executeQuery(

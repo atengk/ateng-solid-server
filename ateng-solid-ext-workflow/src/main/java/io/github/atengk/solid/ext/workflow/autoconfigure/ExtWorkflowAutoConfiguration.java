@@ -30,6 +30,7 @@ import io.github.atengk.solid.ext.workflow.attachment.RedisWorkflowAttachmentUpl
 import io.github.atengk.solid.ext.workflow.attachment.WorkflowAttachmentSecurityGuard;
 import io.github.atengk.solid.ext.workflow.attachment.WorkflowAttachmentService;
 import io.github.atengk.solid.ext.workflow.attachment.WorkflowAttachmentUploadSessionStore;
+import io.github.atengk.solid.ext.workflow.controller.WorkflowApprovalPhraseController;
 import io.github.atengk.solid.ext.workflow.controller.WorkflowAttachmentController;
 import io.github.atengk.solid.ext.workflow.controller.WorkflowDefinitionController;
 import io.github.atengk.solid.ext.workflow.controller.WorkflowInstanceController;
@@ -38,7 +39,9 @@ import io.github.atengk.solid.ext.workflow.controller.WorkflowWebOperatorResolve
 import io.github.atengk.solid.ext.workflow.controller.WorkflowWorkbenchController;
 import io.github.atengk.solid.ext.workflow.guard.ExtWorkflowProdFailFastGuard;
 import io.github.atengk.solid.ext.workflow.handler.AmountRiskTagServiceTaskHandler;
+import io.github.atengk.solid.ext.workflow.listener.WorkflowApprovalPhraseUserDeletedListener;
 import io.github.atengk.solid.ext.workflow.listener.WorkflowNotificationListener;
+import io.github.atengk.solid.ext.workflow.mapper.ExtWfApprovalPhraseMapper;
 import io.github.atengk.solid.ext.workflow.mapper.ExtWfAttachmentMapper;
 import io.github.atengk.solid.ext.workflow.preset.WorkflowPresetLibrary;
 import io.github.atengk.solid.ext.workflow.resolver.SolidWorkflowAssigneeResolver;
@@ -46,9 +49,12 @@ import io.github.atengk.solid.ext.workflow.scheduler.LocalWorkflowDistributedLoc
 import io.github.atengk.solid.ext.workflow.scheduler.RedisWorkflowDistributedLock;
 import io.github.atengk.solid.ext.workflow.scheduler.WorkflowAttachmentCleanupScheduler;
 import io.github.atengk.solid.ext.workflow.scheduler.WorkflowDistributedLock;
+import io.github.atengk.solid.ext.workflow.search.ExtWorkflowGlobalSearchProvider;
 import io.github.atengk.solid.ext.workflow.security.WorkflowFormReadMasker;
 import io.github.atengk.solid.ext.workflow.security.WorkflowInstanceAccessGuard;
 import io.github.atengk.solid.ext.workflow.service.DefaultRemoteWorkflowService;
+import io.github.atengk.solid.ext.workflow.service.WorkflowApprovalPhraseService;
+import io.github.atengk.solid.ext.workflow.service.WorkflowBatchApproveService;
 import io.github.atengk.solid.ext.workflow.service.WorkflowDefinitionManageService;
 import io.github.atengk.solid.ext.workflow.service.WorkflowMonitorManageService;
 import io.github.atengk.solid.ext.workflow.service.WorkflowRuntimeService;
@@ -57,6 +63,7 @@ import io.github.atengk.solid.ext.workflow.spi.SolidWorkflowOperatorProvider;
 import io.github.atengk.solid.ext.workflow.spi.SolidWorkflowTenantProvider;
 import io.github.atengk.solid.ext.workflow.support.WorkflowNodePolicySupport;
 import io.github.atengk.solid.ext.workflow.validator.WorkflowDefinitionValidator;
+import io.github.atengk.solid.system.api.service.RemoteExtensionService;
 import io.github.atengk.solid.system.api.service.RemoteRecipientService;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.ListableBeanFactory;
@@ -74,6 +81,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.core.env.Environment;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.Clock;
 
@@ -121,6 +129,7 @@ public class ExtWorkflowAutoConfiguration {
             WorkflowDefinitionController.class,
             WorkflowInstanceController.class,
             WorkflowWorkbenchController.class,
+            WorkflowApprovalPhraseController.class,
             WorkflowManageController.class,
             WorkflowAttachmentController.class
     })
@@ -724,6 +733,90 @@ public class ExtWorkflowAutoConfiguration {
                     environment,
                     beanFactory,
                     workflowPropertiesProvider
+            );
+        }
+
+        /**
+         * 注册逐条独立事务的审批待办快捷批量同意编排服务。
+         *
+         * @param runtimeService             工作流运行时服务
+         * @param taskRepository             任务仓储
+         * @param instanceRepository         实例仓储
+         * @param versionRepository          定义版本仓储
+         * @param formReadMasker             字段权限与必填预判仲裁器
+         * @param transactionManagerProvider 事务管理器提供器
+         * @return {@link WorkflowBatchApproveService}
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public WorkflowBatchApproveService workflowBatchApproveService(
+                WorkflowRuntimeService runtimeService,
+                WorkflowTaskRepository taskRepository,
+                ProcessInstanceRepository instanceRepository,
+                ProcessDefinitionVersionRepository versionRepository,
+                WorkflowFormReadMasker formReadMasker,
+                ObjectProvider<PlatformTransactionManager> transactionManagerProvider
+        ) {
+            return new WorkflowBatchApproveService(
+                    runtimeService,
+                    taskRepository,
+                    instanceRepository,
+                    versionRepository,
+                    formReadMasker,
+                    transactionManagerProvider
+            );
+        }
+
+        /**
+         * 注册个人常用审批语管理服务。
+         *
+         * @param phraseMapper 常用审批语持久层 Mapper
+         * @return {@link WorkflowApprovalPhraseService}
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public WorkflowApprovalPhraseService workflowApprovalPhraseService(
+                ExtWfApprovalPhraseMapper phraseMapper
+        ) {
+            return new WorkflowApprovalPhraseService(phraseMapper);
+        }
+
+        /**
+         * 注册员工逻辑删除联动清理个人常用审批语监听器。
+         *
+         * @param approvalPhraseService 常用审批语服务
+         * @return {@link WorkflowApprovalPhraseUserDeletedListener}
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public WorkflowApprovalPhraseUserDeletedListener workflowApprovalPhraseUserDeletedListener(
+                WorkflowApprovalPhraseService approvalPhraseService
+        ) {
+            return new WorkflowApprovalPhraseUserDeletedListener(approvalPhraseService);
+        }
+
+        /**
+         * 注册审批工作流跨扩展全局聚合检索提供者（类别 {@code WORKFLOW}）。
+         *
+         * @param taskRepository                 任务仓储
+         * @param instanceRepository             实例仓储
+         * @param tenantPropertiesProvider       多租户配置提供器
+         * @param remoteExtensionServiceProvider 租户扩展套餐裁决提供器
+         * @return {@link ExtWorkflowGlobalSearchProvider}
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public ExtWorkflowGlobalSearchProvider extWorkflowGlobalSearchProvider(
+                WorkflowTaskRepository taskRepository,
+                ProcessInstanceRepository instanceRepository,
+                ObjectProvider<SolidTenantProperties> tenantPropertiesProvider,
+                ObjectProvider<RemoteExtensionService> remoteExtensionServiceProvider
+        ) {
+            return new ExtWorkflowGlobalSearchProvider(
+                    taskRepository,
+                    instanceRepository,
+                    tenantPropertiesProvider,
+                    remoteExtensionServiceProvider
             );
         }
     }

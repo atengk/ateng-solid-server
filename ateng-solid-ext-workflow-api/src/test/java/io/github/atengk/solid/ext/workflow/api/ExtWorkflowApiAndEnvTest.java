@@ -32,10 +32,10 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 class ExtWorkflowApiAndEnvTest {
 
     @Test
-    @DisplayName("ExtWorkflowResultCode 应当精确覆盖 120001~120025 且全局唯一")
+    @DisplayName("ExtWorkflowResultCode 应当精确覆盖 120001~120029 且全局唯一")
     void shouldValidateResultCodeSegmentAndUniqueness() {
         ExtWorkflowResultCode[] values = ExtWorkflowResultCode.values();
-        assertThat(values).hasSize(25);
+        assertThat(values).hasSize(29);
         for (int i = 0; i < values.length; i++) {
             assertThat(values[i].getCode()).isEqualTo(120001 + i);
             assertThat(values[i].getMsg()).isNotBlank();

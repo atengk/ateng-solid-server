@@ -24,7 +24,6 @@ import org.springframework.context.event.EventListener;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
-import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -288,7 +287,8 @@ public class WorkflowNotificationListener {
                 .targetType("USER")
                 .targetIds(targetUserIds)
                 .bizUrl(bizUrl)
-                .publishTime(LocalDateTime.now(WorkflowContextSupport.SHANGHAI_ZONE))
+                // 立即发送必须传 null，避免真实 ExtNoticeManageService 误判为定时发布触发 111008
+                .publishTime(null)
                 .publishUserId(publishUserId)
                 .build();
         TenantContextHolder.runWithTenant(tenantId, () -> noticeSendService.sendNotice(command));

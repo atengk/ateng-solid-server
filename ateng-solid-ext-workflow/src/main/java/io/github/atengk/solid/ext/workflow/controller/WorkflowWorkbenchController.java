@@ -8,6 +8,7 @@ import io.github.atengk.boot.core.model.PageResult;
 import io.github.atengk.boot.core.model.Result;
 import io.github.atengk.boot.web.annotation.OperateLog;
 import io.github.atengk.solid.ext.workflow.request.WorkflowApproveTaskRequest;
+import io.github.atengk.solid.ext.workflow.request.WorkflowBatchApproveRequest;
 import io.github.atengk.solid.ext.workflow.request.WorkflowCcPageQuery;
 import io.github.atengk.solid.ext.workflow.request.WorkflowCcProcessRequest;
 import io.github.atengk.solid.ext.workflow.request.WorkflowCcReadBatchRequest;
@@ -15,8 +16,10 @@ import io.github.atengk.solid.ext.workflow.request.WorkflowRejectTaskRequest;
 import io.github.atengk.solid.ext.workflow.request.WorkflowReturnTaskRequest;
 import io.github.atengk.solid.ext.workflow.request.WorkflowTaskPageQuery;
 import io.github.atengk.solid.ext.workflow.request.WorkflowTransferTaskRequest;
+import io.github.atengk.solid.ext.workflow.service.WorkflowBatchApproveService;
 import io.github.atengk.solid.ext.workflow.service.WorkflowRuntimeService;
 import io.github.atengk.solid.ext.workflow.support.WorkflowOperatorContext;
+import io.github.atengk.solid.ext.workflow.vo.WorkflowBatchApproveResultVO;
 import io.github.atengk.solid.ext.workflow.vo.WorkflowCcRecordVO;
 import io.github.atengk.solid.ext.workflow.vo.WorkflowInstanceVO;
 import io.github.atengk.solid.ext.workflow.vo.WorkflowReturnableNodeVO;
@@ -53,6 +56,7 @@ public class WorkflowWorkbenchController {
 
     private final WorkflowWebOperatorResolver operatorResolver;
     private final WorkflowRuntimeService runtimeService;
+    private final WorkflowBatchApproveService batchApproveService;
 
     /**
      * 分页查询「待我审批」任务列表。
@@ -121,6 +125,22 @@ public class WorkflowWorkbenchController {
     ) {
         WorkflowOperatorContext operator = operatorResolver.resolveCurrentOperator();
         return Result.success(runtimeService.approveTask(operator, taskId, request));
+    }
+
+    /**
+     * 快捷批量同意无必填表单待办（单次上限 20 条，逐条独立事务隔离单条失败不回滚整批）。
+     *
+     * @param request 批量同意任务主键与统一意见参数
+     * @return 聚合汇总与逐条执行明细视图
+     */
+    @OperateLog(module = "审批工作流", type = OperateTypeEnum.UPDATE, description = "快捷批量同意审批待办")
+    @SaCheckPermission("ext:workflow:approve")
+    @PostMapping("/tasks/batch-approve")
+    public Result<WorkflowBatchApproveResultVO> batchApprove(
+            @Valid @RequestBody WorkflowBatchApproveRequest request
+    ) {
+        WorkflowOperatorContext operator = operatorResolver.resolveCurrentOperator();
+        return Result.success(batchApproveService.batchApprove(operator, request));
     }
 
     /**

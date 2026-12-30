@@ -335,6 +335,26 @@ public class WorkflowViewAssembler {
             Map<Long, RecipientUserDTO> activeUserMap,
             boolean detectInactiveAssignee
     ) {
+        return toTaskVO(task, instance, activeUserMap, detectInactiveAssignee, false);
+    }
+
+    /**
+     * 将任务实体转换为上层 {@link io.github.atengk.solid.ext.workflow.vo.WorkflowTaskVO}，并标注受派人失效与可快批预判标记。
+     *
+     * @param task                   任务实体
+     * @param instance               所属流程实例（可空）
+     * @param activeUserMap          批量活跃用户映射
+     * @param detectInactiveAssignee 是否为未决待办检查受派人失效标记
+     * @param quickApproveAllowed    是否允许无表单快捷批量同意
+     * @return {@link io.github.atengk.solid.ext.workflow.vo.WorkflowTaskVO}
+     */
+    public io.github.atengk.solid.ext.workflow.vo.WorkflowTaskVO toTaskVO(
+            WorkflowTask task,
+            ProcessInstanceVO instance,
+            Map<Long, RecipientUserDTO> activeUserMap,
+            boolean detectInactiveAssignee,
+            boolean quickApproveAllowed
+    ) {
         if (task == null) {
             return null;
         }
@@ -355,6 +375,7 @@ public class WorkflowViewAssembler {
                 .assigneeId(task.getAssigneeId())
                 .assigneeName(resolveUserDisplayName(task.getAssigneeId(), activeUserMap))
                 .assigneeInactive(inactive)
+                .quickApproveAllowed(quickApproveAllowed && task.getStatus() == WorkflowTaskStatus.PENDING)
                 .signType(task.getSignType())
                 .status(task.getStatus())
                 .statusLabel(resolveTaskStatusLabel(task.getStatus()))
@@ -380,6 +401,26 @@ public class WorkflowViewAssembler {
             Map<Long, RecipientUserDTO> activeUserMap,
             boolean detectInactiveAssignee
     ) {
+        return toTaskVO(vo, instance, activeUserMap, detectInactiveAssignee, false);
+    }
+
+    /**
+     * 将底座 {@link WorkflowTaskVO} 列表行视图转换为上层 {@link io.github.atengk.solid.ext.workflow.vo.WorkflowTaskVO}（携带可快批预判标记）。
+     *
+     * @param vo                     底座任务视图
+     * @param instance               关联实例概要（可空）
+     * @param activeUserMap          批量活跃用户映射
+     * @param detectInactiveAssignee 是否检测未决任务受派人失效状态
+     * @param quickApproveAllowed    是否允许无表单快捷批量同意
+     * @return 上层任务视图
+     */
+    public io.github.atengk.solid.ext.workflow.vo.WorkflowTaskVO toTaskVO(
+            WorkflowTaskVO vo,
+            ProcessInstanceVO instance,
+            Map<Long, RecipientUserDTO> activeUserMap,
+            boolean detectInactiveAssignee,
+            boolean quickApproveAllowed
+    ) {
         if (vo == null) {
             return null;
         }
@@ -400,6 +441,7 @@ public class WorkflowViewAssembler {
                 .assigneeId(vo.getAssigneeId())
                 .assigneeName(resolveUserDisplayName(vo.getAssigneeId(), activeUserMap))
                 .assigneeInactive(inactive)
+                .quickApproveAllowed(quickApproveAllowed && vo.getStatus() == WorkflowTaskStatus.PENDING)
                 .signType(vo.getSignType())
                 .status(vo.getStatus())
                 .statusLabel(resolveTaskStatusLabel(vo.getStatus()))

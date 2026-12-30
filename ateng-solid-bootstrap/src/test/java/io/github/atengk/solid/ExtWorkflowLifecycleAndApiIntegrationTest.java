@@ -9,9 +9,21 @@ import io.github.atengk.boot.flyway.spi.FlywayModuleRegistration;
 import io.github.atengk.boot.mybatisplus.context.DataPermissionContextHolder;
 import io.github.atengk.boot.mybatisplus.handler.EncryptTypeHandler;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
+import io.github.atengk.solid.common.event.DomainEventPublisher;
+import io.github.atengk.solid.common.event.UserDeletedEvent;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.common.spi.notice.NoticeSendService;
+import io.github.atengk.solid.common.spi.search.SolidGlobalSearchCategories;
+import io.github.atengk.solid.common.spi.search.SolidGlobalSearchHit;
+import io.github.atengk.solid.common.spi.search.SolidGlobalSearchProvider;
+import io.github.atengk.solid.common.spi.search.SolidGlobalSearchQuery;
+import io.github.atengk.solid.ext.notice.entity.ExtNotice;
+import io.github.atengk.solid.ext.notice.mapper.ExtNoticeMapper;
+import io.github.atengk.solid.ext.notice.service.ExtNoticeManageService;
 import io.github.atengk.solid.ext.workflow.api.result.ExtWorkflowResultCode;
 import io.github.atengk.solid.ext.workflow.autoconfigure.ExtWorkflowAutoConfiguration;
+import io.github.atengk.solid.ext.workflow.entity.ExtWfApprovalPhrase;
+import io.github.atengk.solid.ext.workflow.mapper.ExtWfApprovalPhraseMapper;
 import io.github.atengk.solid.system.entity.SysRole;
 import io.github.atengk.solid.system.entity.SysRoleMenu;
 import io.github.atengk.solid.system.entity.SysUser;
@@ -45,8 +57,11 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -94,7 +109,7 @@ class ExtWorkflowLifecycleAndApiIntegrationTest {
             JdbcTemplate jdbc = ctx.getBean(JdbcTemplate.class);
             Integer tableCount = jdbc.queryForObject(
                     "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE LOWER(TABLE_NAME) IN "
-                            + "('ext_wf_process_def', 'ext_wf_instance', 'ext_wf_attachment', 'flyway_schema_history_ext_workflow')",
+                            + "('ext_wf_process_def', 'ext_wf_instance', 'ext_wf_attachment', 'ext_wf_approval_phrase', 'flyway_schema_history_ext_workflow')",
                     Integer.class
             );
             Integer menuCount = jdbc.queryForObject(
@@ -139,14 +154,14 @@ class ExtWorkflowLifecycleAndApiIntegrationTest {
                     "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE LOWER(TABLE_NAME) IN "
                             + "('ext_wf_process_def', 'ext_wf_process_def_version', 'ext_wf_instance', "
                             + "'ext_wf_execution_token', 'ext_wf_task', 'ext_wf_task_history', "
-                            + "'ext_wf_cc_record', 'ext_wf_attachment', 'flyway_schema_history_ext_workflow')",
+                            + "'ext_wf_cc_record', 'ext_wf_attachment', 'ext_wf_approval_phrase', 'flyway_schema_history_ext_workflow')",
                     Integer.class
             );
             Integer menuCount = jdbc.queryForObject(
                     "SELECT COUNT(*) FROM sys_menu WHERE id BETWEEN 59000 AND 59401 AND platform_only = 0",
                     Integer.class
             );
-            assertThat(tableCount).isEqualTo(9);
+            assertThat(tableCount).isEqualTo(10);
             assertThat(menuCount).isEqualTo(7);
 
             Spec4TestFixtures.TenantMappers mappers = new Spec4TestFixtures.TenantMappers(
@@ -313,6 +328,7 @@ class ExtWorkflowLifecycleAndApiIntegrationTest {
                             .header(ADMIN_TOKEN_HEADER, approverToken))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.total").value(1))
+                    .andExpect(jsonPath("$.data.records[0].quickApproveAllowed").value(true))
                     .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
             String taskId = mapper.readTree(todoBody).path("data").path("records").get(0).path("id").asText();
 
@@ -356,6 +372,422 @@ class ExtWorkflowLifecycleAndApiIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.todoCount").value(0));
         }
+    }
+
+    @ParameterizedTest(name = "Spec 13A 工作流真实通知穿透、批量同意、常用语与检索双库模式：{0}")
+    @ValueSource(strings = {"MySQL", "PostgreSQL"})
+    @DisplayName("WorkflowNotificationListener 真实穿透 ExtNoticeManageService、独立事务快捷批量同意、常用审批语与全局检索全链路")
+    void shouldExecuteRealNoticeBridgeBatchApprovePhrasesAndSearchInDualDialects(String mode) throws Exception {
+        String dbUrl = "jdbc:h2:mem:ext_workflow_sync_" + mode.toLowerCase() + "_" + System.nanoTime()
+                + ";MODE=" + mode + ";DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
+        try (ConfigurableApplicationContext ctx = startContext(dbUrl, true, true, true, storageTempDir)) {
+            NoticeSendService realNoticeSendService = ctx.getBean(NoticeSendService.class);
+            assertThat(realNoticeSendService).isInstanceOf(ExtNoticeManageService.class);
+            assertThat(realNoticeSendService.isAvailable()).isTrue();
+
+            Spec4TestFixtures.TenantMappers mappers = new Spec4TestFixtures.TenantMappers(
+                    ctx.getBean(SysTenantPackageMapper.class),
+                    ctx.getBean(SysTenantPackageMenuMapper.class),
+                    ctx.getBean(SysTenantMapper.class),
+                    ctx.getBean(SysRoleMapper.class),
+                    ctx.getBean(SysRoleMenuMapper.class),
+                    ctx.getBean(SysUserMapper.class),
+                    ctx.getBean(SysUserRoleMapper.class)
+            );
+            long tenantId = 9960L;
+            List<Long> allMenus = List.of(1000L, 2000L, 52000L, 52001L, 59000L, 59100L, 59200L, 59300L, 59301L, 59400L, 59401L);
+            Spec4TestFixtures.seedTenantWithUser(
+                    mappers,
+                    new Spec4TestFixtures.TenantSeed(
+                            9961L, "工作流通知联合套餐", tenantId, "T9960", "工作流联调租户",
+                            9962L, "流程管理员", "wf_sync_admin", 9963L,
+                            "wf_sync_admin_u", "流程管理员", "Ateng@9960", allMenus
+                    )
+            );
+            seedExtraTenantUser(mappers, tenantId, 9964L, "wf_sync_starter", "wf_sync_starter_u", "发起员工", 9965L, "Ateng@9960",
+                    List.of(52000L, 52001L, 59000L, 59100L));
+            seedExtraTenantUser(mappers, tenantId, 9966L, "wf_sync_approver", "wf_sync_approver_u", "审批主管", 9967L, "Ateng@9960",
+                    List.of(52000L, 52001L, 59000L, 59200L));
+            seedExtraTenantUser(mappers, tenantId, 9968L, "wf_sync_cc", "wf_sync_cc_u", "抄送同事", 9969L, "Ateng@9960",
+                    List.of(52000L, 52001L, 59000L, 59200L));
+
+            MockMvc mockMvc = buildMockMvc(ctx);
+            ObjectMapper mapper = ctx.getBean(ObjectMapper.class);
+            String adminToken = Spec4TestFixtures.loginAndGetToken(mockMvc, mapper, "T9960", "wf_sync_admin_u", "Ateng@9960");
+            String starterToken = Spec4TestFixtures.loginAndGetToken(mockMvc, mapper, "T9960", "wf_sync_starter_u", "Ateng@9960");
+            String approverToken = Spec4TestFixtures.loginAndGetToken(mockMvc, mapper, "T9960", "wf_sync_approver_u", "Ateng@9960");
+            String ccToken = Spec4TestFixtures.loginAndGetToken(mockMvc, mapper, "T9960", "wf_sync_cc_u", "Ateng@9960");
+            String superAdminToken = Spec4TestFixtures.loginAsSuperAdmin(mockMvc, mapper);
+
+            // 1. 发布三条不同字段权限策略的流程（A 无必填可快批、B 顶层必填不可快批、C 子表父级 READONLY 忽略子列必填可快批）
+            saveAndPublishFlow(mockMvc, mapper, adminToken, buildCustomFlowPayload(
+                    "flow_quick_ok", "无必填快批流程", "9967",
+                    Map.of("reason", "READONLY"), true));
+            saveAndPublishFlow(mockMvc, mapper, adminToken, buildCustomFlowPayload(
+                    "flow_top_required", "含必填意见流程", "9967",
+                    Map.of("reason", "READONLY", "auditMemo", "REQUIRED"), false));
+            saveAndPublishFlow(mockMvc, mapper, adminToken, buildCustomFlowPayload(
+                    "flow_subform_ro", "子表只读忽略子列必填流程", "9967",
+                    Map.of("reason", "READONLY", "items", "READONLY", "items.cost", "REQUIRED"), false));
+
+            // 2. 真实穿透 ExtNoticeManageService 验证：发起(待办+抄送) -> 退回(退回通知) -> 重提 -> 审批办结(结果通知)
+            String startBody = mockMvc.perform(post("/admin/ext/workflow/instances/start")
+                            .header(ADMIN_TOKEN_HEADER, starterToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of(
+                                    "processKey", "flow_quick_ok",
+                                    "title", "真通知穿透差旅单",
+                                    "formData", Map.of("reason", "客户拜访"),
+                                    "ccUserIds", List.of(9969L)
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+            long notifyInstId = Long.parseLong(mapper.readTree(startBody).path("data").path("id").asText());
+
+            String firstTodoBody = mockMvc.perform(get("/admin/ext/workflow/tasks/todo/page")
+                            .header(ADMIN_TOKEN_HEADER, approverToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.total").value(1))
+                    .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+            long firstTaskId = Long.parseLong(
+                    mapper.readTree(firstTodoBody).path("data").path("records").get(0).path("id").asText());
+
+            ExtNoticeMapper noticeMapper = ctx.getBean(ExtNoticeMapper.class);
+            String todoBizUrl = "/ext/workflow/workbench?tab=todo&instanceId=" + notifyInstId + "&taskId=" + firstTaskId;
+            String ccBizUrl = "/ext/workflow/workbench?tab=cc&instanceId=" + notifyInstId;
+            String startedBizUrl = "/ext/workflow/workbench?tab=started&instanceId=" + notifyInstId;
+
+            assertThat(waitUntilNoticeExists(noticeMapper, tenantId, todoBizUrl, "待办审批")).isNotNull();
+            assertThat(waitUntilNoticeExists(noticeMapper, tenantId, ccBizUrl, "流程抄送")).isNotNull();
+
+            // 退回至 START 节点 -> 真实落库退回通知（不再触发 111005 / 111008）
+            mockMvc.perform(post("/admin/ext/workflow/tasks/" + firstTaskId + "/return")
+                            .header(ADMIN_TOKEN_HEADER, approverToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of(
+                                    "targetNodeId", "start",
+                                    "comment", "请补齐行程明细"
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200));
+            assertThat(waitUntilNoticeExists(noticeMapper, tenantId, startedBizUrl, "流程退回")).isNotNull();
+
+            // 发起人重提 -> 审批人同意办结 -> 真实落库流程办结通知
+            mockMvc.perform(post("/admin/ext/workflow/instances/" + notifyInstId + "/resubmit")
+                            .header(ADMIN_TOKEN_HEADER, starterToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of(
+                                    "formData", Map.of("reason", "已补齐客户拜访行程")
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200));
+            String resubmitTodoBody = mockMvc.perform(get("/admin/ext/workflow/tasks/todo/page")
+                            .header(ADMIN_TOKEN_HEADER, approverToken))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+            long resubmitTaskId = Long.parseLong(
+                    mapper.readTree(resubmitTodoBody).path("data").path("records").get(0).path("id").asText());
+            mockMvc.perform(post("/admin/ext/workflow/tasks/" + resubmitTaskId + "/approve")
+                            .header(ADMIN_TOKEN_HEADER, approverToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of("comment", "同意"))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.status").value("APPROVED"));
+            assertThat(waitUntilNoticeExists(noticeMapper, tenantId, startedBizUrl, "审批结果")).isNotNull();
+
+            // 3. 发起 A(无必填)、B(含顶层必填)、C(子表只读忽略子列必填) 三条待办，校验 quickApproveAllowed 与独立事务批量同意
+            long instA = startSimpleInstance(mockMvc, mapper, starterToken, "flow_quick_ok", "批量同意样本A");
+            long instB = startSimpleInstance(mockMvc, mapper, starterToken, "flow_top_required", "批量同意样本B必填");
+            long instC = startSimpleInstance(mockMvc, mapper, starterToken, "flow_subform_ro", "批量同意样本C子表只读");
+
+            String batchTodoBody = mockMvc.perform(get("/admin/ext/workflow/tasks/todo/page")
+                            .header(ADMIN_TOKEN_HEADER, approverToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.total").value(3))
+                    .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+            JsonNode todoRecords = mapper.readTree(batchTodoBody).path("data").path("records");
+            Map<Long, Long> instToTask = new LinkedHashMap<>();
+            Map<Long, Boolean> instToQuick = new LinkedHashMap<>();
+            for (JsonNode rec : todoRecords) {
+                long iId = Long.parseLong(rec.path("instanceId").asText());
+                long tId = Long.parseLong(rec.path("id").asText());
+                instToTask.put(iId, tId);
+                instToQuick.put(iId, rec.path("quickApproveAllowed").asBoolean());
+            }
+            assertThat(instToQuick.get(instA)).isTrue();
+            assertThat(instToQuick.get(instB)).isFalse();
+            assertThat(instToQuick.get(instC)).isTrue();
+
+            // 观察态拦截 120003 & 超 20 条上限拦截 120027
+            mockMvc.perform(post("/admin/ext/workflow/tasks/batch-approve")
+                            .header(ADMIN_TOKEN_HEADER, superAdminToken)
+                            .header(TENANT_HEADER, String.valueOf(tenantId))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of("taskIds", List.of(instToTask.get(instA))))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(ExtWorkflowResultCode.OBSERVATION_PERSONAL_ACTION_FORBIDDEN.getCode()));
+            mockMvc.perform(post("/admin/ext/workflow/tasks/batch-approve")
+                            .header(ADMIN_TOKEN_HEADER, approverToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of(
+                                    "taskIds", LongStream.rangeClosed(1, 21).boxed().toList()
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(ExtWorkflowResultCode.WORKFLOW_BATCH_APPROVE_LIMIT_EXCEEDED.getCode()));
+
+            // 混合批次 [A, B, C]：B 独立失败返 120026，A 与 C 在各自独立事务内正常通过
+            mockMvc.perform(post("/admin/ext/workflow/tasks/batch-approve")
+                            .header(ADMIN_TOKEN_HEADER, approverToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of(
+                                    "taskIds", List.of(instToTask.get(instA), instToTask.get(instB), instToTask.get(instC)),
+                                    "comment", "桌面快捷批量同意"
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.totalCount").value(3))
+                    .andExpect(jsonPath("$.data.successCount").value(2))
+                    .andExpect(jsonPath("$.data.failCount").value(1))
+                    .andExpect(jsonPath("$.data.items[0].success").value(true))
+                    .andExpect(jsonPath("$.data.items[1].success").value(false))
+                    .andExpect(jsonPath("$.data.items[1].code").value(120026))
+                    .andExpect(jsonPath("$.data.items[2].success").value(true));
+
+            // 确认 A 与 C 已办结，仅剩 B 仍在待办
+            mockMvc.perform(get("/admin/ext/workflow/tasks/todo/page")
+                            .header(ADMIN_TOKEN_HEADER, approverToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.total").value(1))
+                    .andExpect(jsonPath("$.data.records[0].instanceId").value(String.valueOf(instB)));
+
+            // 4. 个人常用审批语 CRUD、观察态拦截(120003)、越权拦截(120028)、20条上限(120029) 与离职清理
+            mockMvc.perform(get("/admin/ext/workflow/phrases")
+                            .header(ADMIN_TOKEN_HEADER, superAdminToken)
+                            .header(TENANT_HEADER, String.valueOf(tenantId)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(ExtWorkflowResultCode.OBSERVATION_PERSONAL_ACTION_FORBIDDEN.getCode()));
+
+            mockMvc.perform(get("/admin/ext/workflow/phrases")
+                            .header(ADMIN_TOKEN_HEADER, approverToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.builtInPhrases").isNotEmpty())
+                    .andExpect(jsonPath("$.data.customPhrases.length()").value(0));
+
+            String firstPhraseBody = mockMvc.perform(post("/admin/ext/workflow/phrases")
+                            .header(ADMIN_TOKEN_HEADER, approverToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of("content", "同意，请财务付款", "sort", 1))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+            String firstPhraseId = mapper.readTree(firstPhraseBody).path("data").path("id").asText();
+
+            mockMvc.perform(put("/admin/ext/workflow/phrases/" + firstPhraseId)
+                            .header(ADMIN_TOKEN_HEADER, approverToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of("content", "同意，请加快处理", "sort", 2))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.content").value("同意，请加快处理"));
+
+            // 同租户其他有审批权限的同事不得越权修改或删除（120028）
+            mockMvc.perform(delete("/admin/ext/workflow/phrases/" + firstPhraseId)
+                            .header(ADMIN_TOKEN_HEADER, ccToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(ExtWorkflowResultCode.WORKFLOW_APPROVAL_PHRASE_NOT_FOUND.getCode()));
+
+            // 填满至 20 条，第 21 条被 120029 拦截
+            for (int i = 2; i <= 20; i++) {
+                mockMvc.perform(post("/admin/ext/workflow/phrases")
+                                .header(ADMIN_TOKEN_HEADER, approverToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(mapper.writeValueAsString(Map.of("content", "自定义短语#" + i, "sort", i))))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.code").value(200));
+            }
+            mockMvc.perform(post("/admin/ext/workflow/phrases")
+                            .header(ADMIN_TOKEN_HEADER, approverToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of("content", "超限第21条短语"))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(ExtWorkflowResultCode.WORKFLOW_APPROVAL_PHRASE_LIMIT_EXCEEDED.getCode()));
+
+            // 5. 全局检索提供者（WORKFLOW）：按 ownerTenantId 命中本人待办与我发起的实例，超管观察态零泄露
+            SolidGlobalSearchProvider wfSearchProvider = ctx.getBeansOfType(SolidGlobalSearchProvider.class)
+                    .values().stream()
+                    .filter(p -> SolidGlobalSearchCategories.WORKFLOW.equals(p.getCategory()))
+                    .findFirst()
+                    .orElseThrow();
+            List<SolidGlobalSearchHit> approverHits = wfSearchProvider.search(new SolidGlobalSearchQuery(
+                    tenantId, tenantId, 9967L, Set.of("ext:workflow:approve"), "样本B必填", 5));
+            assertThat(approverHits).anySatisfy(hit -> {
+                assertThat(hit.id()).isEqualTo("task:" + instToTask.get(instB));
+                assertThat(hit.bizUrl()).isEqualTo("/ext/workflow/workbench?tab=todo&instanceId=" + instB + "&taskId=" + instToTask.get(instB));
+            });
+            List<SolidGlobalSearchHit> starterHits = wfSearchProvider.search(new SolidGlobalSearchQuery(
+                    tenantId, tenantId, 9965L, Set.of("ext:workflow:start"), "真通知穿透", 5));
+            assertThat(starterHits).anySatisfy(hit -> {
+                assertThat(hit.id()).isEqualTo("instance:" + notifyInstId);
+                assertThat(hit.bizUrl()).isEqualTo("/ext/workflow/workbench?tab=started&instanceId=" + notifyInstId);
+            });
+            List<SolidGlobalSearchHit> superObserverHits = wfSearchProvider.search(new SolidGlobalSearchQuery(
+                    0L, tenantId, 1L, Set.of("*:*:*"), "样本B必填", 5));
+            assertThat(superObserverHits).isEmpty();
+
+            // 6. 员工删除事件自动清理个人常用审批语
+            ctx.getBean(DomainEventPublisher.class).publish(UserDeletedEvent.builder()
+                    .tenantId(tenantId)
+                    .userIds(List.of(9967L))
+                    .build());
+            ExtWfApprovalPhraseMapper phraseMapper = ctx.getBean(ExtWfApprovalPhraseMapper.class);
+            Long remainingPhrases = TenantContextHolder.runWithTenant(tenantId, () ->
+                    phraseMapper.selectCount(com.baomidou.mybatisplus.core.toolkit.Wrappers.<ExtWfApprovalPhrase>lambdaQuery()
+                            .eq(ExtWfApprovalPhrase::getTenantId, tenantId)
+                            .eq(ExtWfApprovalPhrase::getUserId, 9967L))
+            );
+            assertThat(remainingPhrases).isZero();
+        }
+    }
+
+    private static void saveAndPublishFlow(
+            MockMvc mockMvc,
+            ObjectMapper mapper,
+            String token,
+            Map<String, Object> draftPayload
+    ) throws Exception {
+        String processKey = String.valueOf(draftPayload.get("processKey"));
+        mockMvc.perform(post("/admin/ext/workflow/definitions/draft")
+                        .header(ADMIN_TOKEN_HEADER, token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(draftPayload)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200));
+        mockMvc.perform(post("/admin/ext/workflow/definitions/" + processKey + "/publish")
+                        .header(ADMIN_TOKEN_HEADER, token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200));
+    }
+
+    private static long startSimpleInstance(
+            MockMvc mockMvc,
+            ObjectMapper mapper,
+            String token,
+            String processKey,
+            String title
+    ) throws Exception {
+        String body = mockMvc.perform(post("/admin/ext/workflow/instances/start")
+                        .header(ADMIN_TOKEN_HEADER, token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "processKey", processKey,
+                                "title", title,
+                                "formData", Map.of(
+                                        "reason", "常规审批申请",
+                                        "items", List.of(Map.of("cost", 100))
+                                )
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return Long.parseLong(mapper.readTree(body).path("data").path("id").asText());
+    }
+
+    private static Map<String, Object> buildCustomFlowPayload(
+            String processKey,
+            String name,
+            String assigneeUserId,
+            Map<String, String> approveFieldPermissions,
+            boolean allowReturn
+    ) {
+        Map<String, Object> startNode = new LinkedHashMap<>();
+        startNode.put("nodeId", "start");
+        startNode.put("nodeName", "发起申请");
+        startNode.put("nodeType", "START");
+        startNode.put("properties", Map.of("allowCc", true));
+
+        Map<String, Object> approveNode = new LinkedHashMap<>();
+        approveNode.put("nodeId", "approve_1");
+        approveNode.put("nodeName", "主管审批");
+        approveNode.put("nodeType", "USER_TASK");
+        approveNode.put("signType", "SINGLE");
+        approveNode.put("assigneeConfig", Map.of("type", "USERS", "values", List.of(assigneeUserId)));
+        approveNode.put("properties", Map.of(
+                "allowReturn", allowReturn,
+                "returnScope", "START_ONLY",
+                "allowReject", true
+        ));
+
+        Map<String, Object> endNode = new LinkedHashMap<>();
+        endNode.put("nodeId", "end");
+        endNode.put("nodeName", "审批通过");
+        endNode.put("nodeType", "END");
+        endNode.put("endStatus", "APPROVED");
+
+        Map<String, Object> graph = Map.of(
+                "nodes", List.of(startNode, approveNode, endNode),
+                "edges", List.of(
+                        Map.of("edgeId", "e1", "sourceNodeId", "start", "targetNodeId", "approve_1"),
+                        Map.of("edgeId", "e2", "sourceNodeId", "approve_1", "targetNodeId", "end")
+                )
+        );
+        Map<String, Object> subformField = new LinkedHashMap<>();
+        subformField.put("type", "subform");
+        subformField.put("modelKey", "items");
+        subformField.put("label", "费用明细");
+        subformField.put("children", List.of(
+                Map.of("type", "input-number", "modelKey", "cost", "label", "金额")
+        ));
+        Map<String, Object> formSchema = Map.of(
+                "fields", List.of(
+                        Map.of("type", "input", "modelKey", "reason", "label", "申请事由"),
+                        Map.of("type", "textarea", "modelKey", "auditMemo", "label", "审批意见备注"),
+                        subformField
+                )
+        );
+        Map<String, Object> fieldPermissions = Map.of(
+                "start", Map.of(
+                        "reason", "EDITABLE",
+                        "auditMemo", "EDITABLE",
+                        "items", "EDITABLE",
+                        "items.cost", "EDITABLE"
+                ),
+                "approve_1", approveFieldPermissions
+        );
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("processKey", processKey);
+        payload.put("name", name);
+        payload.put("category", "GENERAL");
+        payload.put("graph", graph);
+        payload.put("formSchema", formSchema);
+        payload.put("fieldPermissions", fieldPermissions);
+        return payload;
+    }
+
+    private static ExtNotice waitUntilNoticeExists(
+            ExtNoticeMapper noticeMapper,
+            long tenantId,
+            String bizUrl,
+            String titleKeyword
+    ) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 5000L;
+        while (System.currentTimeMillis() < deadline) {
+            List<ExtNotice> matched = TenantContextHolder.runWithTenant(tenantId, () -> noticeMapper.selectList(
+                    com.baomidou.mybatisplus.core.toolkit.Wrappers.<ExtNotice>lambdaQuery()
+                            .eq(ExtNotice::getTenantId, tenantId)
+                            .eq(ExtNotice::getBizUrl, bizUrl)
+            ));
+            if (matched != null) {
+                for (ExtNotice item : matched) {
+                    if (item.getTitle() != null && item.getTitle().contains(titleKeyword)) {
+                        return item;
+                    }
+                }
+            }
+            Thread.sleep(40L);
+        }
+        return null;
     }
 
     private static Map<String, Object> buildSampleDraftPayload() {
@@ -460,6 +892,16 @@ class ExtWorkflowLifecycleAndApiIntegrationTest {
             boolean multiTenant,
             Path storageDir
     ) {
+        return startContext(dbUrl, enabled, false, multiTenant, storageDir);
+    }
+
+    private static ConfigurableApplicationContext startContext(
+            String dbUrl,
+            boolean enabled,
+            boolean noticeEnabled,
+            boolean multiTenant,
+            Path storageDir
+    ) {
         return new SpringApplicationBuilder(SolidApplication.class)
                 .run(
                         "--spring.profiles.active=test",
@@ -473,6 +915,8 @@ class ExtWorkflowLifecycleAndApiIntegrationTest {
                         "--ateng.solid.tenant.enabled=" + multiTenant,
                         "--ateng.boot.mybatis-plus.tenant.enabled=" + multiTenant,
                         "--ateng.solid.ext.workflow.enabled=" + enabled,
+                        "--ateng.solid.ext.notice.enabled=" + noticeEnabled,
+                        "--ateng.solid.ext.notice.schedule-poll-interval=1h",
                         "--ateng.boot.storage.enabled=true",
                         "--ateng.boot.storage.type=local",
                         "--ateng.boot.storage.local.base-path=" + storageDir.toAbsolutePath()

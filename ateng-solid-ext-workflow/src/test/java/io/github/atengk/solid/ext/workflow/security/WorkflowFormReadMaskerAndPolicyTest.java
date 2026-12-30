@@ -214,4 +214,34 @@ class WorkflowFormReadMaskerAndPolicyTest {
                 .isInstanceOf(BusinessException.class).extracting("code")
                 .isEqualTo(ExtWorkflowResultCode.OBSERVATION_PERSONAL_ACTION_FORBIDDEN.getCode());
     }
+
+    @Test
+    @DisplayName("必填预判应当对齐底座口径：顶层或可写子表子列 REQUIRED 不可快批，子表父级 READONLY/HIDDEN 时忽略子列 REQUIRED")
+    void shouldEvaluateEffectiveRequiredFieldsMatchingFoundationGuard() {
+        ProcessDefinitionVersion version = ProcessDefinitionVersion.builder()
+                .fieldPermissions(Map.of(
+                        "node_plain", Map.of("reason", FieldPermission.READONLY, "note", FieldPermission.EDITABLE),
+                        "node_top_req", Map.of("reason", FieldPermission.READONLY, "opinion", FieldPermission.REQUIRED),
+                        "node_sub_writable_req", Map.of("items", FieldPermission.EDITABLE, "items.price", FieldPermission.REQUIRED),
+                        "node_sub_readonly_parent", Map.of("items", FieldPermission.READONLY, "items.price", FieldPermission.REQUIRED),
+                        "node_sub_hidden_parent", Map.of("items", FieldPermission.HIDDEN, "items.price", FieldPermission.REQUIRED)
+                ))
+                .build();
+
+        assertThat(masker.hasEffectiveRequiredFields(version, "node_plain")).isFalse();
+        assertThat(masker.isQuickApproveAllowed(version, "node_plain")).isTrue();
+
+        assertThat(masker.hasEffectiveRequiredFields(version, "node_top_req")).isTrue();
+        assertThat(masker.isQuickApproveAllowed(version, "node_top_req")).isFalse();
+
+        assertThat(masker.hasEffectiveRequiredFields(version, "node_sub_writable_req")).isTrue();
+        assertThat(masker.isQuickApproveAllowed(version, "node_sub_writable_req")).isFalse();
+
+        // 父级 READONLY 或 HIDDEN 时，子列 REQUIRED 按底座口径忽略，允许快捷批量同意
+        assertThat(masker.hasEffectiveRequiredFields(version, "node_sub_readonly_parent")).isFalse();
+        assertThat(masker.isQuickApproveAllowed(version, "node_sub_readonly_parent")).isTrue();
+
+        assertThat(masker.hasEffectiveRequiredFields(version, "node_sub_hidden_parent")).isFalse();
+        assertThat(masker.isQuickApproveAllowed(version, "node_sub_hidden_parent")).isTrue();
+    }
 }

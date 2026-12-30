@@ -86,6 +86,16 @@ class FlywayMigrationContractTest {
                 .containsExactlyInAnyOrderElementsOf(noticeMysql.keySet());
         assertThat(extractVersions(noticeMysql.keySet(), "ext_notice/mysql"))
                 .contains("V1.0.0", "V1.0.1");
+
+        // 对称校验 ext_workflow 双库方言迁移（含 V1.0.0 初始化与 V1.0.1 个人常用审批语增量）
+        Map<String, Resource> wfMysql = scanModuleScripts("ext_workflow", "mysql");
+        Map<String, Resource> wfPostgres = scanModuleScripts("ext_workflow", "postgresql");
+        assertThat(wfMysql).as("ext_workflow mysql 目录不应为空").isNotEmpty();
+        assertThat(wfPostgres.keySet())
+                .as("ext_workflow mysql 与 postgresql 迁移文件名应当 1:1 对称")
+                .containsExactlyInAnyOrderElementsOf(wfMysql.keySet());
+        assertThat(extractVersions(wfMysql.keySet(), "ext_workflow/mysql"))
+                .contains("V1.0.0", "V1.0.1");
     }
 
     @Test
@@ -101,6 +111,11 @@ class FlywayMigrationContractTest {
                 "ext_notice",
                 scanModuleScripts("ext_notice", "mysql"),
                 scanModuleScripts("ext_notice", "postgresql")
+        );
+        assertForeignKeywordsAbsent(
+                "ext_workflow",
+                scanModuleScripts("ext_workflow", "mysql"),
+                scanModuleScripts("ext_workflow", "postgresql")
         );
     }
 
