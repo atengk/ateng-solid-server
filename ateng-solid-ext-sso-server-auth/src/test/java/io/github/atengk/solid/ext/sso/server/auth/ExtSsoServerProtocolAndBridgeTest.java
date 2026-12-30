@@ -275,7 +275,7 @@ class ExtSsoServerProtocolAndBridgeTest {
                 )
                 .setControllerAdvice(new OAuth2ProtocolExceptionHandler())
                 .addFilters(
-                        new SsoServerMonolithCorsFilter(runtimeCache),
+                        new SsoServerMonolithCorsFilter(runtimeCache, extProps),
                         new SsoLogoutHintContextFilter(),
                         new SsoRefreshTokenAvailabilityFilter(
                                 runtimeCache, providerOf(tokenStore), providerOf(remoteUserService), providerOf(clock))
@@ -501,6 +501,161 @@ class ExtSsoServerProtocolAndBridgeTest {
         assertThatThrownBy(guard::validate)
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("[122020]");
+
+        // 单体路径级 CorsFilter 对自定义 Scheme 默认 Fail-Closed，显式放行后才允许合法桌面 Origin
+        when(runtimeService.listAllEnabledAllowedOrigins())
+                .thenReturn(List.of(ALLOWED_ORIGIN, "tauri://localhost", "javascript://localhost"));
+        SsoAuthRuntimeCache customOriginCache = new SsoAuthRuntimeCache(
+                providerOf(runtimeService), providerOf(null), extProps);
+        SsoServerMonolithCorsFilter closedCustomCors = new SsoServerMonolithCorsFilter(customOriginCache, extProps);
+        MockHttpServletRequest closedTauriReq = new MockHttpServletRequest("OPTIONS", "/oauth2/token");
+        closedTauriReq.addHeader(HttpHeaders.ORIGIN, "tauri://localhost");
+        MockHttpServletResponse closedTauriRes = new MockHttpServletResponse();
+        closedCustomCors.doFilter(closedTauriReq, closedTauriRes, new MockFilterChain());
+        assertThat(closedTauriRes.getStatus()).isEqualTo(403);
+
+        SolidExtSsoServerProperties optInProps = new SolidExtSsoServerProperties();
+        optInProps.setEnabled(true);
+        optInProps.setIssuer(ISSUER);
+        optInProps.setAdminFrontendOrigin("https://admin.example.com");
+        optInProps.setAllowedCustomSchemes(List.of("tauri", "solid-desktop"));
+        SsoServerMonolithCorsFilter openCustomCors = new SsoServerMonolithCorsFilter(customOriginCache, optInProps);
+
+        MockHttpServletRequest okTauriReq = new MockHttpServletRequest("OPTIONS", "/oauth2/token");
+        okTauriReq.addHeader(HttpHeaders.ORIGIN, "TAURI://LOCALHOST");
+        MockHttpServletResponse okTauriRes = new MockHttpServletResponse();
+        openCustomCors.doFilter(okTauriReq, okTauriRes, new MockFilterChain());
+        assertThat(okTauriRes.getStatus()).isEqualTo(200);
+        assertThat(okTauriRes.getHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN)).isEqualTo("tauri://localhost");
+        assertThat(okTauriRes.getHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS)).isNull();
+
+        MockHttpServletRequest unwhitelistedCustomReq = new MockHttpServletRequest("OPTIONS", "/oauth2/token");
+        unwhitelistedCustomReq.addHeader(HttpHeaders.ORIGIN, "other-app://localhost");
+        MockHttpServletResponse unwhitelistedCustomRes = new MockHttpServletResponse();
+        openCustomCors.doFilter(unwhitelistedCustomReq, unwhitelistedCustomRes, new MockFilterChain());
+        assertThat(unwhitelistedCustomRes.getStatus()).isEqualTo(403);
+
+        MockHttpServletRequest dangerousCustomReq = new MockHttpServletRequest("OPTIONS", "/oauth2/token");
+        dangerousCustomReq.addHeader(HttpHeaders.ORIGIN, "javascript://localhost");
+        MockHttpServletResponse dangerousCustomRes = new MockHttpServletResponse();
+        openCustomCors.doFilter(dangerousCustomReq, dangerousCustomRes, new MockFilterChain());
+        assertThat(dangerousCustomRes.getStatus()).isEqualTo(403);
+
+        // 认证侧守卫在非 prod 与 prod 环境均以 122020 阻断危险或非法语法的 allowedCustomSchemes
+        for (String badScheme : List.of("javascript", "file", "data", "123invalid")) {
+            SolidExtSsoServerProperties badProps = new SolidExtSsoServerProperties();
+            badProps.setEnabled(true);
+            badProps.setIssuer(ISSUER);
+            badProps.setAdminFrontendOrigin("https://admin.example.com");
+            badProps.setAllowedCustomSchemes(List.of(badScheme));
+            MockEnvironment devEnv = new MockEnvironment();
+            devEnv.setActiveProfiles("dev");
+            ExtSsoAuthProdFailFastGuard devGuard = new ExtSsoAuthProdFailFastGuard(
+                    badProps, devEnv, beans, providerOf(mock(OAuth2TokenStore.class)));
+            assertThatThrownBy(devGuard::validate)
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("[122020]");
+            ExtSsoAuthProdFailFastGuard prodSchemeGuard = new ExtSsoAuthProdFailFastGuard(
+                    badProps, prodEnv, beans, providerOf(mock(OAuth2TokenStore.class)));
+            assertThatThrownBy(prodSchemeGuard::validate)
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("[122020]");
+        }
+    }
+
+    @Test
+    @DisplayName("PUBLIC 桌面端客户端命中自定义 Scheme 白名单可走通 PKCE S256 换票，且登出/改密钩子可靠吊销令牌家族")
+    void shouldCompletePublicClientCustomSchemePkceFlowAndRevokeOnLogoutOrPasswordReset() throws Exception {
+        String desktopClientId = "ssocli_desktop";
+        String desktopRedirectUri = "solid-desktop://oauth/callback";
+        String desktopOrigin = "tauri://localhost";
+
+        extProps.setAllowedCustomSchemes(List.of("solid-desktop", "tauri"));
+        oauth2Props.setAllowCustomSchemeRedirect(true);
+        lenient().when(runtimeService.getClientByClientId(desktopClientId)).thenReturn(SsoClientRuntimeDTO.builder()
+                .id(2L)
+                .tenantId(0L)
+                .clientId(desktopClientId)
+                .clientName("桌面端工作台")
+                .clientType("PUBLIC")
+                .tokenEndpointAuthMethods(List.of("none"))
+                .authorizedGrantTypes(List.of("authorization_code", "refresh_token"))
+                .redirectUris(List.of(desktopRedirectUri))
+                .postLogoutRedirectUris(List.of("solid-desktop://oauth/logout"))
+                .allowedOrigins(List.of(desktopOrigin))
+                .allowedScopes(List.of("openid", "profile"))
+                .requirePkce(true)
+                .autoApprove(false)
+                .allowCrossTenant(true)
+                .enabled(true)
+                .build());
+        lenient().when(runtimeService.listAllEnabledAllowedOrigins()).thenReturn(List.of(ALLOWED_ORIGIN, desktopOrigin));
+        runtimeCache.evictAllowedOrigins();
+
+        String verifier = "DesktopVerifier_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_-";
+        String challenge = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII)));
+
+        MvcResult authResult = mockMvc.perform(get("/oauth2/authorize")
+                        .param("client_id", desktopClientId)
+                        .param("redirect_uri", desktopRedirectUri)
+                        .param("response_type", "code")
+                        .param("scope", "openid profile")
+                        .param("state", "desk-st-1")
+                        .param("code_challenge", challenge)
+                        .param("code_challenge_method", "S256"))
+                .andExpect(status().isFound())
+                .andReturn();
+        String location = authResult.getResponse().getHeader(HttpHeaders.LOCATION);
+        assertThat(location).startsWith("https://admin.example.com/sso/consent?auth_req_id=");
+        String req1 = location.substring(location.indexOf("auth_req_id=") + "auth_req_id=".length());
+
+        try (MockedStatic<LoginHelper> login = mockStatic(LoginHelper.class)) {
+            mockAdminLogin(login, "2", 99L, Instant.now());
+
+            SsoAuthorizeInspectRequest inspectReq = new SsoAuthorizeInspectRequest();
+            inspectReq.setAuthReqId(req1);
+            SsoAuthorizeInspectVO inspectVO = bridgeService.inspect(inspectReq);
+
+            SsoAuthorizeConfirmRequest confirmReq = new SsoAuthorizeConfirmRequest();
+            confirmReq.setAuthReqId(inspectVO.getAuthReqId());
+            confirmReq.setApproved(true);
+            confirmReq.setApprovedScopes(List.of("openid", "profile"));
+            SsoAuthorizeConfirmVO confirmVO = bridgeService.confirm(confirmReq);
+            assertThat(confirmVO.getRedirectTo()).startsWith(desktopRedirectUri + "?code=");
+            String code = extractQueryParam(confirmVO.getRedirectTo(), "code");
+
+            MvcResult tokenRes = mockMvc.perform(post("/oauth2/token")
+                            .header(HttpHeaders.ORIGIN, desktopOrigin)
+                            .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                            .content("grant_type=authorization_code&code=" + code
+                                    + "&redirect_uri=" + desktopRedirectUri
+                                    + "&client_id=" + desktopClientId
+                                    + "&code_verifier=" + verifier))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.access_token").isString())
+                    .andExpect(jsonPath("$.refresh_token").isString())
+                    .andExpect(jsonPath("$.id_token").isString())
+                    .andReturn();
+            assertThat(tokenRes.getResponse().getHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN))
+                    .isEqualTo(desktopOrigin);
+
+            JsonNode tokenJson = objectMapper.readTree(tokenRes.getResponse().getContentAsString());
+            String refreshToken = tokenJson.path("refresh_token").asText();
+
+            // 模拟末会话登出 / 自助改密触发 SsoAuthPostLogoutHook，立即吊销桌面端令牌家族
+            SsoAuthPostLogoutHook postLogoutHook = new SsoAuthPostLogoutHook(
+                    providerOf(tokenStore), providerOf(Clock.systemUTC()));
+            postLogoutHook.afterLogout(2L, 99L, AuthLogoutReasons.PASSWORD_RESET);
+
+            mockMvc.perform(post("/oauth2/token")
+                            .header(HttpHeaders.ORIGIN, desktopOrigin)
+                            .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                            .content("grant_type=refresh_token&refresh_token=" + refreshToken
+                                    + "&client_id=" + desktopClientId))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error").value("invalid_grant"));
+        }
     }
 
     private static void mockAdminLogin(MockedStatic<LoginHelper> login, String tenantId, long userId, Instant authTime) {

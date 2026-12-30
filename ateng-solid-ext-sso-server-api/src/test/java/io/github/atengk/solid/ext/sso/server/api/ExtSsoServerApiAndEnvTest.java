@@ -8,6 +8,7 @@ import io.github.atengk.solid.ext.sso.server.api.env.ExtSsoServerEnvironmentPost
 import io.github.atengk.solid.ext.sso.server.api.event.SsoRuntimeSyncEvent;
 import io.github.atengk.solid.ext.sso.server.api.properties.SolidExtSsoServerProperties;
 import io.github.atengk.solid.ext.sso.server.api.result.ExtSsoServerResultCode;
+import io.github.atengk.solid.ext.sso.server.api.support.SsoCustomSchemeSupport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.SpringApplication;
@@ -21,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * {@code ext-sso-server-api} 契约零私钥、错误码号段与单开关联动环境处理器单元测试。
@@ -39,6 +41,7 @@ class ExtSsoServerApiAndEnvTest {
         processor.postProcessEnvironment(env, new SpringApplication());
 
         assertThat(env.getProperty("ateng.boot.oauth2.server.enabled")).isEqualTo("false");
+        assertThat(env.getProperty("ateng.boot.oauth2.server.allow-custom-scheme-redirect")).isEqualTo("false");
         assertThat(env.getPropertySources().contains(
                 ExtSsoServerEnvironmentPostProcessor.DEFAULTS_PROPERTY_SOURCE_NAME)).isTrue();
     }
@@ -56,6 +59,7 @@ class ExtSsoServerApiAndEnvTest {
         new ExtSsoServerEnvironmentPostProcessor().postProcessEnvironment(env, new SpringApplication());
 
         assertThat(env.getProperty("ateng.boot.oauth2.server.enabled")).isEqualTo("true");
+        assertThat(env.getProperty("ateng.boot.oauth2.server.allow-custom-scheme-redirect")).isEqualTo("false");
         assertThat(env.getProperty("ateng.boot.oauth2.server.issuer")).isEqualTo("https://sso.example.com");
         assertThat(env.getProperty("ateng.boot.oauth2.server.consent-page-url"))
                 .isEqualTo("https://admin.example.com/sso/consent");
@@ -96,6 +100,47 @@ class ExtSsoServerApiAndEnvTest {
                 assertThat(lower).doesNotContain("secrethash");
                 assertThat(lower).doesNotContain("clientsecret");
             }
+        }
+    }
+
+    @Test
+    @DisplayName("受控自定义 Scheme 白名单自动推导底座开关，高危协议与非法语法在启动期以 122020 Fail-Fast 阻断")
+    void shouldDeriveAllowCustomSchemeRedirectAndFailFastOnForbiddenOrInvalidSchemes() {
+        assertThat(SsoCustomSchemeSupport.PERMANENTLY_FORBIDDEN_SCHEMES).hasSize(23);
+
+        // 1. 合法白名单自动推导底座 allow-custom-scheme-redirect=true，且支持高优先级显式覆写
+        MockEnvironment optInEnv = new MockEnvironment()
+                .withProperty("ateng.solid.ext.sso-server.enabled", "true")
+                .withProperty("ateng.solid.ext.sso-server.allowed-custom-schemes", "solid-desktop, TAURI ");
+        new ExtSsoServerEnvironmentPostProcessor().postProcessEnvironment(optInEnv, new SpringApplication());
+        assertThat(optInEnv.getProperty("ateng.boot.oauth2.server.allow-custom-scheme-redirect")).isEqualTo("true");
+
+        MockEnvironment overriddenEnv = new MockEnvironment()
+                .withProperty("ateng.solid.ext.sso-server.enabled", "true")
+                .withProperty("ateng.solid.ext.sso-server.allowed-custom-schemes", "solid-desktop");
+        overriddenEnv.getPropertySources().addFirst(new MapPropertySource("explicit-override",
+                Map.of("ateng.boot.oauth2.server.allow-custom-scheme-redirect", "false")));
+        new ExtSsoServerEnvironmentPostProcessor().postProcessEnvironment(overriddenEnv, new SpringApplication());
+        assertThat(overriddenEnv.getProperty("ateng.boot.oauth2.server.allow-custom-scheme-redirect"))
+                .isEqualTo("false");
+
+        // 2. 属性对象规范化返回小写去重白名单
+        SolidExtSsoServerProperties props = new SolidExtSsoServerProperties();
+        assertThat(props.resolveNormalizedAllowedCustomSchemes()).isEmpty();
+        props.setAllowedCustomSchemes(List.of("Solid-Desktop", "TAURI"));
+        assertThat(props.resolveNormalizedAllowedCustomSchemes()).containsExactly("solid-desktop", "tauri");
+
+        // 3. 高危协议、标准 Web 协议与非法 RFC 3986 语法一律启动期 122020 Fail-Fast 阻断
+        for (String invalid : List.of("javascript", "file", "data", "solid-desktop,vbscript",
+                "http", "https", "123bad", "solid_desktop", "tauri://")) {
+            MockEnvironment badEnv = new MockEnvironment()
+                    .withProperty("ateng.solid.ext.sso-server.enabled", "true")
+                    .withProperty("ateng.solid.ext.sso-server.allowed-custom-schemes", invalid);
+            assertThatThrownBy(() -> new ExtSsoServerEnvironmentPostProcessor()
+                    .postProcessEnvironment(badEnv, new SpringApplication()))
+                    .as("非法或高危协议 %s 必须以 122020 阻断", invalid)
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("[122020]");
         }
     }
 

@@ -625,6 +625,7 @@ ateng:
         issuer: ${SOLID_EXT_SSO_SERVER_ISSUER:}
         admin-frontend-origin: ${SOLID_EXT_SSO_SERVER_ADMIN_ORIGIN:http://localhost:28000}
         allow-insecure-http-redirect: ${SOLID_EXT_SSO_SERVER_ALLOW_INSECURE_HTTP:false}
+        allowed-custom-schemes: ${SOLID_EXT_SSO_SERVER_ALLOWED_CUSTOM_SCHEMES:}
       # === EXT:SSO_SERVER_CFG:END ===
       # === EXT:WORKFLOW_CFG:START ===
       workflow:

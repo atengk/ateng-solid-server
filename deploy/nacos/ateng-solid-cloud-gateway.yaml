@@ -488,6 +488,12 @@ ateng:
         # 严格收敛为 super_admin，剔除底座默认 "admin" 角色防越权
         super-admin-roles:
           - super_admin
+  # === EXT:SSO_SERVER_CFG:START ===
+  solid:
+    ext:
+      sso-server:
+        allowed-custom-schemes: ${SOLID_EXT_SSO_SERVER_ALLOWED_CUSTOM_SCHEMES:}
+  # === EXT:SSO_SERVER_CFG:END ===
   boot:
     observability:
       health:

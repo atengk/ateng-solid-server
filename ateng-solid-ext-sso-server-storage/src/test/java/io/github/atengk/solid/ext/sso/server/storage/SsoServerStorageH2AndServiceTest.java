@@ -384,6 +384,99 @@ class SsoServerStorageH2AndServiceTest {
         devKeyEnv.setProperty("ateng.boot.oauth2.server.jwk.auto-generate-dev-key", "true");
         assertFailFast122020(() -> new ExtSsoStorageProdFailFastGuard(
                 properties, devKeyEnv, fullBeans, providerOf(validMp)).validate());
+
+        // 7. 合法 allowedCustomSchemes 通过，高危协议或非法语法在 prod 与非 prod 均以 [122020] 阻断
+        SolidExtSsoServerProperties validCustomProps = cloneProps();
+        validCustomProps.setAllowedCustomSchemes(List.of("solid-desktop", "tauri"));
+        new ExtSsoStorageProdFailFastGuard(validCustomProps, prodEnv, fullBeans, providerOf(validMp)).validate();
+
+        MockEnvironment devEnv = new MockEnvironment();
+        devEnv.setActiveProfiles("dev");
+        for (String badScheme : List.of("javascript", "file", "data", "123invalid", "solid_desktop")) {
+            SolidExtSsoServerProperties badSchemeProps = cloneProps();
+            badSchemeProps.setAllowedCustomSchemes(List.of(badScheme));
+            assertFailFast122020(() -> new ExtSsoStorageProdFailFastGuard(
+                    badSchemeProps, prodEnv, fullBeans, providerOf(validMp)).validate());
+            assertFailFast122020(() -> new ExtSsoStorageProdFailFastGuard(
+                    badSchemeProps, devEnv, fullBeans, providerOf(validMp)).validate());
+        }
+    }
+
+    @Test
+    @DisplayName("受控自定义 Scheme 白名单严格仅对 PUBLIC 客户端生效，机密客户端以 122003 拦截、未命中白名单以 122004 拦截")
+    void shouldEnforcePublicOnlyCustomSchemeWhitelistForRedirectUrisAndAllowedOrigins() {
+        try (MockedStatic<LoginHelper> login = mockStatic(LoginHelper.class)) {
+            mockLogin(login, "0", 1L);
+            when(clientMapper.selectCount(any())).thenReturn(0L);
+            when(clientMapper.insert(any(ExtSsoClient.class))).thenAnswer(inv -> {
+                ExtSsoClient entity = inv.getArgument(0);
+                entity.setId(200L);
+                return 1;
+            });
+
+            // 1. 默认空 allowedCustomSchemes 下，PUBLIC 客户端注册自定义 Scheme 回调或 Origin 均以 122004 拒收
+            SsoClientCreateRequest closedPublicRedirect = buildValidPublicDesktopRequest();
+            assertThatThrownBy(() -> clientService.createClient(closedPublicRedirect))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getCode())
+                            .isEqualTo(ExtSsoServerResultCode.CLIENT_REDIRECT_URI_INVALID.getCode()));
+
+            SsoClientCreateRequest closedPublicOrigin = buildValidPublicDesktopRequest();
+            closedPublicOrigin.setRedirectUris(List.of("https://desktop.example.com/callback"));
+            closedPublicOrigin.setPostLogoutRedirectUris(List.of("https://desktop.example.com/logout"));
+            assertThatThrownBy(() -> clientService.createClient(closedPublicOrigin))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getCode())
+                            .isEqualTo(ExtSsoServerResultCode.CLIENT_REDIRECT_URI_INVALID.getCode()));
+
+            // 2. 配置合法白名单后，PUBLIC 客户端成功注册自定义回调与规范化桌面 Origin（零密钥且强锁 PKCE）
+            properties.setAllowedCustomSchemes(List.of("solid-desktop", "tauri"));
+            SsoClientCreateRequest openPublicReq = buildValidPublicDesktopRequest();
+            openPublicReq.setAllowedOrigins(List.of("TAURI://LOCALHOST/"));
+            SsoClientSecretOnceVO created = clientService.createClient(openPublicReq);
+            assertThat(created.getPlainSecret()).isNull();
+            assertThat(created.getClient().getRedirectUris()).containsExactly("solid-desktop://oauth/callback");
+            assertThat(created.getClient().getPostLogoutRedirectUris()).containsExactly("solid-desktop://oauth/logout");
+            assertThat(created.getClient().getAllowedOrigins()).containsExactly("tauri://localhost");
+            assertThat(created.getClient().getRequirePkce()).isTrue();
+
+            // 3. CONFIDENTIAL 客户端注册自定义 Scheme 回调或 Origin 一律以 122003 拦截
+            SsoClientCreateRequest confidentialCustomRedirect = buildValidConfidentialRequest();
+            confidentialCustomRedirect.setRedirectUris(List.of("solid-desktop://oauth/callback"));
+            assertThatThrownBy(() -> clientService.createClient(confidentialCustomRedirect))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getCode())
+                            .isEqualTo(ExtSsoServerResultCode.CLIENT_CONFIG_INVALID.getCode()));
+
+            SsoClientCreateRequest confidentialCustomOrigin = buildValidConfidentialRequest();
+            confidentialCustomOrigin.setAllowedOrigins(List.of("tauri://localhost"));
+            assertThatThrownBy(() -> clientService.createClient(confidentialCustomOrigin))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getCode())
+                            .isEqualTo(ExtSsoServerResultCode.CLIENT_CONFIG_INVALID.getCode()));
+
+            // 4. PUBLIC 客户端注册未命中白名单或高危协议均以 122004 拦截
+            SsoClientCreateRequest unwhitelistedRedirect = buildValidPublicDesktopRequest();
+            unwhitelistedRedirect.setRedirectUris(List.of("other-app://oauth/callback"));
+            assertThatThrownBy(() -> clientService.createClient(unwhitelistedRedirect))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getCode())
+                            .isEqualTo(ExtSsoServerResultCode.CLIENT_REDIRECT_URI_INVALID.getCode()));
+
+            SsoClientCreateRequest unwhitelistedOrigin = buildValidPublicDesktopRequest();
+            unwhitelistedOrigin.setAllowedOrigins(List.of("other-app://localhost"));
+            assertThatThrownBy(() -> clientService.createClient(unwhitelistedOrigin))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getCode())
+                            .isEqualTo(ExtSsoServerResultCode.CLIENT_REDIRECT_URI_INVALID.getCode()));
+
+            SsoClientCreateRequest dangerousRedirect = buildValidPublicDesktopRequest();
+            dangerousRedirect.setRedirectUris(List.of("javascript://evil/callback"));
+            assertThatThrownBy(() -> clientService.createClient(dangerousRedirect))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getCode())
+                            .isEqualTo(ExtSsoServerResultCode.CLIENT_REDIRECT_URI_INVALID.getCode()));
+        }
     }
 
     private void verifyFlywayDialect(String jdbcUrl, String location, String historyTable) {
@@ -461,6 +554,20 @@ class SsoServerStorageH2AndServiceTest {
         req.setRedirectUris(List.of("https://app.example.com/callback"));
         req.setAllowedOrigins(List.of("https://app.example.com"));
         req.setAllowedScopes(List.of("openid", "profile", "email"));
+        req.setRequirePkce(true);
+        return req;
+    }
+
+    private static SsoClientCreateRequest buildValidPublicDesktopRequest() {
+        SsoClientCreateRequest req = new SsoClientCreateRequest();
+        req.setClientName("桌面端工作台");
+        req.setClientType("PUBLIC");
+        req.setTokenEndpointAuthMethods(List.of("none"));
+        req.setAuthorizedGrantTypes(List.of("authorization_code", "refresh_token"));
+        req.setRedirectUris(List.of("solid-desktop://oauth/callback"));
+        req.setPostLogoutRedirectUris(List.of("solid-desktop://oauth/logout"));
+        req.setAllowedOrigins(List.of("tauri://localhost"));
+        req.setAllowedScopes(List.of("openid", "profile"));
         req.setRequirePkce(true);
         return req;
     }

@@ -35,6 +35,7 @@ import org.springframework.util.StringUtils;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 统一身份源客户端应用治理、主副双密钥宽限轮换与运行时零密钥查询服务。
@@ -119,12 +120,14 @@ public class SsoClientService {
         List<String> grantTypes = SsoClientValidationSupport.normalizeGrantTypes(
                 clientType, request.getAuthorizedGrantTypes());
         boolean allowHttp = properties.isAllowInsecureHttpRedirect();
+        Set<String> allowedCustomSchemes = properties.resolveNormalizedAllowedCustomSchemes();
         List<String> redirectUris = SsoClientValidationSupport.normalizeExactUris(
-                request.getRedirectUris(), true, allowHttp, "redirectUris");
+                request.getRedirectUris(), true, allowHttp, "redirectUris", clientType, allowedCustomSchemes);
         List<String> postLogoutUris = SsoClientValidationSupport.normalizeExactUris(
-                request.getPostLogoutRedirectUris(), false, allowHttp, "postLogoutRedirectUris");
+                request.getPostLogoutRedirectUris(), false, allowHttp, "postLogoutRedirectUris", clientType,
+                allowedCustomSchemes);
         List<String> allowedOrigins = SsoClientValidationSupport.normalizeAllowedOrigins(
-                request.getAllowedOrigins(), allowHttp);
+                request.getAllowedOrigins(), allowHttp, clientType, allowedCustomSchemes);
         List<String> allowedScopes = SsoClientValidationSupport.normalizeScopes(request.getAllowedScopes());
         String logoUrl = SsoClientValidationSupport.normalizeLogoUrl(request.getLogoUrl());
         SsoClientValidationSupport.validateTtlBounds(
@@ -199,12 +202,14 @@ public class SsoClientService {
             List<String> grantTypes = SsoClientValidationSupport.normalizeGrantTypes(
                     clientType, request.getAuthorizedGrantTypes());
             boolean allowHttp = properties.isAllowInsecureHttpRedirect();
+            Set<String> allowedCustomSchemes = properties.resolveNormalizedAllowedCustomSchemes();
             List<String> redirectUris = SsoClientValidationSupport.normalizeExactUris(
-                    request.getRedirectUris(), true, allowHttp, "redirectUris");
+                    request.getRedirectUris(), true, allowHttp, "redirectUris", clientType, allowedCustomSchemes);
             List<String> postLogoutUris = SsoClientValidationSupport.normalizeExactUris(
-                    request.getPostLogoutRedirectUris(), false, allowHttp, "postLogoutRedirectUris");
+                    request.getPostLogoutRedirectUris(), false, allowHttp, "postLogoutRedirectUris", clientType,
+                    allowedCustomSchemes);
             List<String> allowedOrigins = SsoClientValidationSupport.normalizeAllowedOrigins(
-                    request.getAllowedOrigins(), allowHttp);
+                    request.getAllowedOrigins(), allowHttp, clientType, allowedCustomSchemes);
             List<String> allowedScopes = SsoClientValidationSupport.normalizeScopes(request.getAllowedScopes());
             String logoUrl = SsoClientValidationSupport.normalizeLogoUrl(request.getLogoUrl());
             SsoClientValidationSupport.validateTtlBounds(

@@ -1,10 +1,14 @@
 package io.github.atengk.solid.ext.sso.server.api.properties;
 
+import io.github.atengk.solid.ext.sso.server.api.support.SsoCustomSchemeSupport;
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.util.StringUtils;
 
 import java.time.Duration;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
 
 /**
  * 企业统一身份源（{@code ext-sso-server}）强类型配置属性。
@@ -55,6 +59,13 @@ public class SolidExtSsoServerProperties {
      * 是否允许本地回环 HTTP 回调（生产环境开启将触发 Fail-Fast 启动阻断）
      */
     private boolean allowInsecureHttpRedirect = false;
+
+    /**
+     * 受控放行的自定义协议 Scheme 白名单（例如 {@code solid-desktop}、{@code tauri}）。
+     * 默认空集合保持 Fail-Closed；仅当非空且全部通过 RFC 3986 语法与 23 项高危协议黑名单校验时，
+     * 才自动联动开启底座 {@code allow-custom-scheme-redirect}，并仅对 {@code PUBLIC} 客户端与受控自定义 Origin 生效。
+     */
+    private List<String> allowedCustomSchemes = Collections.emptyList();
 
     /**
      * RSA 签名密钥轮换后旧公钥留在 JWKS 宽限验签时长，默认 7 天
@@ -115,5 +126,14 @@ public class SolidExtSsoServerProperties {
             trimmed = trimmed.substring(0, trimmed.length() - 1);
         }
         return trimmed;
+    }
+
+    /**
+     * 返回经 RFC 3986 语法与 23 项高危协议黑名单校验并规范化为小写的自定义 Scheme 白名单集合。
+     *
+     * @return 不可变小写 Scheme 白名单集合（未配置时返回空集合）
+     */
+    public Set<String> resolveNormalizedAllowedCustomSchemes() {
+        return SsoCustomSchemeSupport.normalizeAndValidateAllowedCustomSchemes(allowedCustomSchemes);
     }
 }

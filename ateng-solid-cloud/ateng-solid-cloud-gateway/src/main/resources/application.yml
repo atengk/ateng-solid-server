@@ -496,6 +496,12 @@ ateng:
         # 显式收紧超管角色清单为 super_admin，彻底剔除底座默认的 "admin" 角色防越权
         super-admin-roles:
           - super_admin
+  # === EXT:SSO_SERVER_CFG:START ===
+  solid:
+    ext:
+      sso-server:
+        allowed-custom-schemes: ${SOLID_EXT_SSO_SERVER_ALLOWED_CUSTOM_SCHEMES:}
+  # === EXT:SSO_SERVER_CFG:END ===
   boot:
     observability:
       health:

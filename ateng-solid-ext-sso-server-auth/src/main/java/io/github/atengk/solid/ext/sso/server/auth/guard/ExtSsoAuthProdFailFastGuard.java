@@ -39,10 +39,16 @@ public class ExtSsoAuthProdFailFastGuard implements SmartInitializingSingleton {
     }
 
     /**
-     * 在生产 Profile 且扩展开启态执行认证侧安全前置检查，任意失败立即抛出携带 {@code [122020]} 的异常。
+     * 在扩展开启态立即校验受控自定义 Scheme 白名单合法性，并在生产 Profile 下执行认证侧安全前置检查；
+     * 任意失败立即抛出携带 {@code [122020]} 的异常。
      */
     public void validate() {
-        if (properties == null || !properties.isEnabled() || !isProdProfileActive(environment)) {
+        if (properties == null || !properties.isEnabled()) {
+            return;
+        }
+        // 全环境启用态立即 Fail-Fast 校验 allowed-custom-schemes（RFC 3986 语法 + 23 项高危协议黑名单）
+        properties.resolveNormalizedAllowedCustomSchemes();
+        if (!isProdProfileActive(environment)) {
             return;
         }
         // 1. 必须装配 StringRedisTemplate

@@ -155,6 +155,8 @@ class CloudGatewayExtSsoServerContractAndRouteTest {
             assertThat(ps.getProperty("ateng.cloud.gateway.crypto.exclude-paths[1]")).isEqualTo("/oauth2/*");
             assertThat(ps.getProperty("ateng.cloud.gateway.sign.exclude-paths[0]")).isEqualTo("/.well-known/*");
             assertThat(ps.getProperty("ateng.cloud.gateway.sign.exclude-paths[1]")).isEqualTo("/oauth2/*");
+            assertThat(ps.getProperty("ateng.solid.ext.sso-server.allowed-custom-schemes"))
+                    .isEqualTo("${SOLID_EXT_SSO_SERVER_ALLOWED_CUSTOM_SCHEMES:}");
         }
 
         // 校验 crypto/sign 及 exclude-paths 父键已抽离 EXT:SSO_SERVER_CFG 围栏，避免单裁 sso-server 时误删其他扩展排除路径
@@ -230,7 +232,11 @@ class CloudGatewayExtSsoServerContractAndRouteTest {
         @SuppressWarnings("unchecked")
         ReactiveSetOperations<String, String> setOps = mock(ReactiveSetOperations.class);
         when(redisTemplate.opsForSet()).thenReturn(setOps);
-        when(setOps.members(anyString())).thenReturn(Flux.just("https://app.example.com/"));
+        when(setOps.members(anyString())).thenReturn(Flux.just(
+                "https://app.example.com/",
+                "tauri://localhost",
+                "javascript://localhost"
+        ));
 
         @SuppressWarnings("unchecked")
         ObjectProvider<ReactiveStringRedisTemplate> provider = mock(ObjectProvider.class);
@@ -246,13 +252,45 @@ class CloudGatewayExtSsoServerContractAndRouteTest {
         assertThat(discoveryPolicy.isAllowAnyOrigin()).isTrue();
         assertThat(discoveryPolicy.isAllowCredentials()).isFalse();
 
-        // Token 端点命中 Redis Set 放行且禁凭证
+        // 默认空 allowed-custom-schemes 下，Token 端点仅放行合法 HTTPS 来源并 Fail-Closed 拦截自定义与危险 Origin
         GatewayCorsPolicy tokenPolicy = corsProvider.resolve(
                 MockServerWebExchange.from(MockServerHttpRequest.post("/oauth2/token"))).block();
         assertThat(tokenPolicy).isNotNull();
         assertThat(tokenPolicy.isOriginAllowed("https://app.example.com")).isTrue();
         assertThat(tokenPolicy.isOriginAllowed("https://evil.example.com")).isFalse();
+        assertThat(tokenPolicy.isOriginAllowed("tauri://localhost")).isFalse();
+        assertThat(tokenPolicy.isOriginAllowed("javascript://localhost")).isFalse();
         assertThat(tokenPolicy.isAllowCredentials()).isFalse();
+
+        // 显式透传受控 allowed-custom-schemes 后，C27 对称放行白名单桌面壳 Origin 并持续阻断未命中与高危 Origin
+        MockEnvironment customSchemeEnv = new MockEnvironment()
+                .withProperty("ateng.solid.ext.sso-server.allowed-custom-schemes", "solid-desktop, tauri, javascript");
+        SsoServerGatewayCorsOriginProvider customSchemeCorsProvider =
+                new SsoServerGatewayCorsOriginProvider(provider, customSchemeEnv);
+        GatewayCorsPolicy customTokenPolicy = customSchemeCorsProvider.resolve(
+                MockServerWebExchange.from(MockServerHttpRequest.post("/oauth2/token"))).block();
+        assertThat(customTokenPolicy).isNotNull();
+        assertThat(customTokenPolicy.getAllowedCustomSchemes()).containsExactlyInAnyOrder("solid-desktop", "tauri");
+        assertThat(customTokenPolicy.isOriginAllowed("https://app.example.com")).isTrue();
+        assertThat(customTokenPolicy.isOriginAllowed("tauri://localhost")).isTrue();
+        assertThat(customTokenPolicy.isOriginAllowed("other-app://localhost")).isFalse();
+        assertThat(customTokenPolicy.isOriginAllowed("javascript://localhost")).isFalse();
+        assertThat(customTokenPolicy.isAllowCredentials()).isFalse();
+
+        // Redis 仅存在未放行自定义 Origin 时返回 Fail-Closed 拒绝策略
+        ReactiveStringRedisTemplate onlyCustomRedis = mock(ReactiveStringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ReactiveSetOperations<String, String> onlyCustomSetOps = mock(ReactiveSetOperations.class);
+        when(onlyCustomRedis.opsForSet()).thenReturn(onlyCustomSetOps);
+        when(onlyCustomSetOps.members(anyString())).thenReturn(Flux.just("tauri://localhost"));
+        @SuppressWarnings("unchecked")
+        ObjectProvider<ReactiveStringRedisTemplate> onlyCustomProvider = mock(ObjectProvider.class);
+        when(onlyCustomProvider.getIfAvailable()).thenReturn(onlyCustomRedis);
+        GatewayCorsPolicy closedOnlyCustomPolicy = new SsoServerGatewayCorsOriginProvider(
+                onlyCustomProvider, new MockEnvironment())
+                .resolve(MockServerWebExchange.from(MockServerHttpRequest.post("/oauth2/userinfo"))).block();
+        assertThat(closedOnlyCustomPolicy).isNotNull();
+        assertThat(closedOnlyCustomPolicy.isDenied()).isTrue();
 
         // 无 Redis 环境下 Fail-Closed 拒绝
         @SuppressWarnings("unchecked")

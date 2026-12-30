@@ -1,6 +1,7 @@
 package io.github.atengk.solid.ext.sso.server.auth.autoconfigure;
 
 import io.github.atengk.boot.web.trace.TraceFilter;
+import io.github.atengk.solid.ext.sso.server.api.properties.SolidExtSsoServerProperties;
 import io.github.atengk.solid.ext.sso.server.auth.cache.SsoAuthRuntimeCache;
 import io.github.atengk.solid.ext.sso.server.auth.web.SsoServerMonolithCorsFilter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass;
@@ -29,14 +30,16 @@ public class SsoServerMonolithCorsConfiguration {
      * 注册优先级高于全局 {@code CorsFilter} 的路径级动态 CORS 过滤器。
      *
      * @param runtimeCache 运行时短缓存（含启用客户端 {@code allowed_origins} 并集）
+     * @param properties   统一身份源配置属性（含受控自定义 Scheme 白名单）
      * @return 过滤器注册 Bean
      */
     @Bean
     public FilterRegistrationBean<SsoServerMonolithCorsFilter> ssoServerMonolithCorsFilterRegistration(
-            SsoAuthRuntimeCache runtimeCache
+            SsoAuthRuntimeCache runtimeCache,
+            SolidExtSsoServerProperties properties
     ) {
         FilterRegistrationBean<SsoServerMonolithCorsFilter> registration =
-                new FilterRegistrationBean<>(new SsoServerMonolithCorsFilter(runtimeCache));
+                new FilterRegistrationBean<>(new SsoServerMonolithCorsFilter(runtimeCache, properties));
         registration.addUrlPatterns(
                 SsoServerMonolithCorsFilter.WELL_KNOWN_DISCOVERY,
                 SsoServerMonolithCorsFilter.WELL_KNOWN_JWKS,

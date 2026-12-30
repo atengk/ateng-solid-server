@@ -1,11 +1,12 @@
 package io.github.atengk.solid.ext.sso.server.auth.web;
 
+import io.github.atengk.solid.ext.sso.server.api.properties.SolidExtSsoServerProperties;
+import io.github.atengk.solid.ext.sso.server.api.support.SsoCustomSchemeSupport;
 import io.github.atengk.solid.ext.sso.server.auth.cache.SsoAuthRuntimeCache;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.util.StringUtils;
@@ -13,6 +14,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.Set;
 
 /**
@@ -21,7 +23,6 @@ import java.util.Set;
  * @author Ateng
  * @since 2026-12-15
  */
-@RequiredArgsConstructor
 public class SsoServerMonolithCorsFilter extends OncePerRequestFilter {
 
     public static final String WELL_KNOWN_DISCOVERY = "/.well-known/openid-configuration";
@@ -36,6 +37,30 @@ public class SsoServerMonolithCorsFilter extends OncePerRequestFilter {
             "{\"error\":\"invalid_origin\",\"error_description\":\"Origin 未在启用客户端 allowed_origins 白名单中\"}";
 
     private final SsoAuthRuntimeCache runtimeCache;
+    private final SolidExtSsoServerProperties properties;
+
+    /**
+     * 构造单体路径级动态 CORS 过滤器（默认空自定义 Scheme 白名单，保持 Fail-Closed）。
+     *
+     * @param runtimeCache 运行时短缓存
+     */
+    public SsoServerMonolithCorsFilter(SsoAuthRuntimeCache runtimeCache) {
+        this(runtimeCache, null);
+    }
+
+    /**
+     * 构造支持受控自定义 Scheme 白名单的单体路径级动态 CORS 过滤器。
+     *
+     * @param runtimeCache 运行时短缓存
+     * @param properties   统一身份源配置属性（可空）
+     */
+    public SsoServerMonolithCorsFilter(
+            SsoAuthRuntimeCache runtimeCache,
+            SolidExtSsoServerProperties properties
+    ) {
+        this.runtimeCache = runtimeCache;
+        this.properties = properties;
+    }
 
     @Override
     protected void doFilterInternal(
@@ -69,9 +94,9 @@ public class SsoServerMonolithCorsFilter extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
             return;
         }
-        String normalizedOrigin = trimTrailingSlashes(originHeader.trim());
-        Set<String> allowedOrigins = runtimeCache.getAllowedOrigins();
-        if (!allowedOrigins.contains(normalizedOrigin)) {
+        Set<String> allowedCustomSchemes = resolveAllowedCustomSchemes();
+        String normalizedOrigin = SsoCustomSchemeSupport.normalizeOrigin(originHeader.trim(), allowedCustomSchemes);
+        if (normalizedOrigin == null || !isOriginRegistered(normalizedOrigin, allowedCustomSchemes)) {
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);
             response.setCharacterEncoding(StandardCharsets.UTF_8.name());
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
@@ -93,6 +118,32 @@ public class SsoServerMonolithCorsFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
+    private Set<String> resolveAllowedCustomSchemes() {
+        return properties != null
+                ? properties.resolveNormalizedAllowedCustomSchemes()
+                : Collections.emptySet();
+    }
+
+    private boolean isOriginRegistered(String normalizedOrigin, Set<String> allowedCustomSchemes) {
+        Set<String> allowedOrigins = runtimeCache.getAllowedOrigins();
+        if (allowedOrigins == null || allowedOrigins.isEmpty()) {
+            return false;
+        }
+        if (allowedOrigins.contains(normalizedOrigin)) {
+            return true;
+        }
+        for (String candidate : allowedOrigins) {
+            if (!StringUtils.hasText(candidate)) {
+                continue;
+            }
+            String normalizedCandidate = SsoCustomSchemeSupport.normalizeOrigin(candidate.trim(), allowedCustomSchemes);
+            if (normalizedOrigin.equals(normalizedCandidate)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean isOptions(HttpServletRequest request) {
         return "OPTIONS".equalsIgnoreCase(request.getMethod());
     }
@@ -104,13 +155,5 @@ public class SsoServerMonolithCorsFilter extends OncePerRequestFilter {
             return uri.substring(ctx.length());
         }
         return uri != null ? uri : "";
-    }
-
-    private static String trimTrailingSlashes(String raw) {
-        String result = raw;
-        while (result.endsWith("/")) {
-            result = result.substring(0, result.length() - 1);
-        }
-        return result;
     }
 }

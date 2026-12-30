@@ -56,6 +56,17 @@ class SsoServerControllersMockMvcTest {
         when(clientService.pageClients(any())).thenReturn(PageResult.of(
                 List.of(SsoClientVO.builder().id(1L).clientId("ssocli_demo").clientName("演示应用").build()),
                 1L, 1L, 10L, 1L));
+        when(clientService.createClient(any())).thenReturn(SsoClientSecretOnceVO.builder()
+                .client(SsoClientVO.builder()
+                        .id(2L)
+                        .clientId("ssocli_desktop")
+                        .clientName("桌面端工作台")
+                        .clientType("PUBLIC")
+                        .redirectUris(List.of("solid-desktop://oauth/callback"))
+                        .allowedOrigins(List.of("tauri://localhost"))
+                        .build())
+                .plainSecret(null)
+                .build());
         when(clientService.rotateClientSecret(1L, 24)).thenReturn(SsoClientSecretOnceVO.builder()
                 .client(SsoClientVO.builder().id(1L).clientId("ssocli_demo").secretMask("ssosec_ab****yz").build())
                 .plainSecret("ssosec_once_secret")
@@ -83,6 +94,25 @@ class SsoServerControllersMockMvcTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.records[0].clientId").value("ssocli_demo"));
+
+        mockMvc.perform(post("/admin/ext/sso-server/clients")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "clientName": "桌面端工作台",
+                                  "clientType": "PUBLIC",
+                                  "tokenEndpointAuthMethods": ["none"],
+                                  "authorizedGrantTypes": ["authorization_code", "refresh_token"],
+                                  "redirectUris": ["solid-desktop://oauth/callback"],
+                                  "allowedOrigins": ["tauri://localhost"],
+                                  "allowedScopes": ["openid", "profile"],
+                                  "requirePkce": true
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.client.clientType").value("PUBLIC"))
+                .andExpect(jsonPath("$.data.client.redirectUris[0]").value("solid-desktop://oauth/callback"))
+                .andExpect(jsonPath("$.data.client.allowedOrigins[0]").value("tauri://localhost"));
 
         mockMvc.perform(post("/admin/ext/sso-server/clients/1/rotate-secret")
                         .contentType(MediaType.APPLICATION_JSON)

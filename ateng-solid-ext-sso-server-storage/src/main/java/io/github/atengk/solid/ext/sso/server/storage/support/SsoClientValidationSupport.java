@@ -6,6 +6,7 @@ import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.boot.core.util.JsonUtil;
 import io.github.atengk.solid.common.constant.SolidConstants;
 import io.github.atengk.solid.ext.sso.server.api.result.ExtSsoServerResultCode;
+import io.github.atengk.solid.ext.sso.server.api.support.SsoCustomSchemeSupport;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
@@ -198,7 +199,7 @@ public final class SsoClientValidationSupport {
     }
 
     /**
-     * 校验并规范化精确回调地址或登出回调地址数组（上限 20 条，禁通配符与片段）。
+     * 校验并规范化精确回调地址或登出回调地址数组（上限 20 条，禁通配符与片段，默认不放行自定义协议）。
      *
      * @param rawUris                   原始 URI 列表
      * @param required                  是否必填
@@ -212,6 +213,40 @@ public final class SsoClientValidationSupport {
             boolean allowInsecureHttpRedirect,
             String fieldLabel
     ) {
+        return normalizeExactUris(
+                rawUris,
+                required,
+                allowInsecureHttpRedirect,
+                fieldLabel,
+                CLIENT_TYPE_CONFIDENTIAL,
+                Collections.emptySet()
+        );
+    }
+
+    /**
+     * 校验并规范化精确回调地址或登出回调地址数组（上限 20 条，禁通配符、片段与路径穿越）。
+     * <p>
+     * 仅当客户端为 {@code PUBLIC} 且协议命中经校验的 {@code allowedCustomSchemes} 时放行自定义 Scheme 回调地址；
+     * 机密客户端（{@code CONFIDENTIAL}）注册任意自定义 Scheme 一律以 {@code 122003} 阻断，
+     * 未命中白名单或命中高危协议的自定义 Scheme 以 {@code 122004} 阻断。
+     * </p>
+     *
+     * @param rawUris                   原始 URI 列表
+     * @param required                  是否必填
+     * @param allowInsecureHttpRedirect 是否允许本地回环 HTTP 地址
+     * @param fieldLabel                错误提示字段名
+     * @param clientType                规范化后的客户端类型（{@code CONFIDENTIAL} / {@code PUBLIC}）
+     * @param allowedCustomSchemes      已放行的自定义协议白名单（可为空）
+     * @return 规范化去重列表
+     */
+    public static List<String> normalizeExactUris(
+            List<String> rawUris,
+            boolean required,
+            boolean allowInsecureHttpRedirect,
+            String fieldLabel,
+            String clientType,
+            Set<String> allowedCustomSchemes
+    ) {
         if (CollectionUtils.isEmpty(rawUris)) {
             if (required) {
                 throw new BusinessException(ExtSsoServerResultCode.CLIENT_REDIRECT_URI_INVALID,
@@ -219,26 +254,56 @@ public final class SsoClientValidationSupport {
             }
             return Collections.emptyList();
         }
+        Set<String> safeCustomSchemes = normalizeAllowedSchemeSet(allowedCustomSchemes);
         Set<String> normalized = new LinkedHashSet<>();
         for (String raw : rawUris) {
             if (!StringUtils.hasText(raw)) {
                 continue;
             }
             String uriStr = raw.trim();
-            if (uriStr.contains("*") || uriStr.contains("#")) {
+            if (uriStr.contains("*") || uriStr.contains("#") || hasControlOrWhitespace(uriStr)) {
                 throw new BusinessException(ExtSsoServerResultCode.CLIENT_REDIRECT_URI_INVALID,
-                        fieldLabel + " 禁止包含通配符或片段标识: " + uriStr);
+                        fieldLabel + " 禁止包含通配符、片段标识或空白控制字符: " + uriStr);
             }
-            URI parsed = parseAbsoluteUri(uriStr, ExtSsoServerResultCode.CLIENT_REDIRECT_URI_INVALID, fieldLabel);
-            String scheme = parsed.getScheme().toLowerCase(Locale.ROOT);
-            String host = parsed.getHost().toLowerCase(Locale.ROOT);
-            if ("https".equals(scheme)) {
-                normalized.add(uriStr);
-            } else if ("http".equals(scheme) && allowInsecureHttpRedirect && isLoopbackHost(host)) {
-                normalized.add(uriStr);
-            } else {
+            URI parsed = parseUriWithScheme(uriStr, ExtSsoServerResultCode.CLIENT_REDIRECT_URI_INVALID, fieldLabel);
+            if (parsed.getRawUserInfo() != null || containsDotDotSegment(parsed.getRawPath())) {
                 throw new BusinessException(ExtSsoServerResultCode.CLIENT_REDIRECT_URI_INVALID,
-                        fieldLabel + " 必须使用 https://（仅开发期允许本地回环 http://）: " + uriStr);
+                        fieldLabel + " 禁止包含用户信息或路径穿越段: " + uriStr);
+            }
+            String scheme = parsed.getScheme().toLowerCase(Locale.ROOT);
+            if ("https".equals(scheme)) {
+                if (!StringUtils.hasText(parsed.getHost())) {
+                    throw new BusinessException(ExtSsoServerResultCode.CLIENT_REDIRECT_URI_INVALID,
+                            fieldLabel + " 必须包含有效主机名: " + uriStr);
+                }
+                normalized.add(uriStr);
+            } else if ("http".equals(scheme)) {
+                String host = parsed.getHost() != null ? parsed.getHost().toLowerCase(Locale.ROOT) : null;
+                if (StringUtils.hasText(host) && allowInsecureHttpRedirect && isLoopbackHost(host)) {
+                    normalized.add(uriStr);
+                } else {
+                    throw new BusinessException(ExtSsoServerResultCode.CLIENT_REDIRECT_URI_INVALID,
+                            fieldLabel + " 必须使用 https://（仅开发期允许本地回环 http://）: " + uriStr);
+                }
+            } else {
+                // 非 http/https 的自定义 Scheme 严格仅限 PUBLIC 客户端且必须命中受控白名单
+                if (!CLIENT_TYPE_PUBLIC.equals(clientType)) {
+                    throw new BusinessException(ExtSsoServerResultCode.CLIENT_CONFIG_INVALID,
+                            fieldLabel + " 中机密客户端（CONFIDENTIAL）禁止注册自定义协议回调地址: " + uriStr);
+                }
+                if (!SsoCustomSchemeSupport.isValidSchemeSyntax(scheme)
+                        || SsoCustomSchemeSupport.isForbiddenScheme(scheme)
+                        || !safeCustomSchemes.contains(scheme)) {
+                    throw new BusinessException(ExtSsoServerResultCode.CLIENT_REDIRECT_URI_INVALID,
+                            fieldLabel + " 使用了未在 allowedCustomSchemes 白名单放行的自定义协议: " + uriStr);
+                }
+                if (parsed.isOpaque()
+                        || (!StringUtils.hasText(parsed.getHost())
+                        && (!StringUtils.hasText(parsed.getRawPath()) || !parsed.getRawPath().startsWith("/")))) {
+                    throw new BusinessException(ExtSsoServerResultCode.CLIENT_REDIRECT_URI_INVALID,
+                            fieldLabel + " 自定义协议回调地址必须包含有效主机名或以 / 开头的路径: " + uriStr);
+                }
+                normalized.add(uriStr);
             }
         }
         if (required && normalized.isEmpty()) {
@@ -253,7 +318,7 @@ public final class SsoClientValidationSupport {
     }
 
     /**
-     * 校验并规范化 {@code allowed_origins} 数组（上限 20 条，禁通配符、路径、查询串与片段）。
+     * 校验并规范化 {@code allowed_origins} 数组（上限 20 条，禁通配符、路径、查询串与片段，默认不放行自定义协议）。
      *
      * @param rawOrigins                原始 Origin 列表
      * @param allowInsecureHttpRedirect 是否允许本地回环 HTTP Origin
@@ -263,18 +328,68 @@ public final class SsoClientValidationSupport {
             List<String> rawOrigins,
             boolean allowInsecureHttpRedirect
     ) {
+        return normalizeAllowedOrigins(
+                rawOrigins,
+                allowInsecureHttpRedirect,
+                CLIENT_TYPE_PUBLIC,
+                Collections.emptySet()
+        );
+    }
+
+    /**
+     * 校验并规范化 {@code allowed_origins} 数组，并按 {@code allowedCustomSchemes} 放行合法自定义协议 Origin。
+     *
+     * @param rawOrigins                原始 Origin 列表
+     * @param allowInsecureHttpRedirect 是否允许本地回环 HTTP Origin
+     * @param allowedCustomSchemes      已放行的自定义协议白名单（可为空）
+     * @return 规范化后的 Origin 集合
+     */
+    public static List<String> normalizeAllowedOrigins(
+            List<String> rawOrigins,
+            boolean allowInsecureHttpRedirect,
+            Set<String> allowedCustomSchemes
+    ) {
+        return normalizeAllowedOrigins(
+                rawOrigins,
+                allowInsecureHttpRedirect,
+                CLIENT_TYPE_PUBLIC,
+                allowedCustomSchemes
+        );
+    }
+
+    /**
+     * 校验并规范化 {@code allowed_origins} 数组（上限 20 条，禁通配符、路径、查询串与片段）。
+     * <p>
+     * 仅 {@code PUBLIC} 客户端允许注册命中 {@code allowedCustomSchemes} 的自定义协议 Origin（如 {@code tauri://localhost}）；
+     * {@code CONFIDENTIAL} 客户端注册自定义协议 Origin 以 {@code 122003} 阻断，未命中白名单或高危自定义协议以 {@code 122004} 阻断。
+     * </p>
+     *
+     * @param rawOrigins                原始 Origin 列表
+     * @param allowInsecureHttpRedirect 是否允许本地回环 HTTP Origin
+     * @param clientType                规范化后的客户端类型（{@code CONFIDENTIAL} / {@code PUBLIC}）
+     * @param allowedCustomSchemes      已放行的自定义协议白名单（可为空）
+     * @return 规范化后的 Origin 集合
+     */
+    public static List<String> normalizeAllowedOrigins(
+            List<String> rawOrigins,
+            boolean allowInsecureHttpRedirect,
+            String clientType,
+            Set<String> allowedCustomSchemes
+    ) {
         if (CollectionUtils.isEmpty(rawOrigins)) {
             return Collections.emptyList();
         }
+        Set<String> safeCustomSchemes = normalizeAllowedSchemeSet(allowedCustomSchemes);
         Set<String> normalized = new LinkedHashSet<>();
         for (String raw : rawOrigins) {
             if (!StringUtils.hasText(raw)) {
                 continue;
             }
             String candidate = raw.trim();
-            if (candidate.contains("*") || candidate.contains("#") || candidate.contains("?")) {
+            if (candidate.contains("*") || candidate.contains("#") || candidate.contains("?")
+                    || hasControlOrWhitespace(candidate)) {
                 throw new BusinessException(ExtSsoServerResultCode.CLIENT_ORIGIN_INVALID,
-                        "allowed_origins 禁止包含通配符、查询串或片段: " + candidate);
+                        "allowed_origins 禁止包含通配符、查询串、片段或空白控制字符: " + candidate);
             }
             URI uri = parseAbsoluteUri(candidate, ExtSsoServerResultCode.CLIENT_ORIGIN_INVALID, "allowed_origins");
             if (uri.getRawUserInfo() != null
@@ -282,13 +397,32 @@ public final class SsoClientValidationSupport {
                 throw new BusinessException(ExtSsoServerResultCode.CLIENT_ORIGIN_INVALID,
                         "allowed_origins 禁止包含用户信息或业务路径: " + candidate);
             }
+            int port = uri.getPort();
+            if (port == 0 || port < -1 || port > 65535) {
+                throw new BusinessException(ExtSsoServerResultCode.CLIENT_ORIGIN_INVALID,
+                        "allowed_origins 端口非法: " + candidate);
+            }
             String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
             String host = uri.getHost().toLowerCase(Locale.ROOT);
-            if (!"https".equals(scheme) && !("http".equals(scheme) && allowInsecureHttpRedirect && isLoopbackHost(host))) {
-                throw new BusinessException(ExtSsoServerResultCode.CLIENT_ORIGIN_INVALID,
-                        "allowed_origins 必须为 https://（仅允许开发期本地回环 http://）: " + candidate);
+            if ("https".equals(scheme)) {
+                // 标准 HTTPS Origin 直接通过
+            } else if ("http".equals(scheme)) {
+                if (!allowInsecureHttpRedirect || !isLoopbackHost(host)) {
+                    throw new BusinessException(ExtSsoServerResultCode.CLIENT_ORIGIN_INVALID,
+                            "allowed_origins 必须为 https://（仅允许开发期本地回环 http://）: " + candidate);
+                }
+            } else {
+                if (!CLIENT_TYPE_PUBLIC.equals(clientType)) {
+                    throw new BusinessException(ExtSsoServerResultCode.CLIENT_CONFIG_INVALID,
+                            "机密客户端（CONFIDENTIAL）禁止在 allowed_origins 注册自定义协议来源: " + candidate);
+                }
+                if (!SsoCustomSchemeSupport.isValidSchemeSyntax(scheme)
+                        || SsoCustomSchemeSupport.isForbiddenScheme(scheme)
+                        || !safeCustomSchemes.contains(scheme)) {
+                    throw new BusinessException(ExtSsoServerResultCode.CLIENT_REDIRECT_URI_INVALID,
+                            "allowed_origins 使用了未在 allowedCustomSchemes 白名单放行的自定义协议: " + candidate);
+                }
             }
-            int port = uri.getPort();
             boolean defaultPort = port <= 0
                     || ("https".equals(scheme) && port == 443)
                     || ("http".equals(scheme) && port == 80);
@@ -449,6 +583,18 @@ public final class SsoClientValidationSupport {
         }
     }
 
+    private static URI parseUriWithScheme(String raw, ExtSsoServerResultCode errorCode, String label) {
+        try {
+            URI parsed = new URI(raw);
+            if (!StringUtils.hasText(parsed.getScheme())) {
+                throw new BusinessException(errorCode, label + " 缺少合法协议头: " + raw);
+            }
+            return parsed;
+        } catch (URISyntaxException ex) {
+            throw new BusinessException(errorCode, label + " 地址格式非法: " + raw, ex);
+        }
+    }
+
     private static URI parseAbsoluteUri(String raw, ExtSsoServerResultCode errorCode, String label) {
         try {
             URI parsed = new URI(raw);
@@ -459,6 +605,49 @@ public final class SsoClientValidationSupport {
         } catch (URISyntaxException ex) {
             throw new BusinessException(errorCode, label + " 地址格式非法: " + raw, ex);
         }
+    }
+
+    private static Set<String> normalizeAllowedSchemeSet(Set<String> allowedCustomSchemes) {
+        if (CollectionUtils.isEmpty(allowedCustomSchemes)) {
+            return Collections.emptySet();
+        }
+        Set<String> safe = new LinkedHashSet<>();
+        for (String item : allowedCustomSchemes) {
+            if (!StringUtils.hasText(item)) {
+                continue;
+            }
+            String lower = item.trim().toLowerCase(Locale.ROOT);
+            if (!SsoCustomSchemeSupport.isStandardWebScheme(lower)
+                    && SsoCustomSchemeSupport.isValidSchemeSyntax(lower)
+                    && !SsoCustomSchemeSupport.isForbiddenScheme(lower)) {
+                safe.add(lower);
+            }
+        }
+        return safe.isEmpty() ? Collections.emptySet() : Collections.unmodifiableSet(safe);
+    }
+
+    private static boolean hasControlOrWhitespace(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (Character.isISOControl(ch) || Character.isWhitespace(ch)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean containsDotDotSegment(String rawPath) {
+        if (!StringUtils.hasText(rawPath)) {
+            return false;
+        }
+        String lower = rawPath.toLowerCase(Locale.ROOT);
+        return lower.contains("/../")
+                || lower.endsWith("/..")
+                || "..".equals(lower)
+                || lower.startsWith("../")
+                || lower.contains("%2e%2e")
+                || lower.contains(".%2e")
+                || lower.contains("%2e.");
     }
 
     private static boolean isLoopbackHost(String host) {
