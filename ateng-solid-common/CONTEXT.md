@@ -169,5 +169,5 @@ _Avoid_: 在 `/app/**` 复用网关保留头 `X-App-Id` / `X-App-Key` 引发开�
 _Avoid_: 对非法设备头静默放行、允许 `DESKTOP` 缺失 `X-Device-Id` 登录，或复用 `X-App-Id` / `X-App-Key`
 
 **全局聚合检索口 (Global Search SPI)**:
-定义于公共层的纯 Java 多提供者聚合检索边界（类别常量不实现 `IBaseEnum` 防污染静态枚举），允许各已启用扩展按调用人归属租户与实时权限自愿接入命令面板限时并发检索，零搜索引擎强依赖。
+定义于公共层的纯 Java 多提供者聚合检索边界（含 `COLLEAGUE` / `NOTICE` / `WORKFLOW` / `FILE` / `DOCUMENT` / `WORKSPACE` 六类标准常量且不实现 `IBaseEnum` 防污染静态枚举），允许各已启用扩展按调用人归属租户与实时权限自愿接入命令面板限时并发检索，零搜索引擎强依赖。
 _Avoid_: 在消费端跨模块直查其他扩展数据表、引入重型外部搜索引擎作为必选依赖，或绕过个人权限返回越权命中项
