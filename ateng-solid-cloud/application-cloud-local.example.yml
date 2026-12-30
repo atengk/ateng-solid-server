@@ -599,6 +599,14 @@ ateng:
         media:
           max-size-bytes: 5242880
       # === EXT:MALL_CFG:END ===
+      # === EXT:DESKTOP_CFG:START ===
+      desktop:
+        enabled: ${SOLID_EXT_DESKTOP_ENABLED:false}
+        allow-http-download-url: ${SOLID_EXT_DESKTOP_ALLOW_HTTP_DOWNLOAD_URL:false}
+        proof-max-skew: 300s
+        proof-nonce-ttl: 10m
+        public-rate-limit-per-minute: 120
+      # === EXT:DESKTOP_CFG:END ===
     auth:
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}
       # 在线会话不透明句柄 AES-256-GCM 签名密钥（认证与系统壳集群部署必须固定一致）

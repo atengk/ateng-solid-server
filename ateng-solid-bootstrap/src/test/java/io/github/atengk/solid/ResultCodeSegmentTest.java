@@ -346,6 +346,42 @@ class ResultCodeSegmentTest {
         }
     }
 
+    @Test
+    @DisplayName("ext-desktop 独占错误码段 129000~129999 严禁被其他任何模块占用且 ExtDesktopResultCode 精确覆盖 13 项")
+    void shouldReserveExtDesktopResultCodeSegmentWithoutConflict() throws ClassNotFoundException {
+        int desktopMin = 129_000;
+        int desktopMax = 129_999;
+        ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false);
+        scanner.addIncludeFilter(new AssignableTypeFilter(IResultCode.class));
+        for (BeanDefinition candidate : scanner.findCandidateComponents("io.github.atengk")) {
+            Class<?> clazz = Class.forName(candidate.getBeanClassName());
+            if (!clazz.isEnum()) {
+                continue;
+            }
+            String pkg = clazz.getPackageName();
+            boolean belongsToExtDesktop = "io.github.atengk.solid.ext.desktop".equals(pkg)
+                    || pkg.startsWith("io.github.atengk.solid.ext.desktop.");
+            IResultCode[] constants = Arrays.stream(clazz.getEnumConstants())
+                    .map(IResultCode.class::cast)
+                    .toArray(IResultCode[]::new);
+            if (belongsToExtDesktop) {
+                assertSegment(constants, desktopMin, desktopMax);
+                if ("ExtDesktopResultCode".equals(clazz.getSimpleName())) {
+                    assertThat(constants).hasSize(13);
+                }
+            } else {
+                for (IResultCode item : constants) {
+                    Integer code = item.getCode();
+                    boolean conflictsWithExtDesktop = code != null && code >= desktopMin && code <= desktopMax;
+                    assertThat(conflictsWithExtDesktop)
+                            .as("非 ext-desktop 枚举 %s.%s 不得占用桌面扩展独占错误码段 %d~%d（实际码：%s）",
+                                    clazz.getName(), item, desktopMin, desktopMax, code)
+                            .isFalse();
+                }
+            }
+        }
+    }
+
     private static void assertSegment(IResultCode[] codes, int minInclusive, int maxInclusive) {
         for (IResultCode item : codes) {
             assertThat(item.getCode())
