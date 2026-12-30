@@ -1,5 +1,6 @@
 package io.github.atengk.solid.ext.document.request;
 
+import io.github.atengk.solid.ext.document.model.DocPrintPresetDTO;
 import io.github.atengk.solid.ext.document.model.DocTemplateFieldSchema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -59,7 +60,27 @@ public class DocTemplateUpdateRequest implements Serializable {
     private List<DocTemplateFieldSchema> fieldSchema;
 
     /**
+     * 可选模板级本机打印预设（显式传 {@code null} 时清空，不传 {@code printPreset} 键时保持原值）
+     */
+    private DocPrintPresetDTO printPreset;
+
+    /**
+     * 标记请求 JSON 是否显式包含 {@code printPreset} 字段，以区分“未传保持原值”与“显式清空为 null”
+     */
+    private transient boolean printPresetSpecified;
+
+    /**
      * 可选乐观锁版本号
      */
     private Integer version;
+
+    /**
+     * 设置打印预设并记录该字段已被显式提交。
+     *
+     * @param printPreset 打印预设对象（允许为 {@code null} 表示清空）
+     */
+    public void setPrintPreset(DocPrintPresetDTO printPreset) {
+        this.printPreset = printPreset;
+        this.printPresetSpecified = true;
+    }
 }

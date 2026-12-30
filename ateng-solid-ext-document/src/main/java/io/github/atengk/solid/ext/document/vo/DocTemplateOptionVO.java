@@ -1,6 +1,7 @@
 package io.github.atengk.solid.ext.document.vo;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.github.atengk.solid.ext.document.model.DocPrintPresetDTO;
 import io.github.atengk.solid.ext.document.model.DocTemplateFieldSchema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -76,4 +77,9 @@ public class DocTemplateOptionVO implements Serializable {
      * 解析并配置后的变量元数据清单
      */
     private List<DocTemplateFieldSchema> fieldSchema;
+
+    /**
+     * 模板级本机打印预设（未配置时为 {@code null}）
+     */
+    private DocPrintPresetDTO printPreset;
 }

@@ -5,7 +5,7 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 
 /**
- * {@code ext-document} 文档模板套打与 PDF 治理独占业务错误码枚举（号段：{@code 124000 ~ 124999}，实际使用 {@code 124001 ~ 124022}）。
+ * {@code ext-document} 文档模板套打与 PDF 治理独占业务错误码枚举（号段：{@code 124000 ~ 124999}，实际使用 {@code 124001 ~ 124025}）。
  *
  * @author Ateng
  * @since 2026-12-17
@@ -122,7 +122,22 @@ public enum ExtDocumentResultCode implements IResultCode {
     /**
      * 缺少永久归档授权，无法指定 PERMANENT 保留策略
      */
-    DOC_PERMANENT_ARCHIVE_FORBIDDEN(124022, "缺少永久归档授权，无法指定 PERMANENT 保留策略");
+    DOC_PERMANENT_ARCHIVE_FORBIDDEN(124022, "缺少永久归档授权，无法指定 PERMANENT 保留策略"),
+
+    /**
+     * 模板打印预设配置格式或参数范围不合法
+     */
+    DOC_PRINT_PRESET_INVALID(124023, "模板打印预设配置格式或参数范围不合法"),
+
+    /**
+     * 本次打印份数将超出模板设定的最大打印次数上限
+     */
+    DOC_PRINT_LIMIT_EXCEEDED(124024, "本次打印份数将超出模板设定的最大打印次数上限"),
+
+    /**
+     * 打印防重审计回执参数不合法
+     */
+    DOC_PRINT_AUDIT_INVALID(124025, "打印防重审计回执参数不合法");
 
     /**
      * 业务错误码数值

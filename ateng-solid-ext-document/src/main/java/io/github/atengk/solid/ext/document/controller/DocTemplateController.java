@@ -122,6 +122,7 @@ public class DocTemplateController {
      * @param description            说明摘要
      * @param defaultRetentionPolicy 默认产物保留策略
      * @param platformShared         是否平台共享（仅平台零租户可用）
+     * @param printPresetJson        可选模板级本机打印预设 JSON
      * @return 创建后的模板详情视图
      */
     @SaCheckPermission("ext:document:template:manage")
@@ -135,7 +136,8 @@ public class DocTemplateController {
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String description,
             @RequestParam(required = false) String defaultRetentionPolicy,
-            @RequestParam(required = false, defaultValue = "false") Boolean platformShared
+            @RequestParam(required = false, defaultValue = "false") Boolean platformShared,
+            @RequestParam(required = false) String printPresetJson
     ) {
         DocumentOperatorContext operator = operatorResolver.resolveCurrentOperator();
         byte[] fileBytes = readBoundedTemplateBytes(file);
@@ -149,6 +151,7 @@ public class DocTemplateController {
                 description,
                 defaultRetentionPolicy,
                 platformShared,
+                printPresetJson,
                 operator
         ));
     }

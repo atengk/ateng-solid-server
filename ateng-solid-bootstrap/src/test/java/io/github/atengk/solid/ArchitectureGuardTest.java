@@ -311,6 +311,7 @@ class ArchitectureGuardTest {
                             "io.github.atengk.solid.ext.document.support..",
                             "io.github.atengk.solid.ext.document.engine..",
                             "io.github.atengk.solid.ext.document.scheduler..",
+                            "io.github.atengk.solid.ext.document.search..",
                             "io.github.atengk.solid.ext.document.listener..",
                             "io.github.atengk.solid.ext.document.autoconfigure..",
                             "io.github.atengk.solid.ext.document.env..",

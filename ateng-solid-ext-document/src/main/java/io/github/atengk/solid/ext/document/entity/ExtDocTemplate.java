@@ -91,6 +91,12 @@ public class ExtDocTemplate extends BaseFullEntity implements TenantAware<Long> 
     private String fieldSchemaJson;
 
     /**
+     * 模板级本机打印预设 JSON（允许清空为 null）
+     */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
+    private String printPresetJson;
+
+    /**
      * 默认生成产物保留策略（TRIAL_TEMP / STANDARD / PERMANENT）
      */
     private String defaultRetentionPolicy;

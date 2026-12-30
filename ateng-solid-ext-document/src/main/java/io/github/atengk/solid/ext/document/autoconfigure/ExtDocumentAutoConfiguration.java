@@ -31,6 +31,7 @@ import io.github.atengk.solid.ext.document.properties.SolidExtDocumentProperties
 import io.github.atengk.solid.ext.document.scheduler.DocCleanupLock;
 import io.github.atengk.solid.ext.document.scheduler.DocumentCleanupScheduler;
 import io.github.atengk.solid.ext.document.scheduler.RedisDocCleanupLock;
+import io.github.atengk.solid.ext.document.search.ExtDocumentGlobalSearchProvider;
 import io.github.atengk.solid.ext.document.service.DocCapabilityService;
 import io.github.atengk.solid.ext.document.service.DocGovernService;
 import io.github.atengk.solid.ext.document.service.DocGovernUploadService;
@@ -43,6 +44,7 @@ import io.github.atengk.solid.ext.document.session.DocUploadSessionStore;
 import io.github.atengk.solid.ext.document.session.InMemoryDocUploadSessionStore;
 import io.github.atengk.solid.ext.document.session.RedisDocUploadSessionStore;
 import io.github.atengk.solid.ext.document.support.DocumentFieldSchemaSupport;
+import io.github.atengk.solid.ext.document.support.DocumentPrintPresetSupport;
 import io.github.atengk.solid.ext.document.support.DocumentSecurityGuard;
 import io.github.atengk.solid.system.api.service.RemoteExtensionService;
 import io.github.atengk.solid.system.api.service.RemotePermissionService;
@@ -183,6 +185,12 @@ public class ExtDocumentAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    public DocumentPrintPresetSupport documentPrintPresetSupport(ObjectMapper objectMapper) {
+        return new DocumentPrintPresetSupport(objectMapper);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
     public DocumentWebOperatorResolver documentWebOperatorResolver(
             ObjectProvider<SolidTenantProperties> tenantPropertiesProvider,
             ObjectProvider<RemoteExtensionService> remoteExtensionServiceProvider
@@ -206,9 +214,12 @@ public class ExtDocumentAutoConfiguration {
             ExtDocTemplateMapper templateMapper,
             DocumentSecurityGuard securityGuard,
             DocumentFieldSchemaSupport fieldSchemaSupport,
+            DocumentPrintPresetSupport printPresetSupport,
             ObjectProvider<StorageOperations> storageOperationsProvider
     ) {
-        return new DocTemplateService(templateMapper, securityGuard, fieldSchemaSupport, storageOperationsProvider);
+        return new DocTemplateService(
+                templateMapper, securityGuard, fieldSchemaSupport, printPresetSupport, storageOperationsProvider
+        );
     }
 
     @Bean
@@ -272,8 +283,10 @@ public class ExtDocumentAutoConfiguration {
     @ConditionalOnMissingBean
     public DocRecordService docRecordService(
             ExtDocRecordMapper recordMapper,
+            ExtDocTemplateMapper templateMapper,
             SolidExtDocumentProperties properties,
             PdfGovernancePipelineEngine governanceEngine,
+            DocumentPrintPresetSupport printPresetSupport,
             ObjectMapper objectMapper,
             ObjectProvider<StorageOperations> storageOperationsProvider,
             ObjectProvider<RemotePermissionService> remotePermissionServiceProvider,
@@ -281,12 +294,27 @@ public class ExtDocumentAutoConfiguration {
     ) {
         return new DocRecordService(
                 recordMapper,
+                templateMapper,
                 properties,
                 governanceEngine,
+                printPresetSupport,
                 objectMapper,
                 storageOperationsProvider,
                 remotePermissionServiceProvider,
                 clockProvider.getIfAvailable(Clock::systemDefaultZone)
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public ExtDocumentGlobalSearchProvider extDocumentGlobalSearchProvider(
+            ExtDocRecordMapper recordMapper,
+            ExtDocTemplateMapper templateMapper,
+            ObjectProvider<SolidTenantProperties> tenantPropertiesProvider,
+            ObjectProvider<RemoteExtensionService> remoteExtensionServiceProvider
+    ) {
+        return new ExtDocumentGlobalSearchProvider(
+                recordMapper, templateMapper, tenantPropertiesProvider, remoteExtensionServiceProvider
         );
     }
 

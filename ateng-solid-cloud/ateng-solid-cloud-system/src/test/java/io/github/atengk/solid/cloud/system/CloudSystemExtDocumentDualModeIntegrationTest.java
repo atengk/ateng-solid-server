@@ -121,6 +121,7 @@ class CloudSystemExtDocumentDualModeIntegrationTest {
             assertThat(ctx.containsBean("docGovernController")).isTrue();
             assertThat(ctx.containsBean("docRecordController")).isTrue();
             assertThat(ctx.containsBean("documentCleanupScheduler")).isTrue();
+            assertThat(ctx.containsBean("extDocumentGlobalSearchProvider")).isTrue();
 
             SolidDocumentService docService = ctx.getBean(SolidDocumentService.class);
             assertThat(docService.isEnabled()).isTrue();

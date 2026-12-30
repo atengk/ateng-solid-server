@@ -16,6 +16,7 @@ import io.github.atengk.solid.common.spi.document.DocumentTemplateType;
 import io.github.atengk.solid.ext.document.entity.ExtDocTemplate;
 import io.github.atengk.solid.ext.document.enums.ExtDocumentResultCode;
 import io.github.atengk.solid.ext.document.mapper.ExtDocTemplateMapper;
+import io.github.atengk.solid.ext.document.model.DocPrintPresetDTO;
 import io.github.atengk.solid.ext.document.model.DocTemplateFieldSchema;
 import io.github.atengk.solid.ext.document.request.DocStatusUpdateRequest;
 import io.github.atengk.solid.ext.document.request.DocTemplateCloneRequest;
@@ -25,6 +26,7 @@ import io.github.atengk.solid.ext.document.support.DocumentContextSupport;
 import io.github.atengk.solid.ext.document.support.DocumentFieldSchemaSupport;
 import io.github.atengk.solid.ext.document.support.DocumentObjectKeySupport;
 import io.github.atengk.solid.ext.document.support.DocumentOperatorContext;
+import io.github.atengk.solid.ext.document.support.DocumentPrintPresetSupport;
 import io.github.atengk.solid.ext.document.support.DocumentSecurityGuard;
 import io.github.atengk.solid.ext.document.vo.DocTemplateDetailVO;
 import io.github.atengk.solid.ext.document.vo.DocTemplateOptionVO;
@@ -63,6 +65,7 @@ public class DocTemplateService {
     private final ExtDocTemplateMapper templateMapper;
     private final DocumentSecurityGuard securityGuard;
     private final DocumentFieldSchemaSupport fieldSchemaSupport;
+    private final DocumentPrintPresetSupport printPresetSupport;
     private final ObjectProvider<StorageOperations> storageOperationsProvider;
 
     /**
@@ -180,12 +183,60 @@ public class DocTemplateService {
             Boolean platformShared,
             DocumentOperatorContext operator
     ) {
+        return createTemplate(
+                fileBytes,
+                originalFilename,
+                templateCode,
+                templateName,
+                rawTemplateType,
+                category,
+                description,
+                rawDefaultRetention,
+                platformShared,
+                null,
+                operator
+        );
+    }
+
+    /**
+     * Multipart 上传新建安全文档模板（强制关闭 SpringEL、防 OOXML Zip 炸弹、校验可选打印预设并逆向抽取字段 Schema）。
+     *
+     * @param fileBytes           模板源文件字节数组
+     * @param originalFilename    客户端原始文件名
+     * @param templateCode        租户内唯一模板编码
+     * @param templateName        模板显示名称
+     * @param rawTemplateType     期望模板类型（可空时由文件扩展名推断）
+     * @param category            业务分类标签
+     * @param description         说明摘要
+     * @param rawDefaultRetention 默认产物保留策略
+     * @param platformShared      是否设为平台只读共享（仅工作租户为 0 时允许）
+     * @param rawPrintPresetJson  可选模板级本机打印预设 JSON（非法抛出 {@code 124023}）
+     * @param operator            当前操作人上下文
+     * @return 创建后的模板详情视图
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public DocTemplateDetailVO createTemplate(
+            byte[] fileBytes,
+            String originalFilename,
+            String templateCode,
+            String templateName,
+            String rawTemplateType,
+            String category,
+            String description,
+            String rawDefaultRetention,
+            Boolean platformShared,
+            String rawPrintPresetJson,
+            DocumentOperatorContext operator
+    ) {
         Long workTenantId = operator.workTenantId();
         String safeCode = DocumentContextSupport.requireValidCode(templateCode, "模板编码");
         String safeName = requireNonBlankText(templateName, 120, "模板名称");
 
         boolean shareFlag = Boolean.TRUE.equals(platformShared);
         assertPlatformSharedPermission(workTenantId, shareFlag);
+
+        // 优先校验可选打印预设 JSON，避免非法预设触发多余对象存储上传
+        DocPrintPresetDTO normalizedPreset = printPresetSupport.parseAndNormalizeJson(rawPrintPresetJson);
 
         DocumentTemplateType expectedType = StringUtils.hasText(rawTemplateType)
                 ? DocumentContextSupport.parseTemplateTypeStrict(rawTemplateType)
@@ -235,6 +286,7 @@ public class DocTemplateService {
         entity.setFileSha256(validatedFile.sha256());
         entity.setTemplateRevision(1);
         entity.setFieldSchemaJson(fieldSchemaSupport.serializeSchema(extractedFields));
+        entity.setPrintPresetJson(printPresetSupport.serialize(normalizedPreset));
         entity.setDefaultRetentionPolicy(retentionPolicy.name());
         entity.setPlatformShared(shareFlag ? 1 : 0);
         entity.setStatus(0);
@@ -286,6 +338,10 @@ public class DocTemplateService {
                     templateType, request.getFieldSchema()
             );
             entity.setFieldSchemaJson(fieldSchemaSupport.serializeSchema(normalized));
+        }
+        if (request.isPrintPresetSpecified()) {
+            DocPrintPresetDTO normalizedPreset = printPresetSupport.validateAndNormalize(request.getPrintPreset());
+            entity.setPrintPresetJson(printPresetSupport.serialize(normalizedPreset));
         }
 
         int affected = TenantContextHolder.runWithTenant(workTenantId, () -> templateMapper.updateById(entity));
@@ -425,6 +481,7 @@ public class DocTemplateService {
         copy.setFileSha256(source.getFileSha256());
         copy.setTemplateRevision(1);
         copy.setFieldSchemaJson(source.getFieldSchemaJson());
+        copy.setPrintPresetJson(source.getPrintPresetJson());
         copy.setDefaultRetentionPolicy(source.getDefaultRetentionPolicy());
         copy.setPlatformShared(0);
         copy.setStatus(0);
@@ -738,6 +795,7 @@ public class DocTemplateService {
                 .fileSha256(entity.getFileSha256())
                 .templateRevision(entity.getTemplateRevision())
                 .defaultRetentionPolicy(entity.getDefaultRetentionPolicy())
+                .printPreset(printPresetSupport.deserializeSafely(entity.getPrintPresetJson()))
                 .platformShared(Objects.equals(entity.getPlatformShared(), 1))
                 .shared(shared)
                 .canManage(canManage)
@@ -767,12 +825,14 @@ public class DocTemplateService {
                 .fileSha256(entity.getFileSha256())
                 .templateRevision(entity.getTemplateRevision())
                 .defaultRetentionPolicy(entity.getDefaultRetentionPolicy())
+                .printPreset(printPresetSupport.deserializeSafely(entity.getPrintPresetJson()))
                 .platformShared(Objects.equals(entity.getPlatformShared(), 1))
                 .shared(shared)
                 .canManage(canManage)
                 .status(entity.getStatus())
                 .enabled(Objects.equals(entity.getStatus(), 0))
                 .fieldSchema(fieldSchemaSupport.deserializeSchema(entity.getFieldSchemaJson()))
+                .printPreset(printPresetSupport.deserializeSafely(entity.getPrintPresetJson()))
                 .version(entity.getVersion())
                 .createBy(entity.getCreateBy())
                 .createTime(entity.getCreateTime())
@@ -794,6 +854,7 @@ public class DocTemplateService {
                 .defaultRetentionPolicy(entity.getDefaultRetentionPolicy())
                 .shared(shared)
                 .fieldSchema(fieldSchemaSupport.deserializeSchema(entity.getFieldSchemaJson()))
+                .printPreset(printPresetSupport.deserializeSafely(entity.getPrintPresetJson()))
                 .build();
     }
 }

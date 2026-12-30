@@ -66,37 +66,62 @@ class FlywayMigrationContractTest {
         assertThat(postgresVersions)
                 .as("mysql 与 postgresql 目录版本号应当完全一致")
                 .containsExactlyInAnyOrderElementsOf(mysqlVersions);
+
+        // 对称校验 ext_document 双库方言迁移（含 V1.0.0 初始化与 V1.0.1 打印预设/防重审计增量）
+        Map<String, Resource> docMysql = scanModuleScripts("ext_document", "mysql");
+        Map<String, Resource> docPostgres = scanModuleScripts("ext_document", "postgresql");
+        assertThat(docMysql).as("ext_document mysql 目录不应为空").isNotEmpty();
+        assertThat(docPostgres.keySet())
+                .as("ext_document mysql 与 postgresql 迁移文件名应当 1:1 对称")
+                .containsExactlyInAnyOrderElementsOf(docMysql.keySet());
+        assertThat(extractVersions(docMysql.keySet(), "ext_document/mysql"))
+                .contains("V1.0.0", "V1.0.1");
     }
 
     @Test
     @DisplayName("各方言目录脚本严禁混入他库专属 DDL 关键字")
     void shouldKeepDialectScriptsFreeOfForeignVendorKeywords() throws IOException {
-        Map<String, Resource> postgresScripts = scanScripts("postgresql");
+        assertForeignKeywordsAbsent("system", scanScripts("mysql"), scanScripts("postgresql"));
+        assertForeignKeywordsAbsent(
+                "ext_document",
+                scanModuleScripts("ext_document", "mysql"),
+                scanModuleScripts("ext_document", "postgresql")
+        );
+    }
+
+    private static void assertForeignKeywordsAbsent(
+            String module,
+            Map<String, Resource> mysqlScripts,
+            Map<String, Resource> postgresScripts
+    ) throws IOException {
         assertThat(postgresScripts).isNotEmpty();
         for (Map.Entry<String, Resource> entry : postgresScripts.entrySet()) {
             String strippedSql = stripLineComments(entry.getValue().getContentAsString(StandardCharsets.UTF_8));
             for (DialectKeywordRule rule : MYSQL_ONLY_KEYWORDS) {
                 assertThat(rule.pattern().matcher(strippedSql).find())
-                        .as("postgresql 脚本 %s 严禁混入 MySQL 方言语法: %s", entry.getKey(), rule.label())
+                        .as("%s postgresql 脚本 %s 严禁混入 MySQL 方言语法: %s", module, entry.getKey(), rule.label())
                         .isFalse();
             }
         }
 
-        Map<String, Resource> mysqlScripts = scanScripts("mysql");
         assertThat(mysqlScripts).isNotEmpty();
         for (Map.Entry<String, Resource> entry : mysqlScripts.entrySet()) {
             String strippedSql = stripLineComments(entry.getValue().getContentAsString(StandardCharsets.UTF_8));
             for (DialectKeywordRule rule : POSTGRES_ONLY_KEYWORDS) {
                 assertThat(rule.pattern().matcher(strippedSql).find())
-                        .as("mysql 脚本 %s 严禁混入 PostgreSQL 方言语法: %s", entry.getKey(), rule.label())
+                        .as("%s mysql 脚本 %s 严禁混入 PostgreSQL 方言语法: %s", module, entry.getKey(), rule.label())
                         .isFalse();
             }
         }
     }
 
     private static Map<String, Resource> scanScripts(String folder) throws IOException {
+        return scanModuleScripts("system", folder);
+    }
+
+    private static Map<String, Resource> scanModuleScripts(String module, String folder) throws IOException {
         PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
-        Resource[] resources = resolver.getResources("classpath*:db/migration/system/" + folder + "/*.sql");
+        Resource[] resources = resolver.getResources("classpath*:db/migration/" + module + "/" + folder + "/*.sql");
         Map<String, Resource> result = new LinkedHashMap<>();
         for (Resource resource : resources) {
             String filename = resource.getFilename();

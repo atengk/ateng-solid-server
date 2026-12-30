@@ -159,6 +159,9 @@ class ResultCodeSegmentTest {
                     .toArray(IResultCode[]::new);
             if (belongsToExtDocument) {
                 assertSegment(constants, docMin, docMax);
+                if ("ExtDocumentResultCode".equals(clazz.getSimpleName())) {
+                    assertThat(constants).hasSize(25);
+                }
             } else {
                 for (IResultCode item : constants) {
                     Integer code = item.getCode();

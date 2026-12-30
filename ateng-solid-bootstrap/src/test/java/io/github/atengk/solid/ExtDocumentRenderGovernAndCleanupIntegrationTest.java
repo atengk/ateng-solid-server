@@ -16,11 +16,16 @@ import io.github.atengk.boot.storage.properties.StorageProperties;
 import io.github.atengk.boot.storage.template.StorageOperations;
 import io.github.atengk.boot.storage.template.StorageTemplate;
 import io.github.atengk.solid.common.enums.CommonStatusEnum;
+import io.github.atengk.solid.common.spi.search.SolidGlobalSearchCategories;
+import io.github.atengk.solid.common.spi.search.SolidGlobalSearchHit;
+import io.github.atengk.solid.common.spi.search.SolidGlobalSearchProvider;
+import io.github.atengk.solid.common.spi.search.SolidGlobalSearchQuery;
 import io.github.atengk.solid.common.spi.task.AsyncTaskSubmitCommand;
 import io.github.atengk.solid.common.spi.task.SolidAsyncTaskSubmitter;
 import io.github.atengk.solid.ext.document.entity.ExtDocRecord;
 import io.github.atengk.solid.ext.document.enums.ExtDocumentResultCode;
 import io.github.atengk.solid.ext.document.mapper.ExtDocRecordMapper;
+import io.github.atengk.solid.ext.document.mapper.ExtDocTemplateMapper;
 import io.github.atengk.solid.ext.document.scheduler.DocumentCleanupScheduler;
 import io.github.atengk.solid.ext.document.support.DocumentObjectKeySupport;
 import io.github.atengk.solid.system.entity.SysRole;
@@ -67,6 +72,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -108,6 +114,9 @@ class ExtDocumentRenderGovernAndCleanupIntegrationTest {
     private static final List<Long> LIMITED_DOC_MENUS = List.of(
             63000L, 63001L, 63003L, 63004L, 63007L, 63008L, 63009L
     );
+    private static final List<Long> LIST_ALL_NO_DOWNLOAD_DOC_MENUS = List.of(
+            63000L, 63009L, 63010L
+    );
 
     @AfterEach
     void clearContexts() {
@@ -143,6 +152,9 @@ class ExtDocumentRenderGovernAndCleanupIntegrationTest {
                 );
                 String userBToken = Spec4TestFixtures.loginAndGetToken(
                         mockMvc, mapper, "docflow", "userb", "Ateng@Doc2026"
+                );
+                String auditorToken = Spec4TestFixtures.loginAndGetToken(
+                        mockMvc, mapper, "docflow", "auditor", "Ateng@Doc2026"
                 );
 
                 // 1. 探测 Gotenberg 可用状态
@@ -424,6 +436,107 @@ class ExtDocumentRenderGovernAndCleanupIntegrationTest {
                                 .header(ADMIN_TOKEN_HEADER, userAToken))
                         .andExpect(status().isOk())
                         .andExpect(jsonPath("$.code").value(ExtDocumentResultCode.DOC_RECORD_ARTIFACT_CLEANED.getCode()));
+
+                // 7. 打印防重审计回执：参数边界（124025）、已清理拒收（124021）、仅持 list-all 无 download-any 拒收（124020）、
+                //    模板硬上限原子拦截（124024）、纯 PDF 治理无模板无上限累加、删除模板后历史单据无上限放行及台账 VO / 全局检索透出
+                mockMvc.perform(post("/admin/ext/document/records/{id}/print-audit", governedFromTplId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(mapper.writeValueAsString(Map.of("copies", 0)))
+                                .header(ADMIN_TOKEN_HEADER, userAToken))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.code").value(ExtDocumentResultCode.DOC_PRINT_AUDIT_INVALID.getCode()));
+
+                mockMvc.perform(post("/admin/ext/document/records/{id}/print-audit", trialRecordId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(mapper.writeValueAsString(Map.of("copies", 1, "printerName", "HP-LaserJet")))
+                                .header(ADMIN_TOKEN_HEADER, userAToken))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.code").value(ExtDocumentResultCode.DOC_RECORD_ARTIFACT_CLEANED.getCode()));
+
+                // auditor 仅持 record:query + record:list-all（无 download-any）：可读详情，但严禁越权上报他人单据打印回执
+                mockMvc.perform(get("/admin/ext/document/records/{id}", governedFromTplId)
+                                .header(ADMIN_TOKEN_HEADER, auditorToken))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.code").value(200))
+                        .andExpect(jsonPath("$.data.printCount").value(0))
+                        .andExpect(jsonPath("$.data.printPreset.maxPrintCount").value(3));
+
+                mockMvc.perform(post("/admin/ext/document/records/{id}/print-audit", governedFromTplId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(mapper.writeValueAsString(Map.of("copies", 1)))
+                                .header(ADMIN_TOKEN_HEADER, auditorToken))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.code").value(ExtDocumentResultCode.DOC_RECORD_NOT_FOUND.getCode()));
+
+                // 模板 maxPrintCount=3：首次打 2 份（alreadyPrintedBefore=false），再打 2 份触发 124024，再打 1 份成功达到上限 3
+                mockMvc.perform(post("/admin/ext/document/records/{id}/print-audit", governedFromTplId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(mapper.writeValueAsString(Map.of("copies", 2, "printerName", "Brother-HL")))
+                                .header(ADMIN_TOKEN_HEADER, userAToken))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.code").value(200))
+                        .andExpect(jsonPath("$.data.alreadyPrintedBefore").value(false))
+                        .andExpect(jsonPath("$.data.printCount").value(2))
+                        .andExpect(jsonPath("$.data.maxPrintCount").value(3))
+                        .andExpect(jsonPath("$.data.lastPrintedBy").value("usera"))
+                        .andExpect(jsonPath("$.data.lastPrintedAt").isNotEmpty());
+
+                mockMvc.perform(post("/admin/ext/document/records/{id}/print-audit", governedFromTplId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(mapper.writeValueAsString(Map.of("copies", 2)))
+                                .header(ADMIN_TOKEN_HEADER, userAToken))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.code").value(ExtDocumentResultCode.DOC_PRINT_LIMIT_EXCEEDED.getCode()));
+
+                mockMvc.perform(post("/admin/ext/document/records/{id}/print-audit", governedFromTplId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(mapper.writeValueAsString(Map.of("copies", 1)))
+                                .header(ADMIN_TOKEN_HEADER, userAToken))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.code").value(200))
+                        .andExpect(jsonPath("$.data.alreadyPrintedBefore").value(true))
+                        .andExpect(jsonPath("$.data.printCount").value(3))
+                        .andExpect(jsonPath("$.data.maxPrintCount").value(3));
+
+                // 纯 PDF 治理无模板记录：无上限自由累加
+                mockMvc.perform(post("/admin/ext/document/records/{id}/print-audit", permanentRecordId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(mapper.writeValueAsString(Map.of("copies", 5)))
+                                .header(ADMIN_TOKEN_HEADER, userAToken))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.code").value(200))
+                        .andExpect(jsonPath("$.data.alreadyPrintedBefore").value(false))
+                        .andExpect(jsonPath("$.data.printCount").value(5))
+                        .andExpect(jsonPath("$.data.maxPrintCount").doesNotExist());
+
+                // 软删关联模板后，历史单据打印上限自动解除，允许继续无上限原子累加
+                ExtDocTemplateMapper templateMapper = ctx.getBean(ExtDocTemplateMapper.class);
+                TenantContextHolder.runWithTenant(300L, () -> templateMapper.deleteById(tplId));
+                mockMvc.perform(post("/admin/ext/document/records/{id}/print-audit", governedFromTplId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(mapper.writeValueAsString(Map.of("copies", 1)))
+                                .header(ADMIN_TOKEN_HEADER, userAToken))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.code").value(200))
+                        .andExpect(jsonPath("$.data.alreadyPrintedBefore").value(true))
+                        .andExpect(jsonPath("$.data.printCount").value(4))
+                        .andExpect(jsonPath("$.data.maxPrintCount").doesNotExist());
+
+                // 校验全局检索提供者严格按用户权限隔离（userb 仅持 record:query 看不到 usera 产物，usera 可命中自身记录）
+                SolidGlobalSearchProvider docSearchProvider = ctx.getBeansOfType(SolidGlobalSearchProvider.class).values()
+                        .stream()
+                        .filter(p -> SolidGlobalSearchCategories.DOCUMENT.equals(p.getCategory()))
+                        .findFirst()
+                        .orElse(null);
+                assertThat(docSearchProvider).isNotNull();
+                List<SolidGlobalSearchHit> userAHits = docSearchProvider.search(new SolidGlobalSearchQuery(
+                        300L, 300L, 3001L, Set.of("ext:document:record:query"), "service-contract", 5
+                ));
+                assertThat(userAHits).isNotEmpty();
+                List<SolidGlobalSearchHit> userBHits = docSearchProvider.search(new SolidGlobalSearchQuery(
+                        300L, 300L, 3002L, Set.of("ext:document:record:query"), "service-contract", 5
+                ));
+                assertThat(userBHits).isEmpty();
             }
         } finally {
             mockGotenberg.stop(0);
@@ -467,6 +580,16 @@ class ExtDocumentRenderGovernAndCleanupIntegrationTest {
         String updateBody = mapper.writeValueAsString(Map.of(
                 "templateName", "服务合同模板",
                 "defaultRetentionPolicy", "STANDARD",
+                "printPreset", Map.of(
+                        "paperSize", "A4",
+                        "orientation", "PORTRAIT",
+                        "marginTopMm", 10,
+                        "marginRightMm", 10,
+                        "marginBottomMm", 10,
+                        "marginLeftMm", 10,
+                        "defaultCopies", 1,
+                        "maxPrintCount", 3
+                ),
                 "fieldSchema", List.of(
                         Map.of("name", "title", "label", "合同标题", "renderKind", "TEXT"),
                         Map.of("name", "items", "label", "明细列表", "renderKind", "LOOP_ROW"),
@@ -555,6 +678,38 @@ class ExtDocumentRenderGovernAndCleanupIntegrationTest {
             ur.setUserId(3002L);
             ur.setRoleId(3002L);
             mappers.userRoleMapper().insert(ur);
+
+            // 仅持 record:query + record:list-all（无 download-any）的审计员角色与用户，用于验证 print-audit 严格复用 download-any
+            SysRole auditorRole = new SysRole();
+            auditorRole.setId(3003L);
+            auditorRole.setTenantId(300L);
+            auditorRole.setRoleName("只读台账审计员");
+            auditorRole.setRoleKey("doc_auditor");
+            auditorRole.setStatus(CommonStatusEnum.NORMAL.getCode());
+            mappers.roleMapper().insert(auditorRole);
+
+            for (Long menuId : LIST_ALL_NO_DOWNLOAD_DOC_MENUS) {
+                SysRoleMenu rm = new SysRoleMenu();
+                rm.setTenantId(300L);
+                rm.setRoleId(3003L);
+                rm.setMenuId(menuId);
+                mappers.roleMenuMapper().insert(rm);
+            }
+
+            SysUser auditor = new SysUser();
+            auditor.setId(3003L);
+            auditor.setTenantId(300L);
+            auditor.setUsername("auditor");
+            auditor.setNickname("只读审计员");
+            auditor.setPassword(io.github.atengk.boot.core.util.PasswordUtil.hash("Ateng@Doc2026"));
+            auditor.setStatus(CommonStatusEnum.NORMAL.getCode());
+            mappers.userMapper().insert(auditor);
+
+            SysUserRole auditorUr = new SysUserRole();
+            auditorUr.setTenantId(300L);
+            auditorUr.setUserId(3003L);
+            auditorUr.setRoleId(3003L);
+            mappers.userRoleMapper().insert(auditorUr);
         });
     }
 

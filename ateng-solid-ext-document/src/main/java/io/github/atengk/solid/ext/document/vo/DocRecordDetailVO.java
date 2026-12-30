@@ -1,5 +1,6 @@
 package io.github.atengk.solid.ext.document.vo;
 
+import io.github.atengk.solid.ext.document.model.DocPrintPresetDTO;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -47,6 +48,10 @@ public class DocRecordDetailVO implements Serializable {
     private String retentionPolicy;
     private LocalDateTime artifactExpireTime;
     private Boolean artifactCleaned;
+    private Integer printCount;
+    private LocalDateTime lastPrintedAt;
+    private String lastPrintedBy;
+    private DocPrintPresetDTO printPreset;
     private String paramsSnapshotJson;
     private String status;
     private String errorMessage;

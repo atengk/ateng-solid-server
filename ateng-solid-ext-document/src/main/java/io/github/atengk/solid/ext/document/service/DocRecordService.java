@@ -19,22 +19,30 @@ import io.github.atengk.solid.common.spi.document.DocumentRetentionPolicy;
 import io.github.atengk.solid.ext.document.engine.DocumentParamsSanitizer;
 import io.github.atengk.solid.ext.document.engine.PdfGovernancePipelineEngine;
 import io.github.atengk.solid.ext.document.entity.ExtDocRecord;
+import io.github.atengk.solid.ext.document.entity.ExtDocTemplate;
 import io.github.atengk.solid.ext.document.enums.ExtDocumentResultCode;
 import io.github.atengk.solid.ext.document.mapper.ExtDocRecordMapper;
+import io.github.atengk.solid.ext.document.mapper.ExtDocTemplateMapper;
+import io.github.atengk.solid.ext.document.model.DocPrintPresetDTO;
 import io.github.atengk.solid.ext.document.properties.SolidExtDocumentProperties;
+import io.github.atengk.solid.ext.document.request.DocPrintAuditRequest;
 import io.github.atengk.solid.ext.document.request.DocRecordPageQuery;
 import io.github.atengk.solid.ext.document.support.DocumentContextSupport;
 import io.github.atengk.solid.ext.document.support.DocumentObjectKeySupport;
 import io.github.atengk.solid.ext.document.support.DocumentOperatorContext;
+import io.github.atengk.solid.ext.document.support.DocumentPrintPresetSupport;
 import io.github.atengk.solid.ext.document.vo.DocOperationResultVO;
+import io.github.atengk.solid.ext.document.vo.DocPrintAuditVO;
 import io.github.atengk.solid.ext.document.vo.DocRecordDetailVO;
 import io.github.atengk.solid.ext.document.vo.DocRecordDownloadUrlVO;
 import io.github.atengk.solid.ext.document.vo.DocRecordPageItemVO;
 import io.github.atengk.solid.system.api.dto.ActorExecutionCheckDTO;
 import io.github.atengk.solid.system.api.service.RemotePermissionService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
@@ -49,9 +57,13 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * 文档生成与治理只读不可篡改归档台账、零凭据预览流、单页定位图与 5m 短链下载服务。
@@ -59,6 +71,7 @@ import java.util.UUID;
  * @author Ateng
  * @since 2026-12-17
  */
+@Slf4j
 @RequiredArgsConstructor
 public class DocRecordService {
 
@@ -67,12 +80,17 @@ public class DocRecordService {
     public static final String PERM_PERMANENT = "ext:document:record:permanent";
 
     private static final String PDF_MIME = "application/pdf";
+    private static final int MIN_PRINT_COPIES = 1;
+    private static final int MAX_PRINT_COPIES = 99;
+    private static final int MAX_PRINTER_NAME_LENGTH = 128;
     private static final ZoneId SHANGHAI_ZONE = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter RECORD_NO_TIME_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     private final ExtDocRecordMapper recordMapper;
+    private final ExtDocTemplateMapper templateMapper;
     private final SolidExtDocumentProperties properties;
     private final PdfGovernancePipelineEngine governanceEngine;
+    private final DocumentPrintPresetSupport printPresetSupport;
     private final ObjectMapper objectMapper;
     private final ObjectProvider<StorageOperations> storageOperationsProvider;
     private final ObjectProvider<RemotePermissionService> remotePermissionServiceProvider;
@@ -150,6 +168,7 @@ public class DocRecordService {
         record.setRetentionPolicy(policy.name());
         record.setArtifactExpireTime(computeExpireTime(policy, now));
         record.setArtifactCleaned(0);
+        record.setPrintCount(0);
         record.setParamsSnapshotJson(DocumentParamsSanitizer.sanitizeToJson(objectMapper, spec.rawParamsSummary()));
         record.setStatus("SUCCESS");
         record.setDurationMs(Math.max(0L, spec.durationMs()));
@@ -232,8 +251,15 @@ public class DocRecordService {
         if (CollectionUtils.isEmpty(page.getRecords())) {
             return PageResult.empty(current, size);
         }
+        Map<Long, DocPrintPresetDTO> presetByTemplateId = loadTemplatePrintPresets(page.getRecords());
         return DocumentContextSupport.toPageResult(
-                page, entity -> toPageItemVO(entity, operator.userId(), canDownloadAny)
+                page,
+                entity -> toPageItemVO(
+                        entity,
+                        operator.userId(),
+                        canDownloadAny,
+                        entity.getTemplateId() != null ? presetByTemplateId.get(entity.getTemplateId()) : null
+                )
         );
     }
 
@@ -252,7 +278,95 @@ public class DocRecordService {
         if (!isOwner && !canListAll && !canDownloadAny) {
             throw new BusinessException(ExtDocumentResultCode.DOC_RECORD_NOT_FOUND);
         }
-        return toDetailVO(entity, isOwner, canDownloadAny);
+        DocPrintPresetDTO preset = resolveTemplatePrintPreset(entity.getTemplateId());
+        return toDetailVO(entity, isOwner, canDownloadAny, preset);
+    }
+
+    /**
+     * 上报本机原生打印防重审计回执（单条原子条件 SQL 累加份数，严格防并发超限）。
+     * <p>
+     * 权限与产物状态完全对齐 {@link #requireAccessibleArtifactRecord(Long, DocumentOperatorContext)}：
+     * 仅创建人本人或持有 {@code ext:document:record:download-any} 放行，产物已清理直接抛出 {@code 124021}；
+     * 若关联模板未删除且配置了正整数 {@code maxPrintCount}，通过单条原子条件 SQL 强校上限（超限抛出 {@code 124024}）；
+     * 无模板、原模板已删或未设上限时无上限原子累加。
+     * </p>
+     *
+     * @param id       归档台账主键
+     * @param request  打印回执入参（可为空，默认 1 份）
+     * @param operator 当前操作人上下文
+     * @return 打印防重审计回执视图
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public DocPrintAuditVO auditRecordPrint(
+            Long id,
+            DocPrintAuditRequest request,
+            DocumentOperatorContext operator
+    ) {
+        // 1. 强校入参份数与打印机名称边界（非法统一抛 124025）
+        int copies = normalizePrintCopies(request);
+        String sanitizedPrinterName = normalizePrinterName(request);
+
+        // 2. 复用产物访问权控与清理状态门禁（仅本人或 download-any，已清理抛 124021）
+        ExtDocRecord before = requireAccessibleArtifactRecord(id, operator);
+        int countBefore = before.getPrintCount() != null ? before.getPrintCount() : 0;
+        boolean alreadyPrintedBefore = countBefore > 0;
+
+        // 3. 解析关联未删模板打印预设以判定是否存在硬上限
+        DocPrintPresetDTO preset = resolveTemplatePrintPreset(before.getTemplateId());
+        Integer maxPrintCount = preset != null ? preset.getMaxPrintCount() : null;
+
+        LocalDateTime now = LocalDateTime.now(clock.withZone(SHANGHAI_ZONE));
+        String actor = truncateActorName(operator.username());
+        Long workTenantId = operator.workTenantId();
+
+        // 4. 按是否配置上限走单条原子条件 SQL 更新，杜绝读后写并发超打
+        int updated;
+        if (maxPrintCount != null && maxPrintCount > 0) {
+            updated = TenantContextHolder.runWithTenant(
+                    workTenantId,
+                    () -> recordMapper.incrementPrintCountWithLimit(
+                            before.getId(), workTenantId, copies, maxPrintCount, now, actor
+                    )
+            );
+            if (updated == 0) {
+                // 区分并发期间产物被清理与打印份数超限
+                ExtDocRecord latest = requireRecordInTenant(workTenantId, before.getId());
+                if (Objects.equals(latest.getArtifactCleaned(), 1)) {
+                    throw new BusinessException(ExtDocumentResultCode.DOC_RECORD_ARTIFACT_CLEANED);
+                }
+                throw new BusinessException(ExtDocumentResultCode.DOC_PRINT_LIMIT_EXCEEDED);
+            }
+        } else {
+            updated = TenantContextHolder.runWithTenant(
+                    workTenantId,
+                    () -> recordMapper.incrementPrintCountUnlimited(
+                            before.getId(), workTenantId, copies, now, actor
+                    )
+            );
+            if (updated == 0) {
+                throw new BusinessException(ExtDocumentResultCode.DOC_RECORD_ARTIFACT_CLEANED);
+            }
+        }
+
+        ExtDocRecord after = requireRecordInTenant(workTenantId, before.getId());
+        int finalPrintCount = after.getPrintCount() != null ? after.getPrintCount() : countBefore + copies;
+        LocalDateTime finalPrintedAt = after.getLastPrintedAt() != null ? after.getLastPrintedAt() : now;
+        String finalPrintedBy = StringUtils.hasText(after.getLastPrintedBy()) ? after.getLastPrintedBy() : actor;
+
+        if (log.isInfoEnabled()) {
+            log.info("文档本机打印审计回执入账 [tenantId={}, recordId={}, copies={}, printCount={}, maxPrintCount={}, printer={}, actor={}]",
+                    workTenantId, before.getId(), copies, finalPrintCount, maxPrintCount,
+                    sanitizedPrinterName != null ? sanitizedPrinterName : "-", finalPrintedBy);
+        }
+
+        return DocPrintAuditVO.builder()
+                .recordId(before.getId())
+                .printCount(finalPrintCount)
+                .maxPrintCount(maxPrintCount)
+                .alreadyPrintedBefore(alreadyPrintedBefore)
+                .lastPrintedAt(finalPrintedAt)
+                .lastPrintedBy(finalPrintedBy)
+                .build();
     }
 
     /**
@@ -482,7 +596,109 @@ public class DocRecordService {
         return storage;
     }
 
-    private static DocRecordPageItemVO toPageItemVO(ExtDocRecord entity, Long currentUserId, boolean canDownloadAny) {
+    private Map<Long, DocPrintPresetDTO> loadTemplatePrintPresets(List<ExtDocRecord> records) {
+        if (templateMapper == null || CollectionUtils.isEmpty(records)) {
+            return Collections.emptyMap();
+        }
+        Set<Long> templateIds = records.stream()
+                .map(ExtDocRecord::getTemplateId)
+                .filter(id -> id != null && id > 0L)
+                .collect(Collectors.toSet());
+        if (templateIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        // 使用 runWithoutTenant 兼容消费平台共享模板（tenant_id=0）产生的本租户记录，同时自动过滤软删模板
+        List<ExtDocTemplate> templates = TenantContextHolder.runWithoutTenant(() -> templateMapper.selectList(
+                Wrappers.<ExtDocTemplate>lambdaQuery()
+                        .select(ExtDocTemplate::getId, ExtDocTemplate::getPrintPresetJson)
+                        .in(ExtDocTemplate::getId, templateIds)
+        ));
+        if (CollectionUtils.isEmpty(templates)) {
+            return Collections.emptyMap();
+        }
+        Map<Long, DocPrintPresetDTO> result = new HashMap<>(templates.size());
+        for (ExtDocTemplate template : templates) {
+            if (template == null || template.getId() == null) {
+                continue;
+            }
+            DocPrintPresetDTO preset = printPresetSupport.deserializeSafely(template.getPrintPresetJson());
+            if (preset != null) {
+                result.put(template.getId(), preset);
+            }
+        }
+        return result;
+    }
+
+    private DocPrintPresetDTO resolveTemplatePrintPreset(Long templateId) {
+        if (templateMapper == null || templateId == null || templateId <= 0L) {
+            return null;
+        }
+        ExtDocTemplate template = TenantContextHolder.runWithoutTenant(() -> templateMapper.selectOne(
+                Wrappers.<ExtDocTemplate>lambdaQuery()
+                        .select(ExtDocTemplate::getId, ExtDocTemplate::getPrintPresetJson)
+                        .eq(ExtDocTemplate::getId, templateId)
+        ));
+        if (template == null) {
+            return null;
+        }
+        return printPresetSupport.deserializeSafely(template.getPrintPresetJson());
+    }
+
+    private static int normalizePrintCopies(DocPrintAuditRequest request) {
+        if (request == null || request.getCopies() == null) {
+            return MIN_PRINT_COPIES;
+        }
+        int copies = request.getCopies();
+        if (copies < MIN_PRINT_COPIES || copies > MAX_PRINT_COPIES) {
+            throw new BusinessException(
+                    ExtDocumentResultCode.DOC_PRINT_AUDIT_INVALID,
+                    "本次打印份数须位于 " + MIN_PRINT_COPIES + " ~ " + MAX_PRINT_COPIES + " 之间"
+            );
+        }
+        return copies;
+    }
+
+    private static String normalizePrinterName(DocPrintAuditRequest request) {
+        if (request == null || request.getPrinterName() == null) {
+            return null;
+        }
+        String trimmed = request.getPrinterName().trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (trimmed.length() > MAX_PRINTER_NAME_LENGTH) {
+            throw new BusinessException(
+                    ExtDocumentResultCode.DOC_PRINT_AUDIT_INVALID,
+                    "打印机名称长度不能超过 " + MAX_PRINTER_NAME_LENGTH
+            );
+        }
+        // 清理换行/控制字符，避免日志注入
+        StringBuilder sanitized = new StringBuilder(trimmed.length());
+        for (int i = 0; i < trimmed.length(); i++) {
+            char ch = trimmed.charAt(i);
+            if (ch < 0x20 || ch == 0x7F) {
+                sanitized.append(' ');
+            } else {
+                sanitized.append(ch);
+            }
+        }
+        return sanitized.toString().trim();
+    }
+
+    private static String truncateActorName(String username) {
+        String trimmed = DocumentContextSupport.trimToNull(username);
+        if (trimmed == null) {
+            return "SYSTEM";
+        }
+        return trimmed.length() <= 64 ? trimmed : trimmed.substring(0, 64);
+    }
+
+    private static DocRecordPageItemVO toPageItemVO(
+            ExtDocRecord entity,
+            Long currentUserId,
+            boolean canDownloadAny,
+            DocPrintPresetDTO printPreset
+    ) {
         boolean isOwner = Objects.equals(entity.getOperatorUserId(), currentUserId);
         boolean cleaned = Objects.equals(entity.getArtifactCleaned(), 1);
         boolean hasAccess = !cleaned && (isOwner || canDownloadAny);
@@ -511,6 +727,10 @@ public class DocRecordService {
                 .retentionPolicy(entity.getRetentionPolicy())
                 .artifactExpireTime(entity.getArtifactExpireTime())
                 .artifactCleaned(cleaned)
+                .printCount(entity.getPrintCount() != null ? entity.getPrintCount() : 0)
+                .lastPrintedAt(entity.getLastPrintedAt())
+                .lastPrintedBy(entity.getLastPrintedBy())
+                .printPreset(printPreset)
                 .status(entity.getStatus())
                 .errorMessage(entity.getErrorMessage())
                 .durationMs(entity.getDurationMs())
@@ -522,7 +742,12 @@ public class DocRecordService {
                 .build();
     }
 
-    private static DocRecordDetailVO toDetailVO(ExtDocRecord entity, boolean isOwner, boolean canDownloadAny) {
+    private static DocRecordDetailVO toDetailVO(
+            ExtDocRecord entity,
+            boolean isOwner,
+            boolean canDownloadAny,
+            DocPrintPresetDTO printPreset
+    ) {
         boolean cleaned = Objects.equals(entity.getArtifactCleaned(), 1);
         boolean hasAccess = !cleaned && (isOwner || canDownloadAny);
         boolean isPdf = PDF_MIME.equalsIgnoreCase(entity.getArtifactContentType());
@@ -550,6 +775,10 @@ public class DocRecordService {
                 .retentionPolicy(entity.getRetentionPolicy())
                 .artifactExpireTime(entity.getArtifactExpireTime())
                 .artifactCleaned(cleaned)
+                .printCount(entity.getPrintCount() != null ? entity.getPrintCount() : 0)
+                .lastPrintedAt(entity.getLastPrintedAt())
+                .lastPrintedBy(entity.getLastPrintedBy())
+                .printPreset(printPreset)
                 .paramsSnapshotJson(entity.getParamsSnapshotJson())
                 .status(entity.getStatus())
                 .errorMessage(entity.getErrorMessage())

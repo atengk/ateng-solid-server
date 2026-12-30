@@ -6,9 +6,11 @@ import io.github.atengk.boot.core.audit.OperateTypeEnum;
 import io.github.atengk.boot.core.model.PageResult;
 import io.github.atengk.boot.core.model.Result;
 import io.github.atengk.boot.web.annotation.OperateLog;
+import io.github.atengk.solid.ext.document.request.DocPrintAuditRequest;
 import io.github.atengk.solid.ext.document.request.DocRecordPageQuery;
 import io.github.atengk.solid.ext.document.service.DocRecordService;
 import io.github.atengk.solid.ext.document.support.DocumentOperatorContext;
+import io.github.atengk.solid.ext.document.vo.DocPrintAuditVO;
 import io.github.atengk.solid.ext.document.vo.DocRecordDetailVO;
 import io.github.atengk.solid.ext.document.vo.DocRecordDownloadUrlVO;
 import io.github.atengk.solid.ext.document.vo.DocRecordPageItemVO;
@@ -19,6 +21,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -145,6 +149,24 @@ public class DocRecordController {
     public Result<DocRecordDownloadUrlVO> downloadUrl(@PathVariable Long id) {
         DocumentOperatorContext operator = operatorResolver.resolveCurrentOperator();
         return Result.success(docRecordService.issueDownloadUrl(id, operator));
+    }
+
+    /**
+     * 上报单据本机原生 PDF 直打防重审计回执（权限对齐 {@code download-any}，支持模板硬上限原子扣减）。
+     *
+     * @param id      台账主键
+     * @param request 可选打印份数与打印机名称参数
+     * @return 打印防重审计回执视图
+     */
+    @SaCheckPermission("ext:document:record:query")
+    @OperateLog(module = "文档中心", type = OperateTypeEnum.UPDATE, description = "上报文档本机打印防重审计回执")
+    @PostMapping("/{id:\\d+}/print-audit")
+    public Result<DocPrintAuditVO> printAudit(
+            @PathVariable Long id,
+            @RequestBody(required = false) DocPrintAuditRequest request
+    ) {
+        DocumentOperatorContext operator = operatorResolver.resolveCurrentOperator();
+        return Result.success(docRecordService.auditRecordPrint(id, request, operator));
     }
 
     private static String sanitizeHeaderFilename(String raw) {

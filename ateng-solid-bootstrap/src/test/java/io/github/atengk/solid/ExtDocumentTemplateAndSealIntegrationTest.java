@@ -16,6 +16,10 @@ import io.github.atengk.solid.common.enums.CommonStatusEnum;
 import io.github.atengk.solid.common.event.UserDeletedEvent;
 import io.github.atengk.solid.common.spi.document.SolidDocumentService;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.common.spi.search.SolidGlobalSearchCategories;
+import io.github.atengk.solid.common.spi.search.SolidGlobalSearchHit;
+import io.github.atengk.solid.common.spi.search.SolidGlobalSearchProvider;
+import io.github.atengk.solid.common.spi.search.SolidGlobalSearchQuery;
 import io.github.atengk.solid.ext.document.entity.ExtDocSeal;
 import io.github.atengk.solid.ext.document.entity.ExtDocTemplate;
 import io.github.atengk.solid.ext.document.enums.ExtDocumentResultCode;
@@ -57,6 +61,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -162,27 +167,91 @@ class ExtDocumentTemplateAndSealIntegrationTest {
                     .andExpect(jsonPath("$.data.maxSealBytes").value(2097152))
                     .andExpect(jsonPath("$.data.visualSealDisclaimer").isNotEmpty());
 
-            // 2. 平台零租户上传共享 .docx 模板并覆写递增版本号与清除旧对象
+            // 2. 平台零租户上传共享 .docx 模板（先拦截非法 printPresetJson 124023，再携带合法预设新建）并覆写递增版本号与清除旧对象
             byte[] initialDocx = createDocxWithPlaceholders("合同编号：{{contractNo}}，危险表达式：{{T(java.lang.System).exit(0)}}");
+            MockMultipartFile badPresetTplFile = new MockMultipartFile(
+                    "file", "contract-bad.docx",
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    initialDocx
+            );
+            mockMvc.perform(multipart("/admin/ext/document/templates")
+                            .file(badPresetTplFile)
+                            .param("templateCode", "sales-contract-bad")
+                            .param("templateName", "非法预设合同")
+                            .param("templateType", "WORD_DOCX")
+                            .param("printPresetJson", "{\"paperSize\":\"B5\",\"marginTopMm\":150}")
+                            .header(ADMIN_TOKEN_HEADER, superAdminToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(ExtDocumentResultCode.DOC_PRINT_PRESET_INVALID.getCode()));
+
             MockMultipartFile tplFile = new MockMultipartFile(
                     "file", "contract-v1.docx",
                     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                     initialDocx
             );
+            String initialPresetJson = "{\"paperSize\":\"A4\",\"orientation\":\"LANDSCAPE\","
+                    + "\"marginTopMm\":12,\"marginRightMm\":10,\"marginBottomMm\":12,\"marginLeftMm\":10,"
+                    + "\"defaultCopies\":2,\"maxPrintCount\":5}";
             MvcResult createTplRes = mockMvc.perform(multipart("/admin/ext/document/templates")
                             .file(tplFile)
                             .param("templateCode", "sales-contract")
                             .param("templateName", "标准销售合同")
                             .param("templateType", "WORD_DOCX")
                             .param("platformShared", "true")
+                            .param("printPresetJson", initialPresetJson)
                             .header(ADMIN_TOKEN_HEADER, superAdminToken))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
                     .andExpect(jsonPath("$.data.templateRevision").value(1))
                     .andExpect(jsonPath("$.data.platformShared").value(true))
+                    .andExpect(jsonPath("$.data.printPreset.paperSize").value("A4"))
+                    .andExpect(jsonPath("$.data.printPreset.orientation").value("LANDSCAPE"))
+                    .andExpect(jsonPath("$.data.printPreset.defaultCopies").value(2))
+                    .andExpect(jsonPath("$.data.printPreset.maxPrintCount").value(5))
                     .andReturn();
             long platformTplId = mapper.readTree(createTplRes.getResponse().getContentAsString())
                     .path("data").path("id").asLong();
+
+            // 编辑更新模板打印预设（同时校验非法上限拦截 124023 与列表/详情透出）
+            mockMvc.perform(put("/admin/ext/document/templates/{id}", platformTplId)
+                            .header(ADMIN_TOKEN_HEADER, superAdminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of(
+                                    "templateName", "标准销售合同",
+                                    "platformShared", true,
+                                    "printPreset", Map.of("paperSize", "A5", "maxPrintCount", 0)
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(ExtDocumentResultCode.DOC_PRINT_PRESET_INVALID.getCode()));
+
+            mockMvc.perform(put("/admin/ext/document/templates/{id}", platformTplId)
+                            .header(ADMIN_TOKEN_HEADER, superAdminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of(
+                                    "templateName", "标准销售合同",
+                                    "platformShared", true,
+                                    "printPreset", Map.of(
+                                            "paperSize", "A5",
+                                            "orientation", "PORTRAIT",
+                                            "marginTopMm", 8,
+                                            "marginRightMm", 8,
+                                            "marginBottomMm", 8,
+                                            "marginLeftMm", 8,
+                                            "defaultCopies", 1,
+                                            "maxPrintCount", 3
+                                    )
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.printPreset.paperSize").value("A5"))
+                    .andExpect(jsonPath("$.data.printPreset.maxPrintCount").value(3));
+
+            mockMvc.perform(get("/admin/ext/document/templates/page")
+                            .param("templateCode", "sales-contract")
+                            .header(ADMIN_TOKEN_HEADER, superAdminToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.records[0].printPreset.paperSize").value("A5"))
+                    .andExpect(jsonPath("$.data.records[0].printPreset.maxPrintCount").value(3));
 
             ExtDocTemplateMapper templateMapper = ctx.getBean(ExtDocTemplateMapper.class);
             ExtDocTemplate beforeOverwrite = TenantContextHolder.runWithoutTenant(
@@ -262,7 +331,22 @@ class ExtDocumentTemplateAndSealIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
                     .andExpect(jsonPath("$.data.isShared").value(false))
-                    .andExpect(jsonPath("$.data.canManage").value(true));
+                    .andExpect(jsonPath("$.data.canManage").value(true))
+                    .andExpect(jsonPath("$.data.printPreset.paperSize").value("A5"))
+                    .andExpect(jsonPath("$.data.printPreset.maxPrintCount").value(3));
+
+            // 校验 ext-document 全局检索提供者已挂载且按 ownerTenantId 与模板权限返回命中项
+            SolidGlobalSearchProvider docSearchProvider = ctx.getBeansOfType(SolidGlobalSearchProvider.class).values()
+                    .stream()
+                    .filter(p -> SolidGlobalSearchCategories.DOCUMENT.equals(p.getCategory()))
+                    .findFirst()
+                    .orElse(null);
+            assertThat(docSearchProvider).isNotNull();
+            List<SolidGlobalSearchHit> docHits = docSearchProvider.search(new SolidGlobalSearchQuery(
+                    200L, 0L, 2001L, Set.of("ext:document:template:query"), "销售合同", 5
+            ));
+            assertThat(docHits).isNotEmpty();
+            assertThat(docHits).allMatch(hit -> SolidGlobalSearchCategories.DOCUMENT.equals(hit.category()));
 
             // 4. 视觉印章拦截 SVG 伪装、个人编码不冲突与绝对隐私防超管窥视 + UserDeletedEvent 自动回收
             MockMultipartFile svgFake = new MockMultipartFile(

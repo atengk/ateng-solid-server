@@ -150,6 +150,21 @@ public class ExtDocRecord extends BaseIdEntity implements TenantAware<Long> {
     private Integer artifactCleaned;
 
     /**
+     * 累计已上报本机打印份数（只追加运行态观测列）
+     */
+    private Integer printCount;
+
+    /**
+     * 最近一次本机打印回执时间（只追加运行态观测列）
+     */
+    private LocalDateTime lastPrintedAt;
+
+    /**
+     * 最近一次本机打印回执操作人账号（只追加运行态观测列）
+     */
+    private String lastPrintedBy;
+
+    /**
      * 剥离口令后的脱敏截断参数摘要 JSON
      */
     private String paramsSnapshotJson;

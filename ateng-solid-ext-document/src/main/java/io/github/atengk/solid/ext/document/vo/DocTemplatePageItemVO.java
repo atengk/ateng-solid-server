@@ -1,6 +1,7 @@
 package io.github.atengk.solid.ext.document.vo;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.github.atengk.solid.ext.document.model.DocPrintPresetDTO;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -84,6 +85,11 @@ public class DocTemplatePageItemVO implements Serializable {
      * 默认保留策略
      */
     private String defaultRetentionPolicy;
+
+    /**
+     * 模板级本机打印预设（未配置时为 {@code null}）
+     */
+    private DocPrintPresetDTO printPreset;
 
     /**
      * 是否向业务租户只读共享
