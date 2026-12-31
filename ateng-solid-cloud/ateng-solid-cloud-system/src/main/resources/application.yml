@@ -821,6 +821,35 @@ ateng:
         max-pull-limit: 200
         search-provider-timeout: 1500ms
       # === EXT:WORKSPACE_CFG:END ===
+      # === EXT:PORTAL_CFG:START ===
+      portal:
+        enabled: ${SOLID_EXT_PORTAL_ENABLED:false}
+        allow-site-code-fallback: ${SOLID_EXT_PORTAL_ALLOW_SITE_CODE_FALLBACK:false}
+        allow-local-test-domains: ${SOLID_EXT_PORTAL_ALLOW_LOCAL_TEST_DOMAINS:false}
+        public-base-url: ${SOLID_EXT_PORTAL_PUBLIC_BASE_URL:}
+        preview-token-ttl: 10m
+        domain-cache-l1-ttl: 30s
+        domain-cache-l2-ttl: 10m
+        negative-cache-ttl: 60s
+        snapshot-cache-l2-ttl: 15m
+        schedule-publish-interval: 60s
+        counter-flush-interval: 60s
+        media:
+          image-max-size-bytes: 5242880
+          download-max-size-bytes: 52428800
+          image-presign-ttl: 2h
+          download-presign-ttl: 30m
+          download-count-dedup-ttl: 60s
+        lead:
+          enabled: ${SOLID_EXT_PORTAL_LEAD_ENABLED:true}
+          captcha-enabled: ${SOLID_EXT_PORTAL_LEAD_CAPTCHA_ENABLED:true}
+          contact-hash-hourly-limit: 3
+          ip-short-window-seconds: 60
+          ip-short-window-limit: 3
+          ip-long-window-seconds: 3600
+          ip-long-window-limit: 20
+          export-max-rows: 10000
+      # === EXT:PORTAL_CFG:END ===
 
 sa-token:
   dynamic-active-timeout: true

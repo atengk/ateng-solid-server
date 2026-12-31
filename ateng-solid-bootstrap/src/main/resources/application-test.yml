@@ -79,3 +79,8 @@ ateng:
       job-local:
         demo-handler-enabled: ${SOLID_EXT_JOB_LOCAL_DEMO_HANDLER_ENABLED:true}
       # === EXT:JOB_LOCAL_CFG:END ===
+      # === EXT:PORTAL_CFG:START ===
+      portal:
+        allow-site-code-fallback: true
+        allow-local-test-domains: true
+      # === EXT:PORTAL_CFG:END ===

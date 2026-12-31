@@ -418,6 +418,42 @@ class ResultCodeSegmentTest {
         }
     }
 
+    @Test
+    @DisplayName("ext-portal 独占错误码段 131000~131999 严禁被其他任何模块占用且 ExtPortalResultCode 精确覆盖 24 项")
+    void shouldReserveExtPortalResultCodeSegmentWithoutConflict() throws ClassNotFoundException {
+        int portalMin = 131_000;
+        int portalMax = 131_999;
+        ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false);
+        scanner.addIncludeFilter(new AssignableTypeFilter(IResultCode.class));
+        for (BeanDefinition candidate : scanner.findCandidateComponents("io.github.atengk")) {
+            Class<?> clazz = Class.forName(candidate.getBeanClassName());
+            if (!clazz.isEnum()) {
+                continue;
+            }
+            String pkg = clazz.getPackageName();
+            boolean belongsToExtPortal = "io.github.atengk.solid.ext.portal".equals(pkg)
+                    || pkg.startsWith("io.github.atengk.solid.ext.portal.");
+            IResultCode[] constants = Arrays.stream(clazz.getEnumConstants())
+                    .map(IResultCode.class::cast)
+                    .toArray(IResultCode[]::new);
+            if (belongsToExtPortal) {
+                assertSegment(constants, portalMin, portalMax);
+                if ("ExtPortalResultCode".equals(clazz.getSimpleName())) {
+                    assertThat(constants).hasSize(24);
+                }
+            } else {
+                for (IResultCode item : constants) {
+                    Integer code = item.getCode();
+                    boolean conflictsWithExtPortal = code != null && code >= portalMin && code <= portalMax;
+                    assertThat(conflictsWithExtPortal)
+                            .as("非 ext-portal 枚举 %s.%s 不得占用门户扩展独占错误码段 %d~%d（实际码：%s）",
+                                    clazz.getName(), item, portalMin, portalMax, code)
+                            .isFalse();
+                }
+            }
+        }
+    }
+
     private static void assertSegment(IResultCode[] codes, int minInclusive, int maxInclusive) {
         for (IResultCode item : codes) {
             assertThat(item.getCode())

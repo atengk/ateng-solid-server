@@ -396,3 +396,10 @@ ateng:
         max-pull-limit: 200
         search-provider-timeout: 1500ms
       # === EXT:WORKSPACE_CFG:END ===
+      # === EXT:PORTAL_CFG:START ===
+      portal:
+        enabled: false
+        allow-site-code-fallback: true
+        allow-local-test-domains: true
+        public-base-url: ""
+      # === EXT:PORTAL_CFG:END ===

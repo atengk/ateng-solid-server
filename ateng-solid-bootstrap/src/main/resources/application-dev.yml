@@ -79,6 +79,11 @@ ateng:
       screen:
         demo-metrics-enabled: ${SOLID_EXT_SCREEN_DEMO_METRICS_ENABLED:true}
       # === EXT:SCREEN_CFG:END ===
+      # === EXT:PORTAL_CFG:START ===
+      portal:
+        allow-site-code-fallback: ${SOLID_EXT_PORTAL_ALLOW_SITE_CODE_FALLBACK:true}
+        allow-local-test-domains: ${SOLID_EXT_PORTAL_ALLOW_LOCAL_TEST_DOMAINS:true}
+      # === EXT:PORTAL_CFG:END ===
 
 logging:
   level:

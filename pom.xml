@@ -58,6 +58,7 @@
         <module>ateng-solid-ext-i18n</module>
         <module>ateng-solid-ext-desktop</module>
         <module>ateng-solid-ext-workspace</module>
+        <module>ateng-solid-ext-portal</module>
         <module>ateng-solid-bootstrap</module>
         <module>ateng-solid-cloud</module>
     </modules>
@@ -293,6 +294,11 @@
             <dependency>
                 <groupId>io.github.atengk</groupId>
                 <artifactId>ateng-solid-ext-workspace</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.atengk</groupId>
+                <artifactId>ateng-solid-ext-portal</artifactId>
                 <version>${project.version}</version>
             </dependency>
 

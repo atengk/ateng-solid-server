@@ -620,6 +620,13 @@ ateng:
         max-pull-limit: 200
         search-provider-timeout: 1500ms
       # === EXT:WORKSPACE_CFG:END ===
+      # === EXT:PORTAL_CFG:START ===
+      portal:
+        enabled: false
+        allow-site-code-fallback: true
+        allow-local-test-domains: true
+        public-base-url: ""
+      # === EXT:PORTAL_CFG:END ===
     auth:
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}
       # 在线会话不透明句柄 AES-256-GCM 签名密钥（认证与系统壳集群部署必须固定一致）
