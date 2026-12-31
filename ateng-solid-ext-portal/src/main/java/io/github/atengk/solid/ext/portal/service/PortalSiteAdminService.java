@@ -22,6 +22,7 @@ import io.github.atengk.solid.ext.portal.support.PortalUrlAndDomainValidator;
 import io.github.atengk.solid.ext.portal.vo.PortalSiteAdminVO;
 import io.github.atengk.solid.ext.portal.vo.PortalSiteI18nVO;
 import io.github.atengk.solid.system.api.dto.TenantAuthDTO;
+import io.github.atengk.solid.system.api.service.RemoteRecipientService;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -66,6 +67,7 @@ public class PortalSiteAdminService {
     private final PortalMediaStorageHelper mediaStorageHelper;
     private final PortalSiteCacheService cacheService;
     private final ObjectProvider<RemoteTenantService> remoteTenantServiceProvider;
+    private final ObjectProvider<RemoteRecipientService> remoteRecipientServiceProvider;
     private final ObjectProvider<AuditDiffService> auditDiffServiceProvider;
     private final ObjectMapper objectMapper;
 
@@ -128,7 +130,8 @@ public class PortalSiteAdminService {
         site.setContactEmail(trimToNull(request.getContactEmail()));
         site.setContactPhone(trimToNull(request.getContactPhone()));
         site.setSocialLinksJson(serializeSocialLinks(request.getSocialLinks()));
-        site.setLeadNotifyUserIdsJson(serializeUniqueLongIds(request.getLeadNotifyUserIds()));
+        List<Long> verifiedNotifyUsers = validateNotifyUserIds(tenantId, request.getLeadNotifyUserIds());
+        site.setLeadNotifyUserIdsJson(serializeUniqueLongIds(verifiedNotifyUsers));
         site.setLeadMessageTemplateCode(trimToNull(request.getLeadMessageTemplateCode()));
         site.setLeadMessageReceiversJson(serializeUniqueStrings(request.getLeadMessageReceivers()));
 
@@ -357,6 +360,33 @@ public class PortalSiteAdminService {
             normalized.add(row);
         }
         return PortalJsonHelper.toJson(objectMapper, normalized);
+    }
+
+    private List<Long> validateNotifyUserIds(Long tenantId, List<Long> rawUserIds) {
+        if (CollectionUtils.isEmpty(rawUserIds)) {
+            return Collections.emptyList();
+        }
+        Set<Long> uniqueIds = new LinkedHashSet<>();
+        for (Long id : rawUserIds) {
+            if (id != null && id > 0L) {
+                uniqueIds.add(id);
+            }
+        }
+        if (uniqueIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        RemoteRecipientService recipientService = remoteRecipientServiceProvider != null
+                ? remoteRecipientServiceProvider.getIfAvailable()
+                : null;
+        if (recipientService != null) {
+            List<Long> requested = new ArrayList<>(uniqueIds);
+            List<Long> active = recipientService.resolveActiveUserIdsByUserIds(tenantId, requested, requested.size());
+            if (active == null || active.size() != requested.size()) {
+                throw new BusinessException(ExtPortalResultCode.PORTAL_LEAD_ASSIGNEE_INVALID);
+            }
+            return active;
+        }
+        return new ArrayList<>(uniqueIds);
     }
 
     private String serializeUniqueLongIds(List<Long> ids) {

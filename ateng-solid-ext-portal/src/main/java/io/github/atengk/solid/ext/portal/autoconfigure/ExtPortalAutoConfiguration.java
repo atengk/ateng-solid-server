@@ -10,6 +10,9 @@ import io.github.atengk.solid.common.properties.SolidTenantProperties;
 import io.github.atengk.solid.common.spi.audit.AuditDiffService;
 import io.github.atengk.solid.common.spi.extension.ExtensionFlywayConventions;
 import io.github.atengk.solid.common.spi.extension.SolidExtensionDescriptor;
+import io.github.atengk.solid.common.spi.message.MessageSendService;
+import io.github.atengk.solid.common.spi.notice.NoticeSendService;
+import io.github.atengk.solid.ext.portal.cache.PortalAntiSpamStore;
 import io.github.atengk.solid.ext.portal.cache.PortalCacheEvictRegistrar;
 import io.github.atengk.solid.ext.portal.cache.PortalCounterService;
 import io.github.atengk.solid.ext.portal.cache.PortalPreviewTokenService;
@@ -17,11 +20,15 @@ import io.github.atengk.solid.ext.portal.cache.PortalSiteCacheService;
 import io.github.atengk.solid.ext.portal.controller.PortalBlockAdminController;
 import io.github.atengk.solid.ext.portal.controller.PortalCategoryAdminController;
 import io.github.atengk.solid.ext.portal.controller.PortalDocAdminController;
+import io.github.atengk.solid.ext.portal.controller.PortalDownloadAdminController;
 import io.github.atengk.solid.ext.portal.controller.PortalEntryAdminController;
 import io.github.atengk.solid.ext.portal.controller.PortalHostExtractor;
+import io.github.atengk.solid.ext.portal.controller.PortalLeadAdminController;
+import io.github.atengk.solid.ext.portal.controller.PortalLeadPublicController;
 import io.github.atengk.solid.ext.portal.controller.PortalMediaAdminController;
 import io.github.atengk.solid.ext.portal.controller.PortalPublicBootstrapController;
 import io.github.atengk.solid.ext.portal.controller.PortalPublicContentController;
+import io.github.atengk.solid.ext.portal.controller.PortalPublicDownloadController;
 import io.github.atengk.solid.ext.portal.controller.PortalSiteAdminController;
 import io.github.atengk.solid.ext.portal.guard.ExtPortalProdFailFastGuard;
 import io.github.atengk.solid.ext.portal.job.ExtPortalCounterFlushJob;
@@ -31,6 +38,8 @@ import io.github.atengk.solid.ext.portal.mapper.ExtPortalCategoryMapper;
 import io.github.atengk.solid.ext.portal.mapper.ExtPortalDownloadMapper;
 import io.github.atengk.solid.ext.portal.mapper.ExtPortalEntryI18nMapper;
 import io.github.atengk.solid.ext.portal.mapper.ExtPortalEntryMapper;
+import io.github.atengk.solid.ext.portal.mapper.ExtPortalLeadLogMapper;
+import io.github.atengk.solid.ext.portal.mapper.ExtPortalLeadMapper;
 import io.github.atengk.solid.ext.portal.mapper.ExtPortalNavMapper;
 import io.github.atengk.solid.ext.portal.mapper.ExtPortalPageBlockI18nMapper;
 import io.github.atengk.solid.ext.portal.mapper.ExtPortalPageBlockMapper;
@@ -43,10 +52,14 @@ import io.github.atengk.solid.ext.portal.search.SqlPortalSearchEngine;
 import io.github.atengk.solid.ext.portal.service.PortalBlockAdminService;
 import io.github.atengk.solid.ext.portal.service.PortalCategoryAdminService;
 import io.github.atengk.solid.ext.portal.service.PortalDomainAdminService;
+import io.github.atengk.solid.ext.portal.service.PortalDownloadAdminService;
 import io.github.atengk.solid.ext.portal.service.PortalEntryAdminService;
+import io.github.atengk.solid.ext.portal.service.PortalLeadAdminService;
 import io.github.atengk.solid.ext.portal.service.PortalNavAdminService;
 import io.github.atengk.solid.ext.portal.service.PortalPublicBootstrapService;
 import io.github.atengk.solid.ext.portal.service.PortalPublicContentService;
+import io.github.atengk.solid.ext.portal.service.PortalPublicDownloadService;
+import io.github.atengk.solid.ext.portal.service.PortalPublicLeadService;
 import io.github.atengk.solid.ext.portal.service.PortalSiteAdminService;
 import io.github.atengk.solid.ext.portal.support.PortalAdminAccessSupport;
 import io.github.atengk.solid.ext.portal.support.PortalBlockSchemaValidator;
@@ -54,6 +67,7 @@ import io.github.atengk.solid.ext.portal.support.PortalMediaStorageHelper;
 import io.github.atengk.solid.ext.portal.support.PortalMediaUrlResolver;
 import io.github.atengk.solid.ext.portal.support.PortalSiteResolver;
 import io.github.atengk.solid.system.api.service.RemoteExtensionService;
+import io.github.atengk.solid.system.api.service.RemoteRecipientService;
 import io.github.atengk.solid.system.api.service.RemoteTenantService;
 import org.mybatis.spring.annotation.MapperScan;
 import org.redisson.api.RedissonClient;
@@ -126,8 +140,12 @@ public class ExtPortalAutoConfiguration {
             PortalCategoryAdminController.class,
             PortalEntryAdminController.class,
             PortalDocAdminController.class,
+            PortalDownloadAdminController.class,
+            PortalLeadAdminController.class,
             PortalPublicBootstrapController.class,
-            PortalPublicContentController.class
+            PortalPublicContentController.class,
+            PortalPublicDownloadController.class,
+            PortalLeadPublicController.class
     })
     static class EnabledPortalConfiguration {
 
@@ -302,6 +320,18 @@ public class ExtPortalAutoConfiguration {
         }
 
         /**
+         * 注册公开下载 60 秒同 IP 去重窗与留资同联系方式小时级防轰炸频控存储。
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public PortalAntiSpamStore portalAntiSpamStore(
+                SolidExtPortalProperties properties,
+                ObjectProvider<StringRedisTemplate> redisTemplateProvider
+        ) {
+            return new PortalAntiSpamStore(properties, redisTemplateProvider);
+        }
+
+        /**
          * 注册 Web 边界授信主机名与兜底编码提取器。
          */
         @Bean
@@ -363,6 +393,7 @@ public class ExtPortalAutoConfiguration {
                 PortalMediaStorageHelper mediaStorageHelper,
                 PortalSiteCacheService cacheService,
                 ObjectProvider<RemoteTenantService> remoteTenantServiceProvider,
+                ObjectProvider<RemoteRecipientService> remoteRecipientServiceProvider,
                 ObjectProvider<AuditDiffService> auditDiffServiceProvider,
                 ObjectMapper objectMapper
         ) {
@@ -373,6 +404,7 @@ public class ExtPortalAutoConfiguration {
                     mediaStorageHelper,
                     cacheService,
                     remoteTenantServiceProvider,
+                    remoteRecipientServiceProvider,
                     auditDiffServiceProvider,
                     objectMapper
             );
@@ -498,6 +530,110 @@ public class ExtPortalAutoConfiguration {
                     schemaValidator,
                     cacheService,
                     auditDiffServiceProvider,
+                    objectMapper
+            );
+        }
+
+        /**
+         * 注册管理端公开资料 50MB 流式上传与台账治理服务。
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public PortalDownloadAdminService portalDownloadAdminService(
+                ExtPortalDownloadMapper downloadMapper,
+                ExtPortalCategoryMapper categoryMapper,
+                PortalSiteAdminService siteAdminService,
+                PortalAdminAccessSupport accessSupport,
+                PortalMediaStorageHelper mediaStorageHelper,
+                PortalSiteCacheService cacheService,
+                ObjectMapper objectMapper
+        ) {
+            return new PortalDownloadAdminService(
+                    downloadMapper,
+                    categoryMapper,
+                    siteAdminService,
+                    accessSupport,
+                    mediaStorageHelper,
+                    cacheService,
+                    objectMapper
+            );
+        }
+
+        /**
+         * 注册管理端商机留资脱敏治理、选人与 Fesod 导出服务。
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public PortalLeadAdminService portalLeadAdminService(
+                ExtPortalLeadMapper leadMapper,
+                ExtPortalLeadLogMapper leadLogMapper,
+                PortalAdminAccessSupport accessSupport,
+                SolidExtPortalProperties properties,
+                ObjectProvider<RemoteRecipientService> remoteRecipientServiceProvider
+        ) {
+            return new PortalLeadAdminService(
+                    leadMapper,
+                    leadLogMapper,
+                    accessSupport,
+                    properties,
+                    remoteRecipientServiceProvider
+            );
+        }
+
+        /**
+         * 注册公开资料列表与下载链接签发服务（含 60 秒单 IP 去重计数）。
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public PortalPublicDownloadService portalPublicDownloadService(
+                PortalSiteResolver siteResolver,
+                ExtPortalDownloadMapper downloadMapper,
+                ExtPortalCategoryMapper categoryMapper,
+                PortalMediaUrlResolver mediaUrlResolver,
+                PortalAntiSpamStore antiSpamStore,
+                PortalCounterService counterService,
+                ObjectMapper objectMapper
+        ) {
+            return new PortalPublicDownloadService(
+                    siteResolver,
+                    downloadMapper,
+                    categoryMapper,
+                    mediaUrlResolver,
+                    antiSpamStore,
+                    counterService,
+                    objectMapper
+            );
+        }
+
+        /**
+         * 注册公开匿名商机留资、场景隔离验证码与双通知弱联动服务。
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public PortalPublicLeadService portalPublicLeadService(
+                PortalSiteResolver siteResolver,
+                SolidExtPortalProperties properties,
+                ObjectProvider<CaptchaTemplate> captchaTemplateProvider,
+                PortalAntiSpamStore antiSpamStore,
+                PortalSiteCacheService cacheService,
+                ExtPortalLeadMapper leadMapper,
+                ExtPortalLeadLogMapper leadLogMapper,
+                ExtPortalEntryMapper entryMapper,
+                ObjectProvider<NoticeSendService> noticeSendServiceProvider,
+                ObjectProvider<MessageSendService> messageSendServiceProvider,
+                ObjectMapper objectMapper
+        ) {
+            return new PortalPublicLeadService(
+                    siteResolver,
+                    properties,
+                    captchaTemplateProvider,
+                    antiSpamStore,
+                    cacheService,
+                    leadMapper,
+                    leadLogMapper,
+                    entryMapper,
+                    noticeSendServiceProvider,
+                    messageSendServiceProvider,
                     objectMapper
             );
         }
