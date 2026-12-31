@@ -19,6 +19,8 @@ import io.github.atengk.solid.system.api.dto.ActorExecutionCheckDTO;
 import io.github.atengk.solid.system.api.dto.AdminAuthUserDTO;
 import io.github.atengk.solid.system.api.dto.AdminProfileDTO;
 import io.github.atengk.solid.system.api.dto.AvatarUploadDTO;
+import io.github.atengk.solid.system.api.dto.ColleagueCardDTO;
+import io.github.atengk.solid.system.api.dto.ColleagueDirectoryQueryDTO;
 import io.github.atengk.solid.system.api.dto.ExtensionDescriptorDTO;
 import io.github.atengk.solid.system.api.dto.OidcUserClaimsDTO;
 import io.github.atengk.solid.system.api.dto.PersonalProfileDTO;
@@ -136,12 +138,19 @@ class SystemApiContractTest {
                 "resolveActiveUserIdsByRoleIds",
                 "resolveActiveUserIdsByUserIds",
                 "resolveReportingLineLeaderIds",
-                "resolveDeptLeaderUserId"
+                "resolveDeptLeaderUserId",
+                "pageColleagueDirectory",
+                "getColleagueCard"
         );
         for (Method method : RemoteRecipientService.class.getDeclaredMethods()) {
             if (!method.isSynthetic()) {
                 assertThat(method.getParameterCount()).isGreaterThanOrEqualTo(1);
-                assertThat(method.getParameterTypes()[0]).isEqualTo(Long.class);
+                Class<?> firstParam = method.getParameterTypes()[0];
+                if (firstParam.equals(ColleagueDirectoryQueryDTO.class)) {
+                    assertThat(firstParam.getMethod("getTenantId").getReturnType()).isEqualTo(Long.class);
+                } else {
+                    assertThat(firstParam).isEqualTo(Long.class);
+                }
             }
         }
 
@@ -201,6 +210,8 @@ class SystemApiContractTest {
                 AdminAuthUserDTO.class.getName(),
                 AdminProfileDTO.class.getName(),
                 AvatarUploadDTO.class.getName(),
+                ColleagueCardDTO.class.getName(),
+                ColleagueDirectoryQueryDTO.class.getName(),
                 ExtensionDescriptorDTO.class.getName(),
                 OidcUserClaimsDTO.class.getName(),
                 PersonalProfileDTO.class.getName(),
@@ -313,6 +324,29 @@ class SystemApiContractTest {
         );
         assertThat(roundTrip(contactAddress)).isEqualTo(contactAddress);
         assertThat(contactAddress.toString()).doesNotContain("13800138000", "contract@example.com");
+
+        ColleagueDirectoryQueryDTO colleagueQuery = ColleagueDirectoryQueryDTO.builder()
+                .tenantId(0L)
+                .deptId(101L)
+                .keyword("契约")
+                .current(1L)
+                .size(20L)
+                .build();
+        assertThat(roundTrip(colleagueQuery)).isEqualTo(colleagueQuery);
+
+        ColleagueCardDTO colleagueCard = ColleagueCardDTO.builder()
+                .userId(1001L)
+                .username("contract_user")
+                .nickname("契约用户")
+                .avatar("https://cdn.example.com/avatar.png")
+                .gender("1")
+                .deptId(101L)
+                .deptName("研发部")
+                .postNames(List.of("架构师"))
+                .phone("138****8000")
+                .email("c****@example.com")
+                .build();
+        assertThat(roundTrip(colleagueCard)).isEqualTo(colleagueCard);
 
         AvatarUploadDTO avatarUpload = AvatarUploadDTO.builder()
                 .avatarUrl("https://cdn.example.com/inline.png")

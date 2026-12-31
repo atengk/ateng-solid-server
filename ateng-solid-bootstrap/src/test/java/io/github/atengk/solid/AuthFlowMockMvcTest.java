@@ -330,66 +330,70 @@ class AuthFlowMockMvcTest {
     @DisplayName("在线会话应当屏蔽原始 Token、拦截越权/自踢 101007/伪造句柄 400 并支持强退另一会话")
     void shouldProtectOnlineSessionsAndSupportOpaqueHandleKickout() throws Exception {
         String viewerToken = loginAndGetToken("viewer_user", "Ateng@Viewer1");
-        mockMvc.perform(get("/admin/auth/online/page")
-                        .header("satoken-admin", viewerToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(403));
+        try {
+            mockMvc.perform(get("/admin/auth/online/page")
+                            .header("satoken-admin", viewerToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(403));
 
-        String targetToken = loginAndGetToken("kick_target", "Ateng@Target1");
-        MvcResult pageResult = mockMvc.perform(get("/admin/auth/online/page")
-                        .header("satoken-admin", superAdminToken)
-                        .param("current", "1")
-                        .param("size", "20"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(200))
-                .andReturn();
+            String targetToken = loginAndGetToken("kick_target", "Ateng@Target1");
+            MvcResult pageResult = mockMvc.perform(get("/admin/auth/online/page")
+                            .header("satoken-admin", superAdminToken)
+                            .param("current", "1")
+                            .param("size", "20"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andReturn();
 
-        String rawJson = pageResult.getResponse().getContentAsString();
-        assertThat(rawJson).doesNotContain(superAdminToken).doesNotContain(targetToken).doesNotContain(viewerToken);
+            String rawJson = pageResult.getResponse().getContentAsString();
+            assertThat(rawJson).doesNotContain(superAdminToken).doesNotContain(targetToken).doesNotContain(viewerToken);
 
-        JsonNode records = objectMapper.readTree(rawJson).path("data").path("records");
-        String selfSessionId = null;
-        String targetSessionId = null;
-        for (JsonNode item : records) {
-            assertThat(item.path("userId").isTextual()).isTrue();
-            assertThat(item.path("tenantId").isTextual()).isTrue();
-            assertThat(item.path("tokenTimeout").isNumber()).isTrue();
-            assertThat(item.path("tokenMask").asText()).contains("****");
-            if (item.path("currentSession").asBoolean()) {
-                selfSessionId = item.path("sessionId").asText();
-            } else if ("kick_target".equals(item.path("username").asText())) {
-                targetSessionId = item.path("sessionId").asText();
+            JsonNode records = objectMapper.readTree(rawJson).path("data").path("records");
+            String selfSessionId = null;
+            String targetSessionId = null;
+            for (JsonNode item : records) {
+                assertThat(item.path("userId").isTextual()).isTrue();
+                assertThat(item.path("tenantId").isTextual()).isTrue();
+                assertThat(item.path("tokenTimeout").isNumber()).isTrue();
+                assertThat(item.path("tokenMask").asText()).contains("****");
+                if (item.path("currentSession").asBoolean()) {
+                    selfSessionId = item.path("sessionId").asText();
+                } else if ("kick_target".equals(item.path("username").asText())) {
+                    targetSessionId = item.path("sessionId").asText();
+                }
             }
+            assertThat(selfSessionId).isNotBlank();
+            assertThat(targetSessionId).isNotBlank();
+
+            mockMvc.perform(delete("/admin/auth/online/{sessionId}", selfSessionId)
+                            .header("satoken-admin", superAdminToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(101007));
+
+            mockMvc.perform(delete("/admin/auth/online/{sessionId}", "forged_invalid_handle_xyz")
+                            .header("satoken-admin", superAdminToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(400));
+
+            mockMvc.perform(delete("/admin/auth/online/{sessionId}", targetSessionId)
+                            .header("satoken-admin", superAdminToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200));
+
+            mockMvc.perform(get("/admin/auth/info")
+                            .header("satoken-admin", targetToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(401));
+
+            mockMvc.perform(delete("/admin/auth/online/{sessionId}", targetSessionId)
+                            .header("satoken-admin", superAdminToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200));
+
+            awaitKickoutOperateLog(targetSessionId);
+        } finally {
+            mockMvc.perform(post("/admin/auth/logout").header("satoken-admin", viewerToken));
         }
-        assertThat(selfSessionId).isNotBlank();
-        assertThat(targetSessionId).isNotBlank();
-
-        mockMvc.perform(delete("/admin/auth/online/{sessionId}", selfSessionId)
-                        .header("satoken-admin", superAdminToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(101007));
-
-        mockMvc.perform(delete("/admin/auth/online/{sessionId}", "forged_invalid_handle_xyz")
-                        .header("satoken-admin", superAdminToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(400));
-
-        mockMvc.perform(delete("/admin/auth/online/{sessionId}", targetSessionId)
-                        .header("satoken-admin", superAdminToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(200));
-
-        mockMvc.perform(get("/admin/auth/info")
-                        .header("satoken-admin", targetToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(401));
-
-        mockMvc.perform(delete("/admin/auth/online/{sessionId}", targetSessionId)
-                        .header("satoken-admin", superAdminToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(200));
-
-        awaitKickoutOperateLog(targetSessionId);
     }
 
     @Test

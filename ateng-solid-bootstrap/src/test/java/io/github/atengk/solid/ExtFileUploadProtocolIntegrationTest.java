@@ -189,6 +189,7 @@ class ExtFileUploadProtocolIntegrationTest {
                         store.put(key, bytes);
                         return StorageObject.builder().path(key).size((long) bytes.length).etag("etag-1").build();
                     });
+            when(driver.exists(anyString())).thenAnswer(inv -> store.containsKey(inv.getArgument(0)));
             when(driver.getMetadata(anyString())).thenAnswer(inv -> {
                 String key = inv.getArgument(0);
                 byte[] bytes = store.get(key);

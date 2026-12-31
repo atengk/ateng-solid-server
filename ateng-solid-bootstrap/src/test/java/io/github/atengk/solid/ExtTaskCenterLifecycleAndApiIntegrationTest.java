@@ -985,7 +985,7 @@ class ExtTaskCenterLifecycleAndApiIntegrationTest {
 
                 @Override
                 public AsyncTaskType getTaskType() {
-                    return AsyncTaskType.IMPORT;
+                    return AsyncTaskType.BATCH;
                 }
 
                 @Override

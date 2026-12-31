@@ -180,11 +180,15 @@ class ExtDesktopLifecycleAndApiIntegrationTest {
             mockMvc.perform(get("/admin/auth/info").header("satoken-admin", tenantToken))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
-                    .andExpect(jsonPath("$.data.enabledExtensions").value(org.hamcrest.Matchers.hasItem("desktop")));
+                    .andExpect(jsonPath("$.data.enabledExtensions").value(org.hamcrest.Matchers.hasItem("desktop")))
+                    .andExpect(jsonPath("$.data.permissions").value(org.hamcrest.Matchers.not(
+                            org.hamcrest.Matchers.hasItem("ext:desktop:release:list")
+                    )));
 
+            // 普通业务租户受 platform_only=1 权限过滤与平台守卫双重保护，直访版本发布接口被拒绝（403）
             mockMvc.perform(get("/admin/ext/desktop/releases/page").header("satoken-admin", tenantToken))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value(129013));
+                    .andExpect(jsonPath("$.code").value(403));
 
             // 3. 无已发布记录时公开更新返回裸 HTTP 204，/policy 返回 UP_TO_DATE
             mockMvc.perform(get("/public/ext/desktop/updates/stable/windows/x86_64/1.0.0"))

@@ -139,7 +139,7 @@ class CloudSystemExtDesktopEnabledIntegrationTest {
                         .header(SAME_TOKEN_HEADER, sameToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
-                .andExpect(jsonPath("$.data.hasUpdate").value(false))
+                .andExpect(jsonPath("$.data.updateType").value("UP_TO_DATE"))
                 .andExpect(jsonPath("$.data.forceUpdate").value(false));
         mockMvc.perform(post("/public/ext/desktop/devices/wipe-check")
                         .header(SAME_TOKEN_HEADER, sameToken)

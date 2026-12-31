@@ -1,7 +1,11 @@
 package io.github.atengk.solid.ext.document;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import io.github.atengk.boot.core.exception.BusinessException;
 import io.github.atengk.solid.common.properties.SolidTenantProperties;
 import io.github.atengk.solid.common.spi.search.SolidGlobalSearchCategories;
@@ -42,6 +46,13 @@ import static org.mockito.Mockito.when;
  * @since 2026-12-30
  */
 class ExtDocumentDesktopEvolutionTest {
+
+    @BeforeAll
+    static void initMybatisPlusLambdaCache() {
+        MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
+        TableInfoHelper.initTableInfo(assistant, ExtDocTemplate.class);
+        TableInfoHelper.initTableInfo(assistant, ExtDocRecord.class);
+    }
 
     private final DocumentPrintPresetSupport presetSupport = new DocumentPrintPresetSupport(new ObjectMapper());
 
