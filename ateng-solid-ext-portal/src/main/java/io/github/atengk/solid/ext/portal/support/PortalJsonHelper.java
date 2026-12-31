@@ -31,6 +31,8 @@ public final class PortalJsonHelper {
     };
     private static final TypeReference<List<Map<String, Object>>> MAP_LIST_TYPE = new TypeReference<>() {
     };
+    private static final TypeReference<Map<String, Object>> OBJECT_MAP_TYPE = new TypeReference<>() {
+    };
 
     private PortalJsonHelper() {
     }
@@ -221,6 +223,43 @@ public final class PortalJsonHelper {
             }
         }
         return result;
+    }
+
+    /**
+     * 安全反序列化通用 JSON 对象为有序 {@code Map<String, Object>}，空值或异常返回空有序 Map。
+     *
+     * @param mapper Jackson 映射器
+     * @param json   原始 JSON 字符串
+     * @return 不可为 {@code null} 的有序 Map
+     */
+    public static Map<String, Object> parseObjectMap(ObjectMapper mapper, String json) {
+        if (!StringUtils.hasText(json)) {
+            return new LinkedHashMap<>();
+        }
+        try {
+            Map<String, Object> parsed = mapper.readValue(json, OBJECT_MAP_TYPE);
+            return parsed != null ? new LinkedHashMap<>(parsed) : new LinkedHashMap<>();
+        } catch (Exception ex) {
+            return new LinkedHashMap<>();
+        }
+    }
+
+    /**
+     * 转义 ANSI SQL {@code LIKE ... ESCAPE '!'} 模糊查询关键词并包裹首尾通配符。
+     *
+     * @param rawKeyword 原始搜索词
+     * @return 小写转义后的 LIKE 模式（空值返回 {@code null}）
+     */
+    public static String toEscapedLikePattern(String rawKeyword) {
+        if (!StringUtils.hasText(rawKeyword)) {
+            return null;
+        }
+        String trimmed = rawKeyword.trim().toLowerCase(java.util.Locale.ROOT);
+        String escaped = trimmed
+                .replace("!", "!!")
+                .replace("%", "!%")
+                .replace("_", "!_");
+        return "%" + escaped + "%";
     }
 
     private static String stripWeakPrefix(String etag) {

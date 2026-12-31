@@ -3,6 +3,7 @@ package io.github.atengk.solid.ext.portal.service;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.atengk.boot.core.context.TenantContextHolder;
+import io.github.atengk.solid.ext.portal.cache.PortalPreviewTokenService;
 import io.github.atengk.solid.ext.portal.entity.ExtPortalNav;
 import io.github.atengk.solid.ext.portal.entity.ExtPortalSite;
 import io.github.atengk.solid.ext.portal.entity.ExtPortalSiteI18n;
@@ -36,6 +37,7 @@ import java.util.List;
 public class PortalPublicBootstrapService {
 
     private final PortalSiteResolver siteResolver;
+    private final PortalPreviewTokenService previewTokenService;
     private final ExtPortalSiteI18nMapper siteI18nMapper;
     private final ExtPortalNavMapper navMapper;
     private final PortalNavAdminService navAdminService;
@@ -50,11 +52,18 @@ public class PortalPublicBootstrapService {
      * @return 引导视图载荷与强 {@code ETag} 封装
      */
     public BootstrapResult getBootstrap(PortalRequestContext context) {
-        PortalSiteResolver.ResolvedPortalSite resolved = siteResolver.resolveForPublic(context, false);
-        return TenantContextHolder.runWithTenant(String.valueOf(resolved.tenantId()), () -> buildBootstrapResult(resolved));
+        boolean hasToken = context != null && StringUtils.hasText(context.previewToken());
+        PortalSiteResolver.ResolvedPortalSite resolved = siteResolver.resolveForPublic(context, hasToken);
+        if (hasToken) {
+            previewTokenService.validateForSiteBootstrap(context.previewToken(), resolved.tenantId());
+        }
+        return TenantContextHolder.runWithTenant(
+                String.valueOf(resolved.tenantId()),
+                () -> buildBootstrapResult(resolved, hasToken)
+        );
     }
 
-    private BootstrapResult buildBootstrapResult(PortalSiteResolver.ResolvedPortalSite resolved) {
+    private BootstrapResult buildBootstrapResult(PortalSiteResolver.ResolvedPortalSite resolved, boolean previewMode) {
         ExtPortalSite site = resolved.site();
         Long tenantId = resolved.tenantId();
         String targetLocale = resolved.resolvedLocale();
@@ -127,9 +136,12 @@ public class PortalPublicBootstrapService {
                 .leadEnabled(leadEnabled)
                 .leadCaptchaEnabled(leadCaptchaEnabled)
                 .siteVersion(site.getSiteVersion() != null ? site.getSiteVersion() : 1L)
-                .previewMode(false)
+                .previewMode(previewMode)
                 .build();
 
+        if (previewMode) {
+            return new BootstrapResult(vo, null, true);
+        }
         String seedMeta = tenantId + ":" + targetLocale + ":" + vo.getSiteVersion();
         String etag = PortalJsonHelper.computeStrongEtag(objectMapper, seedMeta, vo);
         return new BootstrapResult(vo, etag, false);
