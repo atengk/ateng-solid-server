@@ -334,6 +334,41 @@ spring:
           metadata:
             response-timeout: 30000
         # === EXT:WORKSPACE_CFG:END ===
+        # === EXT:PORTAL_CFG:START ===
+        - id: solid-ext-portal-public-write
+          uri: lb://ateng-solid-cloud-system
+          order: -10
+          predicates:
+            - Path=/portal/leads/**,/portal/captcha
+          filters:
+            - name: RequestRateLimiter
+              args:
+                key-resolver: "#{@ipKeyResolver}"
+                redis-rate-limiter.replenishRate: ${SOLID_EXT_PORTAL_LEAD_GW_REPLENISH:5}
+                redis-rate-limiter.burstCapacity: ${SOLID_EXT_PORTAL_LEAD_GW_BURST:15}
+          metadata:
+            response-timeout: 15000
+        - id: solid-ext-portal-public-read
+          uri: lb://ateng-solid-cloud-system
+          order: 0
+          predicates:
+            - Path=/portal/**
+          filters:
+            - name: RequestRateLimiter
+              args:
+                key-resolver: "#{@ipKeyResolver}"
+                redis-rate-limiter.replenishRate: ${SOLID_EXT_PORTAL_PUBLIC_GW_REPLENISH:60}
+                redis-rate-limiter.burstCapacity: ${SOLID_EXT_PORTAL_PUBLIC_GW_BURST:120}
+          metadata:
+            response-timeout: 15000
+        - id: solid-ext-portal-admin
+          uri: lb://ateng-solid-cloud-system
+          order: 0
+          predicates:
+            - Path=/admin/ext/portal/**
+          metadata:
+            response-timeout: 60000
+        # === EXT:PORTAL_CFG:END ===
         - id: solid-auth-online
           uri: lb://ateng-solid-cloud-auth
           order: -10
@@ -496,6 +531,9 @@ ateng:
           # === EXT:DESKTOP_CFG:START ===
           - /public/ext/desktop/**
           # === EXT:DESKTOP_CFG:END ===
+          # === EXT:PORTAL_CFG:START ===
+          - /portal/**
+          # === EXT:PORTAL_CFG:END ===
         # === EXT:SCREEN_CFG:START ===
         ws-ticket:
           enabled: false
@@ -518,6 +556,9 @@ ateng:
           # === EXT:DESKTOP_CFG:START ===
           - /public/ext/desktop/**
           # === EXT:DESKTOP_CFG:END ===
+          # === EXT:PORTAL_CFG:START ===
+          - /portal/**
+          # === EXT:PORTAL_CFG:END ===
       sign:
         exclude-paths:
           # === EXT:SSO_SERVER_CFG:START ===
@@ -536,6 +577,9 @@ ateng:
           # === EXT:DESKTOP_CFG:START ===
           - /public/ext/desktop/**
           # === EXT:DESKTOP_CFG:END ===
+          # === EXT:PORTAL_CFG:START ===
+          - /portal/**
+          # === EXT:PORTAL_CFG:END ===
       tenant:
         enabled: true
         header-name: X-Tenant-Id

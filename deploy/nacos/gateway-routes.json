@@ -693,6 +693,76 @@
     }
   },
   {
+    "id": "solid-ext-portal-public-write",
+    "uri": "lb://ateng-solid-cloud-system",
+    "order": -10,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/portal/leads/**",
+          "_genkey_1": "/portal/captcha"
+        }
+      }
+    ],
+    "filters": [
+      {
+        "name": "RequestRateLimiter",
+        "args": {
+          "key-resolver": "#{@ipKeyResolver}",
+          "redis-rate-limiter.replenishRate": "5",
+          "redis-rate-limiter.burstCapacity": "15"
+        }
+      }
+    ],
+    "metadata": {
+      "response-timeout": 15000
+    }
+  },
+  {
+    "id": "solid-ext-portal-public-read",
+    "uri": "lb://ateng-solid-cloud-system",
+    "order": 0,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/portal/**"
+        }
+      }
+    ],
+    "filters": [
+      {
+        "name": "RequestRateLimiter",
+        "args": {
+          "key-resolver": "#{@ipKeyResolver}",
+          "redis-rate-limiter.replenishRate": "60",
+          "redis-rate-limiter.burstCapacity": "120"
+        }
+      }
+    ],
+    "metadata": {
+      "response-timeout": 15000
+    }
+  },
+  {
+    "id": "solid-ext-portal-admin",
+    "uri": "lb://ateng-solid-cloud-system",
+    "order": 0,
+    "predicates": [
+      {
+        "name": "Path",
+        "args": {
+          "_genkey_0": "/admin/ext/portal/**"
+        }
+      }
+    ],
+    "filters": [],
+    "metadata": {
+      "response-timeout": 60000
+    }
+  },
+  {
     "id": "solid-auth-online",
     "uri": "lb://ateng-solid-cloud-auth",
     "order": -10,

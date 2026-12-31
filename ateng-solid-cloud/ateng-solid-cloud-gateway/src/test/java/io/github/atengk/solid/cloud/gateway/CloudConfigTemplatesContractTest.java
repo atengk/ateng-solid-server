@@ -435,6 +435,7 @@ class CloudConfigTemplatesContractTest {
         // === EXT:PAY_CFG:START ===
         // === EXT:FILE_CFG:START ===
         // === EXT:DESKTOP_CFG:START ===
+        // === EXT:PORTAL_CFG:START ===
         assertListEquals(gw, "ateng.cloud.gateway.security.anonymous-only-paths",
                 "/open/**",
                 "/admin/ext/screen/ws",
@@ -443,7 +444,9 @@ class CloudConfigTemplatesContractTest {
                 "/oauth2/*",
                 "/public/ext/pay/notify/**",
                 "/public/ext/file/share/**",
-                "/public/ext/desktop/**");
+                "/public/ext/desktop/**",
+                "/portal/**");
+        // === EXT:PORTAL_CFG:END ===
         // === EXT:DESKTOP_CFG:END ===
         // === EXT:FILE_CFG:END ===
         // === EXT:PAY_CFG:END ===
@@ -511,7 +514,8 @@ class CloudConfigTemplatesContractTest {
                         "refresh_token", "accessToken", "access_token",
                         "jsCode", "phoneCode", "sessionKey", "secretConfigJson",
                         "identityToken", "authorizationCode", "applePrivateKeyPem", "revokeToken", "extractCode",
-                        "deviceSecret", "signature");
+                        "deviceSecret", "signature",
+                        "captchaCode", "websiteTrap", "previewToken");
         assertForbiddenPrefixes(auth, "spring.datasource.", "ateng.boot.mybatis-plus.", "ateng.boot.storage.");
     }
 
@@ -625,6 +629,17 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.solid.ext.workspace.max-pull-limit", 200),
                 Map.entry("ateng.solid.ext.workspace.search-provider-timeout", "1500ms"),
                 // === EXT:WORKSPACE_CFG:END ===
+                // === EXT:PORTAL_CFG:START ===
+                Map.entry("ateng.solid.ext.portal.enabled", "${SOLID_EXT_PORTAL_ENABLED:false}"),
+                Map.entry("ateng.solid.ext.portal.allow-site-code-fallback",
+                        "${SOLID_EXT_PORTAL_ALLOW_SITE_CODE_FALLBACK:false}"),
+                Map.entry("ateng.solid.ext.portal.allow-local-test-domains",
+                        "${SOLID_EXT_PORTAL_ALLOW_LOCAL_TEST_DOMAINS:false}"),
+                Map.entry("ateng.solid.ext.portal.public-base-url", "${SOLID_EXT_PORTAL_PUBLIC_BASE_URL:}"),
+                Map.entry("ateng.solid.ext.portal.lead.enabled", "${SOLID_EXT_PORTAL_LEAD_ENABLED:true}"),
+                Map.entry("ateng.solid.ext.portal.lead.captcha-enabled",
+                        "${SOLID_EXT_PORTAL_LEAD_CAPTCHA_ENABLED:true}"),
+                // === EXT:PORTAL_CFG:END ===
                 Map.entry("management.server.port", "${SOLID_SYSTEM_MANAGEMENT_PORT:29102}"),
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,dynamicDatasource,redis")
         ));
@@ -663,7 +678,8 @@ class CloudConfigTemplatesContractTest {
                         "apiKey", "customHeaders", "customHeadersJson",
                         "jsCode", "phoneCode", "sessionKey", "secretConfigJson",
                         "identityToken", "authorizationCode", "applePrivateKeyPem", "revokeToken", "extractCode",
-                        "deviceSecret", "signature");
+                        "deviceSecret", "signature",
+                        "captchaCode", "websiteTrap", "previewToken");
         // === EXT:PAY_CFG:START ===
         assertListEquals(system, "ateng.boot.web.xss.exclude-urls", "/public/ext/pay/notify/**");
         // === EXT:PAY_CFG:END ===

@@ -97,6 +97,11 @@ ateng:
           - extractCode
           - deviceSecret
           - signature
+          # === EXT:PORTAL_CFG:START ===
+          - captchaCode
+          - websiteTrap
+          - previewToken
+          # === EXT:PORTAL_CFG:END ===
       shutdown:
         enabled: true
         drain-timeout: 5s

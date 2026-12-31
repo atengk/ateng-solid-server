@@ -18,6 +18,7 @@ import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.CompositeArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
+import io.github.atengk.boot.core.context.TenantContextHolder;
 import io.github.atengk.boot.satoken.annotation.Anonymous;
 import io.github.atengk.solid.common.spi.open.OpenPlatformScope;
 import io.github.atengk.solid.cloud.ArchGuardCloudShellStub;
@@ -84,6 +85,8 @@ class ArchitectureGuardTest {
             "org.springframework.cloud.context.config.annotation.RefreshScope";
     private static final String SA_CHECK_ANNOTATION_PACKAGE = "cn.dev33.satoken.annotation";
     private static final String SERVLET_PACKAGE_PREFIX = "jakarta.servlet..";
+    private static final String TENANT_CONTEXT_HOLDER_CLASS =
+            "io.github.atengk.boot.core.context.TenantContextHolder";
 
     private static final Set<String> HTTP_MAPPING_ANNOTATIONS = Set.of(
             GetMapping.class.getName(),
@@ -605,6 +608,47 @@ class ArchitectureGuardTest {
             .should(forbidAnonymousOnAdminDesktopAndWorkspacePaths())
             .allowEmptyShould(true);
 
+    private static final ArchRule EXT_PORTAL_CROSS_EXTENSION_ISOLATION_RULE = noClasses()
+            .that().resideInAPackage("io.github.atengk.solid.ext.portal..")
+            .should().dependOnClassesThat(otherExtensionPackageExcluding("io.github.atengk.solid.ext.portal"))
+            .allowEmptyShould(true);
+
+    private static final ArchRule EXT_PORTAL_CORE_NO_SERVLET_RULE = noClasses()
+            .that().resideInAnyPackage(
+                    "io.github.atengk.solid.ext.portal.autoconfigure..",
+                    "io.github.atengk.solid.ext.portal.cache..",
+                    "io.github.atengk.solid.ext.portal.entity..",
+                    "io.github.atengk.solid.ext.portal.enums..",
+                    "io.github.atengk.solid.ext.portal.excel..",
+                    "io.github.atengk.solid.ext.portal.guard..",
+                    "io.github.atengk.solid.ext.portal.job..",
+                    "io.github.atengk.solid.ext.portal.mapper..",
+                    "io.github.atengk.solid.ext.portal.properties..",
+                    "io.github.atengk.solid.ext.portal.request..",
+                    "io.github.atengk.solid.ext.portal.search..",
+                    "io.github.atengk.solid.ext.portal.service..",
+                    "io.github.atengk.solid.ext.portal.support..",
+                    "io.github.atengk.solid.ext.portal.vo.."
+            )
+            .should().dependOnClassesThat().resideInAPackage(SERVLET_PACKAGE_PREFIX)
+            .allowEmptyShould(true);
+
+    private static final ArchRule EXT_PORTAL_PATH_AUTH_RULE = methods()
+            .that().areDeclaredInClassesThat(CONTROLLER_TYPE)
+            .and(HTTP_MAPPING_METHOD)
+            .should(enforceExtPortalPathAuth())
+            .allowEmptyShould(true);
+
+    private static final ArchRule EXT_PORTAL_PUBLIC_SERVICE_NO_DIRECT_TENANT_READ_RULE = classes()
+            .that().resideInAPackage("io.github.atengk.solid.ext.portal.service..")
+            .and(DescribedPredicate.describe(
+                    "PortalPublic* 公开读取或留资服务类",
+                    javaClass -> javaClass.getSimpleName().startsWith("PortalPublic")
+                            || javaClass.getName().contains(".PortalPublic")
+            ))
+            .should(forbidDirectInboundTenantContextRead())
+            .allowEmptyShould(true);
+
     private static JavaClasses importedClasses;
 
     @BeforeAll
@@ -981,6 +1025,79 @@ class ArchitectureGuardTest {
                 .importClasses(ValidAdminDesktopController.class, ValidAdminWorkspaceController.class);
         CONTROLLER_HTTP_MAPPINGS_AUTH_RULE.check(validAdminSamples);
         ADMIN_DESKTOP_AND_WORKSPACE_NO_ANONYMOUS_RULE.check(validAdminSamples);
+    }
+
+    @Test
+    @DisplayName("44. ext-portal 扩展包必须与其他官方 ext-* 扩展模块物理零依赖")
+    void extPortalMustNotDependOnOtherExtensions() {
+        EXT_PORTAL_CROSS_EXTENSION_ISOLATION_RULE.check(importedClasses);
+
+        ArchRule portalCrossExtFixtureRule = noClasses()
+                .should().dependOnClassesThat(otherExtensionPackageExcluding("io.github.atengk.solid.ext.portal"));
+        JavaClasses forbiddenSample = new ClassFileImporter().importClasses(ForbiddenCrossExtensionCaller.class);
+        assertThatThrownBy(() -> portalCrossExtFixtureRule.check(forbiddenSample))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses validSample = new ClassFileImporter().importClasses(ValidExtPortalInternalHelper.class);
+        portalCrossExtFixtureRule.check(validSample);
+    }
+
+    @Test
+    @DisplayName("45. ext-portal 非 Web 边界核心包严禁依赖 jakarta.servlet")
+    void extPortalCorePackagesMustNotDependOnServlet() {
+        EXT_PORTAL_CORE_NO_SERVLET_RULE.check(importedClasses);
+
+        ArchRule coreNoServletFixtureRule = noClasses()
+                .should().dependOnClassesThat().resideInAPackage(SERVLET_PACKAGE_PREFIX);
+        JavaClasses forbiddenSample = new ClassFileImporter().importClasses(ForbiddenNonInterceptorServletUser.class);
+        assertThatThrownBy(() -> coreNoServletFixtureRule.check(forbiddenSample))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses validSample = new ClassFileImporter().importClasses(ValidExtPortalInternalHelper.class);
+        coreNoServletFixtureRule.check(validSample);
+    }
+
+    @Test
+    @DisplayName("46. 所有映射到 /portal/** 的控制器方法必须显式方法级 @Anonymous，且 /admin/ext/portal/** 类与方法严禁 @Anonymous")
+    void extPortalControllersMustEnforcePublicMethodAnonymousAndAdminNoAnonymous() {
+        EXT_PORTAL_PATH_AUTH_RULE.check(importedClasses);
+
+        JavaClasses forbiddenPublicClassOnlyAnon = new ClassFileImporter()
+                .importClasses(ForbiddenPortalPublicWithoutMethodAnonymousController.class);
+        assertThatThrownBy(() -> EXT_PORTAL_PATH_AUTH_RULE.check(forbiddenPublicClassOnlyAnon))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses forbiddenAdminMethodAnon = new ClassFileImporter()
+                .importClasses(ForbiddenPortalAdminMethodAnonymousController.class);
+        assertThatThrownBy(() -> EXT_PORTAL_PATH_AUTH_RULE.check(forbiddenAdminMethodAnon))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses forbiddenAdminClassAnon = new ClassFileImporter()
+                .importClasses(ForbiddenPortalAdminClassAnonymousController.class);
+        assertThatThrownBy(() -> EXT_PORTAL_PATH_AUTH_RULE.check(forbiddenAdminClassAnon))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses validSamples = new ClassFileImporter()
+                .importClasses(ValidPortalPublicMethodAnonymousController.class, ValidPortalAdminController.class);
+        CONTROLLER_HTTP_MAPPINGS_AUTH_RULE.check(validSamples);
+        EXT_PORTAL_PATH_AUTH_RULE.check(validSamples);
+    }
+
+    @Test
+    @DisplayName("47. ext-portal 公开读取与留资服务严禁直接裸调用入站 TenantContextHolder 读取方法")
+    void extPortalPublicServicesMustNotDirectlyReadInboundTenantContext() {
+        EXT_PORTAL_PUBLIC_SERVICE_NO_DIRECT_TENANT_READ_RULE.check(importedClasses);
+
+        ArchRule directTenantReadFixtureRule = classes()
+                .should(forbidDirectInboundTenantContextRead());
+        JavaClasses forbiddenSample = new ClassFileImporter()
+                .importClasses(ForbiddenPortalPublicDirectTenantReadService.class);
+        assertThatThrownBy(() -> directTenantReadFixtureRule.check(forbiddenSample))
+                .isInstanceOf(AssertionError.class);
+
+        JavaClasses validSample = new ClassFileImporter()
+                .importClasses(ValidPortalPublicRunWithTenantService.class);
+        directTenantReadFixtureRule.check(validSample);
     }
 
     @Test
@@ -1795,6 +1912,68 @@ class ArchitectureGuardTest {
         };
     }
 
+    private static ArchCondition<JavaMethod> enforceExtPortalPathAuth() {
+        return new ArchCondition<>("映射到 /portal/** 的方法必须显式标注方法级 @Anonymous，且 /admin/ext/portal/** 类与方法严禁标注 @Anonymous") {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                List<String> fullPaths = resolveMethodMappingPaths(method);
+                boolean targetsPublicPortal = fullPaths.stream()
+                        .anyMatch(path -> "/portal".equals(path) || path.startsWith("/portal/"));
+                boolean targetsAdminPortal = fullPaths.stream()
+                        .anyMatch(path -> "/admin/ext/portal".equals(path) || path.startsWith("/admin/ext/portal/"));
+
+                if (targetsPublicPortal && !hasAnonymousAnnotation(method.getAnnotations())) {
+                    events.add(SimpleConditionEvent.violated(
+                            method,
+                            String.format("门户公开映射方法 %s（路径 %s）必须在方法上显式标注 @Anonymous",
+                                    method.getFullName(), fullPaths)
+                    ));
+                }
+                if (targetsAdminPortal) {
+                    boolean hasAnonymous = hasAnonymousAnnotation(method.getAnnotations())
+                            || hasAnonymousAnnotation(method.getOwner().getAnnotations());
+                    if (hasAnonymous) {
+                        events.add(SimpleConditionEvent.violated(
+                                method,
+                                String.format("门户管理端映射方法 %s（路径 %s）的类与方法均严禁标注 @Anonymous",
+                                        method.getFullName(), fullPaths)
+                        ));
+                    }
+                }
+            }
+        };
+    }
+
+    private static ArchCondition<JavaClass> forbidDirectInboundTenantContextRead() {
+        return new ArchCondition<>("禁止门户公开读取与留资服务直接调用 TenantContextHolder 读取入站租户上下文") {
+            @Override
+            public void check(JavaClass javaClass, ConditionEvents events) {
+                for (JavaCall<?> call : javaClass.getMethodCallsFromSelf()) {
+                    if (!TENANT_CONTEXT_HOLDER_CLASS.equals(call.getTargetOwner().getName())) {
+                        continue;
+                    }
+                    String targetMethod = call.getTarget().getName();
+                    if (isDirectTenantReadMethod(targetMethod)) {
+                        events.add(SimpleConditionEvent.violated(
+                                javaClass,
+                                String.format(
+                                        "门户公开服务 %s 严禁直接调用 %s#%s() 读取入站租户上下文，必须经 PortalSiteResolver 解析站点后通过 runWithTenant 切租户",
+                                        javaClass.getName(), TENANT_CONTEXT_HOLDER_CLASS, targetMethod
+                                )
+                        ));
+                    }
+                }
+            }
+        };
+    }
+
+    private static boolean isDirectTenantReadMethod(String methodName) {
+        return methodName.startsWith("get")
+                || methodName.startsWith("require")
+                || methodName.startsWith("peek")
+                || methodName.startsWith("current");
+    }
+
     private static boolean hasSaCheckLoginApp(Collection<? extends JavaAnnotation<?>> annotations) {
         for (JavaAnnotation<?> annotation : annotations) {
             if (SaCheckLogin.class.getName().equals(annotation.getRawType().getName())) {
@@ -2282,6 +2461,77 @@ class ArchitectureGuardTest {
         @PostMapping("/pull")
         public String ok() {
             return "ok";
+        }
+    }
+
+    private static final class ValidExtPortalInternalHelper {
+        public String ping() {
+            return "portal-ok";
+        }
+    }
+
+    @Anonymous
+    @RestController
+    @RequestMapping("/portal")
+    private static final class ForbiddenPortalPublicWithoutMethodAnonymousController {
+        @GetMapping("/bootstrap")
+        public String bad() {
+            return "bad";
+        }
+    }
+
+    @RestController
+    @RequestMapping("/admin/ext/portal")
+    private static final class ForbiddenPortalAdminMethodAnonymousController {
+        @Anonymous
+        @GetMapping("/site")
+        public String bad() {
+            return "bad";
+        }
+    }
+
+    @Anonymous
+    @RestController
+    @RequestMapping("/admin/ext/portal")
+    private static final class ForbiddenPortalAdminClassAnonymousController {
+        @GetMapping("/site")
+        public String bad() {
+            return "bad";
+        }
+    }
+
+    @RestController
+    @RequestMapping("/portal")
+    private static final class ValidPortalPublicMethodAnonymousController {
+        @Anonymous
+        @GetMapping("/bootstrap")
+        public String ok() {
+            return "ok";
+        }
+    }
+
+    @SaCheckLogin
+    @RestController
+    @RequestMapping("/admin/ext/portal")
+    private static final class ValidPortalAdminController {
+        @SaCheckPermission("ext:portal:site:view")
+        @GetMapping("/site")
+        public String ok() {
+            return "ok";
+        }
+    }
+
+    private static final class ForbiddenPortalPublicDirectTenantReadService {
+        public Long leak() {
+            Long a = TenantContextHolder.getTenantIdAsLong();
+            Long b = TenantContextHolder.getAsLong();
+            return a != null ? a : b;
+        }
+    }
+
+    private static final class ValidPortalPublicRunWithTenantService {
+        public String safeRead() {
+            return TenantContextHolder.runWithTenant("0", () -> "ok");
         }
     }
 }

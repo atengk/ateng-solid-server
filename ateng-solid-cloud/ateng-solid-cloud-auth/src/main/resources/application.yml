@@ -205,6 +205,11 @@ ateng:
           - extractCode
           - deviceSecret
           - signature
+          # === EXT:PORTAL_CFG:START ===
+          - captchaCode
+          - websiteTrap
+          - previewToken
+          # === EXT:PORTAL_CFG:END ===
       security-headers:
         enabled: true
         content-type-options: true

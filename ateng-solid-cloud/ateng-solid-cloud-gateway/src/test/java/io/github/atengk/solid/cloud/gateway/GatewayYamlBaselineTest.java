@@ -145,6 +145,16 @@ class GatewayYamlBaselineTest {
         assertThat(readPropertyList(base, "ateng.cloud.gateway.sign.exclude-paths"))
                 .contains("/public/ext/desktop/**");
         // === EXT:DESKTOP_CFG:END ===
+        // === EXT:PORTAL_CFG:START ===
+        assertThat(expectedExcludePaths).noneMatch(p -> p.contains("portal"));
+        assertThat(readPropertyList(base, "ateng.cloud.gateway.security.anonymous-only-paths"))
+                .contains("/portal/**")
+                .noneMatch(p -> p.contains("/admin/ext/portal"));
+        assertThat(readPropertyList(base, "ateng.cloud.gateway.crypto.exclude-paths"))
+                .contains("/portal/**");
+        assertThat(readPropertyList(base, "ateng.cloud.gateway.sign.exclude-paths"))
+                .contains("/portal/**");
+        // === EXT:PORTAL_CFG:END ===
         // === EXT:I18N_CFG:START ===
         assertThat(readPropertyList(base, "ateng.cloud.gateway.security.anonymous-only-paths"))
                 .doesNotContain("/public/ext/i18n/**");

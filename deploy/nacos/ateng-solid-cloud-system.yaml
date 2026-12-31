@@ -168,6 +168,11 @@ ateng:
           - receiverPhone
           - clientOrderToken
           # === EXT:MALL_CFG:END ===
+          # === EXT:PORTAL_CFG:START ===
+          - captchaCode
+          - websiteTrap
+          - previewToken
+          # === EXT:PORTAL_CFG:END ===
       enum:
         enabled: true
         endpoint-enabled: false
