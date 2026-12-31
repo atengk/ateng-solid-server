@@ -1,11 +1,18 @@
 # ==============================================================================
 # Dependabot 依赖自动化更新配置 (ateng-solid-server)
+#
+# 机制说明：
+# 1. 统一面向活跃开发分支 dev（main 为只读发布分支）；
+# 2. Maven 升级拆分为 maven-patches / maven-minors 双轨分组，防次版本阻塞低风险补丁；
+# 3. 全局阻断 Major 大版本，锁定 Spring Boot 3.3.x LTS 与构建/守卫插件次版本；
+# 4. ateng-boot-* / ateng-cloud-* 由三底座发版协同手动锁版，忽略自动 PR。
 # ==============================================================================
 
 version: 2
 updates:
   - package-ecosystem: "github-actions"
     directory: "/"
+    target-branch: "dev"
     schedule:
       interval: "monthly"
     open-pull-requests-limit: 5
@@ -14,6 +21,9 @@ updates:
       include: "scope"
     labels:
       - "dependencies"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       actions:
         patterns:
@@ -24,6 +34,7 @@ updates:
 
   - package-ecosystem: "maven"
     directory: "/"
+    target-branch: "dev"
     schedule:
       interval: "monthly"
     open-pull-requests-limit: 5
@@ -32,10 +43,30 @@ updates:
       include: "scope"
     labels:
       - "dependencies"
+    ignore:
+      # 1. 全局屏蔽所有 Maven 依赖与插件的 Major 破坏性大版本升级
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # 2. 锁定 Spring Boot 3.3.x LTS 基线及构建/架构守卫核心组件次版本
+      - dependency-name: "org.springframework.boot:*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "com.tngtech.archunit:*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "org.apache.maven.plugins:maven-compiler-plugin"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "org.apache.maven.plugins:maven-surefire-plugin"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # 3. 上游自研底座由跨仓发版流程人工统一锁版，忽略自动 PR
+      - dependency-name: "io.github.atengk:ateng-boot-*"
+      - dependency-name: "io.github.atengk:ateng-cloud-*"
     groups:
-      dependencies:
+      maven-patches:
+        patterns:
+          - "*"
+        update-types:
+          - "patch"
+      maven-minors:
         patterns:
           - "*"
         update-types:
           - "minor"
-          - "patch"
