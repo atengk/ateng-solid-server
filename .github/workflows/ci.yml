@@ -115,7 +115,7 @@ jobs:
           fi
 
       - name: 设置 Java 21 环境
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-version: '21'
