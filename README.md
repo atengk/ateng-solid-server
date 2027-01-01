@@ -1,6 +1,6 @@
 # ateng-solid-server
 
-> **ateng-solid 全端企业级上层应用框架的后端核心服务** —— 基于独立通用的 [`ateng-boot`](https://github.com/atengk/ateng-boot) 与 [`ateng-cloud`](https://github.com/atengk/ateng-cloud) 基础设施底座构建，采用 **“5 模块共享业务与安全核 + 22 项官方可插拔扩展（含 `ext-desktop` / `ext-workspace` 等，全量模块索引见 [`CONTEXT-MAP.md`](./CONTEXT-MAP.md) 与 [`llms.txt`](./llms.txt)） + `bootstrap` 单体壳 + `ateng-solid-cloud/*` 微服务三壳”同源双装配架构**（共 41 个源码模块 / 43 个 Maven Reactor 单元），对外提供完全对称的 `/admin/**` 与 `/app/**` 强类型契约及双模容器化交付。
+> **ateng-solid 全端企业级上层应用框架的后端核心服务** —— 基于独立通用的 [`ateng-boot`](https://github.com/atengk/ateng-boot) 与 [`ateng-cloud`](https://github.com/atengk/ateng-cloud) 基础设施底座构建，采用 **“5 模块共享业务与安全核 + 23 项官方可插拔扩展（含 `ext-portal`、`ext-desktop`、`ext-workspace` 等，全量模块索引见 [`CONTEXT-MAP.md`](./CONTEXT-MAP.md) 与 [`llms.txt`](./llms.txt)） + `bootstrap` 单体壳 + `ateng-solid-cloud/*` 微服务三壳”同源双装配架构**（共 42 个源码模块 / 44 个 Maven Reactor 单元），对外提供完全对称的 `/admin/**`、`/app/**` 与纯公开匿名 `/portal/**` 强类型契约及双模容器化交付。
 
 [![Java CI](https://github.com/atengk/ateng-solid-server/actions/workflows/ci.yml/badge.svg)](https://github.com/atengk/ateng-solid-server/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/atengk/ateng-solid-server?style=flat-square&color=blue)](https://github.com/atengk/ateng-solid-server/releases)
@@ -25,7 +25,7 @@ flowchart TD
     CHOICE -->|"Cloud 微服务三壳"| GW["ateng-solid-cloud-gateway<br/>WebFlux 网关 :28100 · prod :29100"]
 
     GW -->|"/admin/auth/** + SA-SAME-TOKEN"| CAUTH["ateng-solid-cloud-auth<br/>无库认证壳 :28101 · prod :29101"]
-    GW -->|"/admin/system/** + /admin/ext/** + /open/** + /storage/local/download"| CSYS["ateng-solid-cloud-system<br/>系统数据壳 :28102 · prod :29102 · Triple :30102"]
+    GW -->|"/admin/system/** + /admin/ext/** + /app/** + /portal/** + /open/** + /storage/local/download"| CSYS["ateng-solid-cloud-system<br/>系统数据壳 :28102 · prod :29102 · Triple :30102"]
     CAUTH <-->|"Dubbo 3 Triple + 异步审计 RPC"| CSYS
 
     BOOT --> CORE
