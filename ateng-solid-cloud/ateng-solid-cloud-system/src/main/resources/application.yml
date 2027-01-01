@@ -272,6 +272,11 @@ ateng:
           - websiteTrap
           - previewToken
           # === EXT:PORTAL_CFG:END ===
+          # === EXT:JOB_CFG:START ===
+          - workerHmacSecret
+          - workerStaticToken
+          - proxySharedSecret
+          # === EXT:JOB_CFG:END ===
       security-headers:
         enabled: true
         content-type-options: true
@@ -297,11 +302,14 @@ ateng:
         enabled: true
         key-prefix: "${SOLID_REDIS_KEY_PREFIX:solid:}idempotent:"
         fail-open: true
-      # === EXT:PAY_CFG:START ===
       xss:
         exclude-urls:
+          # === EXT:PAY_CFG:START ===
           - /public/ext/pay/notify/**
-      # === EXT:PAY_CFG:END ===
+          # === EXT:PAY_CFG:END ===
+          # === EXT:JOB_CFG:START ===
+          - /admin/ext/job/console/**
+          # === EXT:JOB_CFG:END ===
     async:
       wait-for-tasks-to-complete-on-shutdown: true
       await-termination: 15s
@@ -855,6 +863,30 @@ ateng:
           ip-long-window-limit: 20
           export-max-rows: 10000
       # === EXT:PORTAL_CFG:END ===
+      # === EXT:JOB_CFG:START ===
+      job:
+        enabled: ${SOLID_EXT_JOB_ENABLED:false}
+        mode: ${SOLID_EXT_JOB_MODE:embedded}
+        scheduler-enabled: ${SOLID_EXT_JOB_SCHEDULER_ENABLED:true}
+        server-urls: ${SOLID_EXT_JOB_SERVER_URLS:}
+        worker-group: ${SOLID_EXT_JOB_WORKER_GROUP:solid-server}
+        worker-enabled: ${SOLID_EXT_JOB_WORKER_ENABLED:true}
+        worker-auth-mode: ${SOLID_EXT_JOB_WORKER_AUTH_MODE:HMAC_SHA256}
+        worker-hmac-secret: ${SOLID_EXT_JOB_WORKER_HMAC_SECRET:}
+        worker-static-token: ${SOLID_EXT_JOB_WORKER_STATIC_TOKEN:}
+        demo-handlers-enabled: ${SOLID_EXT_JOB_DEMO_HANDLERS_ENABLED:false}
+        console:
+          upstream-url: ${SOLID_EXT_JOB_CONSOLE_UPSTREAM_URL:}
+          upstream-base-path: ${SOLID_EXT_JOB_CONSOLE_UPSTREAM_BASE_PATH:/ateng-job}
+          proxy-shared-secret-header: X-Ateng-Job-Proxy-Secret
+          proxy-shared-secret: ${SOLID_EXT_JOB_CONSOLE_PROXY_SECRET:}
+          tenant-header-name: X-Ateng-Job-Tenant
+          auth-header-name: satoken-admin
+          auth-header-prefix: ""
+          connect-timeout: 5s
+          request-timeout: 30s
+          sse-read-timeout: 30m
+      # === EXT:JOB_CFG:END ===
 
 sa-token:
   dynamic-active-timeout: true

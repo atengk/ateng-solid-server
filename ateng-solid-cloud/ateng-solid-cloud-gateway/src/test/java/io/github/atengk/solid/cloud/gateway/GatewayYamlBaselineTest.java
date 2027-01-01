@@ -155,6 +155,23 @@ class GatewayYamlBaselineTest {
         assertThat(readPropertyList(base, "ateng.cloud.gateway.sign.exclude-paths"))
                 .contains("/portal/**");
         // === EXT:PORTAL_CFG:END ===
+        // === EXT:JOB_CFG:START ===
+        assertThat(expectedExcludePaths).noneMatch(p -> p.contains("/admin/ext/job"));
+        assertThat(readPropertyList(base, "ateng.cloud.gateway.security.anonymous-only-paths"))
+                .contains(
+                        "/admin/ext/job/console/ateng-job",
+                        "/admin/ext/job/console/ateng-job/",
+                        "/admin/ext/job/console/ateng-job/index.html",
+                        "/admin/ext/job/console/ateng-job/assets/**",
+                        "/admin/ext/job/console/ateng-job/favicon.svg",
+                        "/admin/ext/job/console/ateng-job/embed-sdk.js"
+                )
+                .noneMatch(p -> p.contains("/admin/ext/job/console/ateng-job/api"));
+        assertThat(readPropertyList(base, "ateng.cloud.gateway.crypto.exclude-paths"))
+                .contains("/admin/ext/job/console/**");
+        assertThat(readPropertyList(base, "ateng.cloud.gateway.sign.exclude-paths"))
+                .contains("/admin/ext/job/console/**");
+        // === EXT:JOB_CFG:END ===
         // === EXT:I18N_CFG:START ===
         assertThat(readPropertyList(base, "ateng.cloud.gateway.security.anonymous-only-paths"))
                 .doesNotContain("/public/ext/i18n/**");

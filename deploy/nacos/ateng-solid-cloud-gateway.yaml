@@ -369,6 +369,22 @@ spring:
           metadata:
             response-timeout: 60000
         # === EXT:PORTAL_CFG:END ===
+        # === EXT:JOB_CFG:START ===
+        - id: solid-ext-job-stream
+          uri: lb://ateng-solid-cloud-system
+          order: -10
+          predicates:
+            - Path=/admin/ext/job/console/ateng-job/api/v1/executions/*/logs/stream
+          metadata:
+            response-timeout: 1800000
+        - id: solid-ext-job
+          uri: lb://ateng-solid-cloud-system
+          order: 0
+          predicates:
+            - Path=/admin/ext/job/**
+          metadata:
+            response-timeout: 60000
+        # === EXT:JOB_CFG:END ===
         - id: solid-auth-online
           uri: lb://ateng-solid-cloud-auth
           order: -10
@@ -534,6 +550,14 @@ ateng:
           # === EXT:PORTAL_CFG:START ===
           - /portal/**
           # === EXT:PORTAL_CFG:END ===
+          # === EXT:JOB_CFG:START ===
+          - /admin/ext/job/console/ateng-job
+          - /admin/ext/job/console/ateng-job/
+          - /admin/ext/job/console/ateng-job/index.html
+          - /admin/ext/job/console/ateng-job/assets/**
+          - /admin/ext/job/console/ateng-job/favicon.svg
+          - /admin/ext/job/console/ateng-job/embed-sdk.js
+          # === EXT:JOB_CFG:END ===
         # === EXT:SCREEN_CFG:START ===
         ws-ticket:
           enabled: false
@@ -559,6 +583,9 @@ ateng:
           # === EXT:PORTAL_CFG:START ===
           - /portal/**
           # === EXT:PORTAL_CFG:END ===
+          # === EXT:JOB_CFG:START ===
+          - /admin/ext/job/console/**
+          # === EXT:JOB_CFG:END ===
       sign:
         exclude-paths:
           # === EXT:SSO_SERVER_CFG:START ===
@@ -580,6 +607,9 @@ ateng:
           # === EXT:PORTAL_CFG:START ===
           - /portal/**
           # === EXT:PORTAL_CFG:END ===
+          # === EXT:JOB_CFG:START ===
+          - /admin/ext/job/console/**
+          # === EXT:JOB_CFG:END ===
       tenant:
         enabled: true
         header-name: X-Tenant-Id

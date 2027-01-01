@@ -59,6 +59,7 @@
         <module>ateng-solid-ext-desktop</module>
         <module>ateng-solid-ext-workspace</module>
         <module>ateng-solid-ext-portal</module>
+        <module>ateng-solid-ext-job</module>
         <module>ateng-solid-bootstrap</module>
         <module>ateng-solid-cloud</module>
     </modules>
@@ -73,6 +74,10 @@
         <!-- 上游底座与框架版本基线 -->
         <ateng-boot.version>1.3.0</ateng-boot.version>
         <ateng-cloud.version>1.3.0</ateng-cloud.version>
+        <!-- === EXT:JOB_DEP:START === -->
+        <!-- ateng-job 正式版基线（含 #165~#175 协同增强与 embedded/remote 双模式原生切换） -->
+        <ateng-job.version>1.0.0</ateng-job.version>
+        <!-- === EXT:JOB_DEP:END === -->
         <spring-boot.version>3.3.13</spring-boot.version>
         <archunit.version>1.3.0</archunit.version>
 
@@ -109,6 +114,17 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
+
+            <!-- === EXT:JOB_DEP:START === -->
+            <!-- 3.1 导入 ateng-job-bom（置于 spring-boot-dependencies 之后，避免干扰 3.3.x 底座依赖版本） -->
+            <dependency>
+                <groupId>io.github.atengk</groupId>
+                <artifactId>ateng-job-bom</artifactId>
+                <version>${ateng-job.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <!-- === EXT:JOB_DEP:END === -->
 
             <!-- 4. 内部子模块版本统一纳管 -->
             <dependency>
@@ -299,6 +315,11 @@
             <dependency>
                 <groupId>io.github.atengk</groupId>
                 <artifactId>ateng-solid-ext-portal</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.atengk</groupId>
+                <artifactId>ateng-solid-ext-job</artifactId>
                 <version>${project.version}</version>
             </dependency>
 

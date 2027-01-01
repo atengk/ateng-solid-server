@@ -102,6 +102,11 @@ ateng:
           - websiteTrap
           - previewToken
           # === EXT:PORTAL_CFG:END ===
+          # === EXT:JOB_CFG:START ===
+          - workerHmacSecret
+          - workerStaticToken
+          - proxySharedSecret
+          # === EXT:JOB_CFG:END ===
       shutdown:
         enabled: true
         drain-timeout: 5s

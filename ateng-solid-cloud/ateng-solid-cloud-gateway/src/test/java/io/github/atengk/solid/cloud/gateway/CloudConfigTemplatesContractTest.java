@@ -436,6 +436,7 @@ class CloudConfigTemplatesContractTest {
         // === EXT:FILE_CFG:START ===
         // === EXT:DESKTOP_CFG:START ===
         // === EXT:PORTAL_CFG:START ===
+        // === EXT:JOB_CFG:START ===
         assertListEquals(gw, "ateng.cloud.gateway.security.anonymous-only-paths",
                 "/open/**",
                 "/admin/ext/screen/ws",
@@ -445,7 +446,14 @@ class CloudConfigTemplatesContractTest {
                 "/public/ext/pay/notify/**",
                 "/public/ext/file/share/**",
                 "/public/ext/desktop/**",
-                "/portal/**");
+                "/portal/**",
+                "/admin/ext/job/console/ateng-job",
+                "/admin/ext/job/console/ateng-job/",
+                "/admin/ext/job/console/ateng-job/index.html",
+                "/admin/ext/job/console/ateng-job/assets/**",
+                "/admin/ext/job/console/ateng-job/favicon.svg",
+                "/admin/ext/job/console/ateng-job/embed-sdk.js");
+        // === EXT:JOB_CFG:END ===
         // === EXT:PORTAL_CFG:END ===
         // === EXT:DESKTOP_CFG:END ===
         // === EXT:FILE_CFG:END ===
@@ -640,6 +648,14 @@ class CloudConfigTemplatesContractTest {
                 Map.entry("ateng.solid.ext.portal.lead.captcha-enabled",
                         "${SOLID_EXT_PORTAL_LEAD_CAPTCHA_ENABLED:true}"),
                 // === EXT:PORTAL_CFG:END ===
+                // === EXT:JOB_CFG:START ===
+                Map.entry("ateng.solid.ext.job.enabled", "${SOLID_EXT_JOB_ENABLED:false}"),
+                Map.entry("ateng.solid.ext.job.mode", "${SOLID_EXT_JOB_MODE:embedded}"),
+                Map.entry("ateng.solid.ext.job.scheduler-enabled", "${SOLID_EXT_JOB_SCHEDULER_ENABLED:true}"),
+                Map.entry("ateng.solid.ext.job.worker-group", "${SOLID_EXT_JOB_WORKER_GROUP:solid-server}"),
+                Map.entry("ateng.solid.ext.job.worker-auth-mode", "${SOLID_EXT_JOB_WORKER_AUTH_MODE:HMAC_SHA256}"),
+                Map.entry("ateng.solid.ext.job.demo-handlers-enabled", "${SOLID_EXT_JOB_DEMO_HANDLERS_ENABLED:false}"),
+                // === EXT:JOB_CFG:END ===
                 Map.entry("management.server.port", "${SOLID_SYSTEM_MANAGEMENT_PORT:29102}"),
                 Map.entry("management.endpoint.health.group.readiness.include", "readinessState,dynamicDatasource,redis")
         ));
@@ -680,9 +696,23 @@ class CloudConfigTemplatesContractTest {
                         "identityToken", "authorizationCode", "applePrivateKeyPem", "revokeToken", "extractCode",
                         "deviceSecret", "signature",
                         "captchaCode", "websiteTrap", "previewToken");
+        // === EXT:JOB_CFG:START ===
+        assertThat(excludeParams).contains("workerHmacSecret", "workerStaticToken", "proxySharedSecret");
+        // === EXT:JOB_CFG:END ===
+        List<String> xssExcludeUrls = new ArrayList<>();
+        for (int i = 0; i < 32; i++) {
+            Object val = system.getProperty("ateng.boot.web.xss.exclude-urls[" + i + "]");
+            if (val == null) {
+                break;
+            }
+            xssExcludeUrls.add(val.toString());
+        }
         // === EXT:PAY_CFG:START ===
-        assertListEquals(system, "ateng.boot.web.xss.exclude-urls", "/public/ext/pay/notify/**");
+        assertThat(xssExcludeUrls).contains("/public/ext/pay/notify/**");
         // === EXT:PAY_CFG:END ===
+        // === EXT:JOB_CFG:START ===
+        assertThat(xssExcludeUrls).contains("/admin/ext/job/console/**");
+        // === EXT:JOB_CFG:END ===
         assertForbiddenPrefixes(system, "ateng.solid.auth.");
     }
 

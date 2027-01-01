@@ -618,6 +618,20 @@ ateng:
         allow-local-test-domains: true
         public-base-url: ""
       # === EXT:PORTAL_CFG:END ===
+      # === EXT:JOB_CFG:START ===
+      job:
+        # 分布式任务调度中心扩展总开关（默认关闭；mode 默认 embedded 零额外进程内嵌运行，可切 remote 对接外置 ateng-job-server）
+        enabled: ${SOLID_EXT_JOB_ENABLED:false}
+        mode: ${SOLID_EXT_JOB_MODE:embedded}
+        scheduler-enabled: ${SOLID_EXT_JOB_SCHEDULER_ENABLED:true}
+        server-urls: ${SOLID_EXT_JOB_SERVER_URLS:http://127.0.0.1:28900}
+        worker-group: ${SOLID_EXT_JOB_WORKER_GROUP:solid-server}
+        worker-auth-mode: ${SOLID_EXT_JOB_WORKER_AUTH_MODE:HMAC_SHA256}
+        worker-hmac-secret: ${SOLID_EXT_JOB_WORKER_HMAC_SECRET:YOUR_JOB_WORKER_HMAC_SECRET}
+        demo-handlers-enabled: ${SOLID_EXT_JOB_DEMO_HANDLERS_ENABLED:false}
+        console:
+          proxy-shared-secret: ${SOLID_EXT_JOB_CONSOLE_PROXY_SECRET:YOUR_JOB_CONSOLE_PROXY_SECRET}
+      # === EXT:JOB_CFG:END ===
     auth:
       # 是否开启登录图形验证码（本地调试可设为 false 免输验证码）
       captcha-enabled: ${SOLID_AUTH_CAPTCHA_ENABLED:true}

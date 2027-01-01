@@ -43,6 +43,7 @@
 - **[Ext Mall 精简示范精品商城](./ateng-solid-ext-mall/CONTEXT.md)**（`ateng-solid-ext-mall`）：第三阶段 `Spec 11B` 可独立裁剪精简示范商城单模块（错误码段 `128001~128034`，双库 Flyway `ext_mall` 顺位 `270` 建 9 表与 `67000~67504` 种子，注册 `SolidExtensionDescriptor(id="mall", isTenantPackageGated=true)` 与 `ExtMallStartupAndProdGuard` 前置 `ext-member` 及 `prod` 三项熔断），仅向内依赖 `common`、`system-api` 与 `ext-member-api`，经 `PayGatewayService` SPI 与支付领域事件弱耦合 `ext-pay`。
 - **[Ext Desktop 跨平台桌面端发版与终端治理](./ateng-solid-ext-desktop/CONTEXT.md)**（`ateng-solid-ext-desktop`）：第五阶段 `Spec 13B` 桌面端官方扩展单模块（错误码段 `129001~129013`，双库 Flyway `ext_desktop` 顺位 `280` 建 2 表 `ext_desktop_{release,device}` 与 `68000~68204` 12 条菜单种子，`isTenantPackageGated=false`），承载平台全局 SemVer 2.0 发版、Tauri v2 签名更新清单（`204`/裸 JSON）与 `/policy` 三态策略、`(tenant_id, user_id, device_id)` 四态终端台账、防伪设备密钥动作前缀 HMAC-SHA256 匿名穿透擦除回执、`UserDeletedEvent` 离职自动转 `WIPE_PENDING` 及 `prod` 守卫；单体挂 `bootstrap`、Cloud 挂 `cloud-system`（网关 `solid-ext-desktop-{public,}` 双路由与三处公开排除）。
 - **[Ext Workspace 个人效率工作空间与全局检索](./ateng-solid-ext-workspace/CONTEXT.md)**（`ateng-solid-ext-workspace`）：第五阶段 `Spec 13B` 个人工作空间与聚合检索单模块（错误码段 `130001~130008`，双库 Flyway `ext_workspace` 顺位 `290` 建 3+1 表 `ext_ws_{note,todo,snippet,sync_cursor}`，零 `sys_menu` 种子预留 `69000~69999`，`isTenantPackageGated=false`），承载强锁定 `ownerTenantId` 的 Local-First 双向增量同步（`client_uid` 幂等、单调游标、自定义 SQL 墓碑拉取、便签乐观锁冲突副本 vs 待办/片段 LWW 墓碑优先）、`UserDeletedEvent` 四表物理清理、脱敏同事通讯录以及增补 `COLLEAGUE` 的 6 源虚拟线程 `1500ms` 降级全局检索；单体挂 `bootstrap`、Cloud 挂 `cloud-system`（网关 `solid-ext-workspace` 强制鉴权单路由）。
+- **[Ext Job 分布式任务调度扩展](./ateng-solid-ext-job/CONTEXT.md)**（`ateng-solid-ext-job`）：官方第 24 项基于 `ateng-job v1.0.0` 的双模式分布式任务调度中心单模块（`/admin/ext/job/**`，错误码段 `132000~132999`，双库 Flyway `ext_job` 顺位 `310` 仅写菜单种子 `71000~71006`、`platform_only=0`、`isTenantPackageGated=true`），与既有 `ext-job-local` 长期并存；通过 `ateng.solid.ext.job.mode` 原生互斥切换 `embedded`（默认，复用宿主库 + `ExtJobEmbeddedSecurityBridge` 直挂单 Jar 控制台零反代）与 `remote`（外接独立 `ateng-job-server` + 零库远程 Pull 执行器/HMAC + 同源受权控制台 BFF 反代与 SSE 30m 零缓冲），统一承载二维 `TenantScope × WorkerGroup` 硬隔离、六项权限映射与双模式 `prod` 启动守卫；单体挂 `bootstrap`、Cloud 挂 `cloud-system`（网关 `solid-ext-job-stream` `-10` `1800s` + `solid-ext-job` `60s`）。
 - **[Bootstrap 单体装配中心](./ateng-solid-bootstrap/CONTEXT.md)**（`ateng-solid-bootstrap`）：单体聚合主启动宿主、五档配置文件（`application*.yml`）、本地事件桥接及 43 条共享核 ArchUnit 架构守卫集成点（含规则 33~35 `ext-member`、规则 36~38 `ext-mall`、规则 39~40 `common/spi/search` 与公开文件外链，以及规则 41~43 `ext-desktop`/`ext-workspace` 跨扩展零耦合、非 Web 核心包零 Servlet 与公开/管理路径 `@Anonymous` 铁律），与同仓 `ateng-solid-cloud/*` 微服务启动壳长期并存。
 - **[Cloud 微服务启动壳群](./ateng-solid-cloud/CONTEXT.md)**（`ateng-solid-cloud/{gateway,auth,system}`）：基于 `ateng-cloud` 极简三件套（`gateway` + `nacos` + `dubbo`）的分布式启动壳群，仅承载边缘网关鉴权/路由、薄 `@DubboService` 门面（`autowireCandidate=false`）、跨服异步审计桥接、3 套壳边界 ArchUnit 守卫、`dubbo.application.register-mode: interface` 多协议注册隔离与停机/双端口隐身装配。
 
@@ -90,6 +91,7 @@ flowchart TD
     EXT_MALL["ateng-solid-ext-mall<br/>(ext_mall 顺位270九表 · 128xxx · 弱耦合支付 SPI)"]
     EXT_DESKTOP["ateng-solid-ext-desktop<br/>(ext_desktop 顺位280双表 · 129xxx · Tauri更新/远程擦除)"]
     EXT_WORKSPACE["ateng-solid-ext-workspace<br/>(ext_workspace 顺位290 3+1表 · 130xxx · 同步/6源检索)"]
+    EXT_JOB["ateng-solid-ext-job (拟建)<br/>(ext_job 顺位310 零业务表 · 132xxx · 外置中心BFF+零库Worker)"]
     SYS["ateng-solid-system<br/>(/admin/system/** · sys_*)"]
     SEC["ateng-solid-security<br/>(跨壳安全护栏 · 零持久层)"]
     SYS_API["ateng-solid-system-api<br/>(Remote*Service · DTO/Command · 102xxx)"]
@@ -123,6 +125,7 @@ flowchart TD
     BOOT --> EXT_MALL
     BOOT --> EXT_DESKTOP
     BOOT --> EXT_WORKSPACE
+    BOOT --> EXT_JOB
     BOOT --> SYS
     BOOT --> SEC
 
@@ -156,6 +159,7 @@ flowchart TD
     CSYS --> EXT_MALL
     CSYS --> EXT_DESKTOP
     CSYS --> EXT_WORKSPACE
+    CSYS --> EXT_JOB
     CSYS --> SYS
     CSYS --> SEC
 
@@ -202,6 +206,8 @@ flowchart TD
     EXT_DESKTOP -->|响应 UserDeletedEvent & AuthPostLogoutHook| COMMON
     EXT_WORKSPACE -->|仅依赖纯契约 RemoteRecipientService| SYS_API
     EXT_WORKSPACE -->|消费/注册 SolidGlobalSearchProvider SPI & 响应 UserDeletedEvent| COMMON
+    EXT_JOB -->|仅依赖纯契约 RemoteTenantService / RemoteExtensionService| SYS_API
+    EXT_JOB --> COMMON
     SYS -->|实现契约| SYS_API
     SEC -->|仅依赖纯契约| SYS_API
     EXT_SOCIAL_AUTH -->|消费契约| EXT_SOCIAL_API

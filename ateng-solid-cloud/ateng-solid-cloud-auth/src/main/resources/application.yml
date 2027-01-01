@@ -210,6 +210,11 @@ ateng:
           - websiteTrap
           - previewToken
           # === EXT:PORTAL_CFG:END ===
+          # === EXT:JOB_CFG:START ===
+          - workerHmacSecret
+          - workerStaticToken
+          - proxySharedSecret
+          # === EXT:JOB_CFG:END ===
       security-headers:
         enabled: true
         content-type-options: true

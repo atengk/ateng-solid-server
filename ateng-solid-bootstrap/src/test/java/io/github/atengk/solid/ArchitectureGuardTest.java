@@ -649,6 +649,35 @@ class ArchitectureGuardTest {
             .should(forbidDirectInboundTenantContextRead())
             .allowEmptyShould(true);
 
+    private static final DescribedPredicate<JavaClass> EXT_JOB_SCOPE =
+            resideInAPackage("io.github.atengk.solid.ext.job..")
+                    .and(resideOutsideOfPackage("io.github.atengk.solid.ext.job.local.."));
+
+    private static final ArchRule EXT_JOB_ISOLATION_AND_ZERO_DB_RULE = CompositeArchRule
+            .of(noClasses()
+                    .that(EXT_JOB_SCOPE)
+                    .should().dependOnClassesThat(
+                            otherExtensionPackageExcluding("io.github.atengk.solid.ext.job")
+                                    .or(resideInAPackage("io.github.atengk.solid.ext.job.local.."))
+                    )
+                    .allowEmptyShould(true))
+            .and(noClasses()
+                    .that(EXT_JOB_SCOPE)
+                    .should().dependOnClassesThat().resideInAnyPackage(
+                            "com.baomidou..",
+                            "javax.sql..",
+                            "org.springframework.jdbc..",
+                            "jakarta.persistence..",
+                            "io.github.atengk.boot.mybatisplus..",
+                            "io.github.atengk.job.storage..",
+                            "io.github.atengk.job.server.."
+                    )
+                    .allowEmptyShould(true))
+            .and(noClasses()
+                    .that(EXT_JOB_SCOPE.and(resideOutsideOfPackage("io.github.atengk.solid.ext.job.controller..")))
+                    .should().dependOnClassesThat().resideInAPackage(SERVLET_PACKAGE_PREFIX)
+                    .allowEmptyShould(true));
+
     private static JavaClasses importedClasses;
 
     @BeforeAll
@@ -1098,6 +1127,12 @@ class ArchitectureGuardTest {
         JavaClasses validSample = new ClassFileImporter()
                 .importClasses(ValidPortalPublicRunWithTenantService.class);
         directTenantReadFixtureRule.check(validSample);
+    }
+
+    @Test
+    @DisplayName("48. ext-job 扩展必须零业务表/零 ORM/零横向扩展耦合，且非 controller 包零 jakarta.servlet 依赖")
+    void extJobMustRemainZeroDbAndIsolated() {
+        EXT_JOB_ISOLATION_AND_ZERO_DB_RULE.check(importedClasses);
     }
 
     @Test

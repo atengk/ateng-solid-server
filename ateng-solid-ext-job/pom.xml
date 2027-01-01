@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.github.atengk</groupId>
+        <artifactId>ateng-solid-server</artifactId>
+        <version>1.1.0</version>
+    </parent>
+
+    <artifactId>ateng-solid-ext-job</artifactId>
+    <packaging>jar</packaging>
+
+    <name>${project.groupId}:${project.artifactId}</name>
+    <description>ateng-solid 可插拔分布式任务调度扩展模块（支持内嵌 embedded 与外置 remote 双模式切换及同源受权控制台，ADR-0033）</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-solid-common</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-solid-system-api</artifactId>
+        </dependency>
+
+        <!-- 嵌入式调度引擎、JDBC 持久化与同源控制面 REST API（受 ateng.job.mode 互斥控制） -->
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-job-spring-boot-starter</artifactId>
+        </dependency>
+
+        <!-- 单 Jar 内置控制台静态资源壳（embedded 模式下直挂 /admin/ext/job/console/ateng-job/） -->
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-job-ui</artifactId>
+        </dependency>
+
+        <!-- 零数据库远程执行器与 JobClient / WorkflowClient 底座（remote 模式下激活） -->
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-job-worker-spring-boot-starter</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-boot-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-boot-satoken</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.atengk</groupId>
+            <artifactId>ateng-boot-flyway</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <optional>true</optional>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>
