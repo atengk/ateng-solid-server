@@ -39,6 +39,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.task.TaskExecutor;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -632,8 +633,9 @@ public class ExtNoticeManageService implements NoticeSendService {
      * @param command 内部发信命令
      * @return 生成的通知主键
      */
+    // REQUIRES_NEW：防止调用方在 afterCommit 回调内发信时复用已结束的外层事务同步上下文，导致回执异步派发被吞没
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public Long sendNotice(NoticeSendCommand command) {
         if (command == null) {
             throw new BusinessException(CommonBizResultCode.PARAM_INVALID, "内部发信命令不能为空");
@@ -811,7 +813,8 @@ public class ExtNoticeManageService implements NoticeSendService {
                 .build();
 
         Runnable asyncTask = () -> extNoticeAsyncExecutor.execute(() -> runAsyncDispatch(context));
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()
+                && TransactionSynchronizationManager.isActualTransactionActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {

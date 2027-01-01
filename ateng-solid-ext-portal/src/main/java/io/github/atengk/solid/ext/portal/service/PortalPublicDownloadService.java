@@ -25,6 +25,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -111,7 +112,12 @@ public class PortalPublicDownloadService {
                         resolved.defaultLocale()
                 );
                 List<PortalDownloadVO> vos = page.getRecords().stream()
-                        .map(row -> toPublicVO(row, categoryMetaMap.get(row.getCategoryId()), resolved.resolvedLocale(), resolved.defaultLocale()))
+                        .map(row -> toPublicVO(
+                                row,
+                                row.getCategoryId() != null ? categoryMetaMap.get(row.getCategoryId()) : null,
+                                resolved.resolvedLocale(),
+                                resolved.defaultLocale()
+                        ))
                         .toList();
                 pageResult = PageResult.of(vos, page.getTotal(), page.getCurrent(), page.getSize(), page.getPages());
             }
@@ -197,7 +203,7 @@ public class PortalPublicDownloadService {
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
         if (ids.isEmpty()) {
-            return Map.of();
+            return Collections.emptyMap();
         }
         List<ExtPortalCategory> categories = categoryMapper.selectList(
                 Wrappers.<ExtPortalCategory>lambdaQuery()

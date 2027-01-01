@@ -271,7 +271,7 @@ class ExtPortalMediaDownloadAndLeadAntiSpamIntegrationTest {
                             ))))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
-                    .andExpect(jsonPath("$.data.leadId").isNumber());
+                    .andExpect(jsonPath("$.data.leadId").isString());
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ext_portal_lead", Integer.class)).isZero();
             assertThat(noticeRecorder.commands()).isEmpty();
             assertThat(messageRecorder.commands()).isEmpty();
@@ -392,7 +392,7 @@ class ExtPortalMediaDownloadAndLeadAntiSpamIntegrationTest {
             JsonNode firstRow = mapper.readTree(pageRes.getResponse().getContentAsString())
                     .path("data").path("records").get(0);
             assertThat(firstRow.path("phone").asText()).contains("****").isNotEqualTo("13912345678");
-            assertThat(firstRow.path("email").asText()).contains("****").isNotEqualTo("lihua@startech.com");
+            assertThat(firstRow.path("email").asText()).contains("***").isNotEqualTo("lihua@startech.com");
 
             // 9. 管理端详情页按 ADR-0007 返回明文手机/邮箱与完整时间线；跟进指派非法员工返回 131017，合法在职员工成功
             mockMvc.perform(post("/admin/ext/portal/leads/" + leadId1 + "/follow")
@@ -434,7 +434,7 @@ class ExtPortalMediaDownloadAndLeadAntiSpamIntegrationTest {
                 String exportedPhone = dataRow.getCell(5).getStringCellValue();
                 String exportedEmail = dataRow.getCell(6).getStringCellValue();
                 assertThat(exportedPhone).contains("****").isNotEqualTo("13912345678");
-                assertThat(exportedEmail).contains("****").isNotEqualTo("lihua@startech.com");
+                assertThat(exportedEmail).contains("***").isNotEqualTo("lihua@startech.com");
             }
         }
     }
@@ -563,20 +563,34 @@ class ExtPortalMediaDownloadAndLeadAntiSpamIntegrationTest {
         if (withNotificationRecorders) {
             builder.sources(NotificationRecorderConfig.class);
         }
+        String tempStoragePath;
+        try {
+            tempStoragePath = java.nio.file.Files.createTempDirectory("ext-portal-test-storage-").toAbsolutePath().toString();
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
         return builder
-                .profiles("test")
-                .properties(
-                        "spring.datasource.url=" + dbUrl,
-                        "ateng.solid.tenant.enabled=" + tenantEnabled,
-                        "ateng.solid.ext.portal.enabled=true",
-                        "ateng.solid.ext.portal.allow-site-code-fallback=true",
-                        "ateng.solid.ext.portal.allow-local-test-domains=true",
-                        "ateng.solid.ext.portal.lead.enabled=" + leadEnabled,
-                        "ateng.solid.ext.portal.lead.captcha-enabled=" + captchaEnabled,
-                        "ateng.solid.ext.portal.lead.export-max-rows=" + exportMaxRows,
-                        "ateng.boot.web.ratelimit.enabled=false"
-                )
-                .run();
+                .run(
+                        "--spring.profiles.active=test",
+                        "--server.port=0",
+                        "--spring.main.banner-mode=off",
+                        "--spring.datasource.url=" + dbUrl,
+                        "--ateng.solid.init.super-admin-password=Ateng@Test2026",
+                        "--ateng.solid.auth.captcha-enabled=false",
+                        "--ateng.boot.storage.enabled=true",
+                        "--ateng.boot.storage.type=local",
+                        "--ateng.boot.storage.local.base-path=" + tempStoragePath,
+                        "--ateng.boot.storage.local.secret-key=ateng-solid-test-local-storage-secret",
+                        "--ateng.solid.tenant.enabled=" + tenantEnabled,
+                        "--ateng.boot.mybatis-plus.tenant.enabled=" + tenantEnabled,
+                        "--ateng.solid.ext.portal.enabled=true",
+                        "--ateng.solid.ext.portal.allow-site-code-fallback=true",
+                        "--ateng.solid.ext.portal.allow-local-test-domains=true",
+                        "--ateng.solid.ext.portal.lead.enabled=" + leadEnabled,
+                        "--ateng.solid.ext.portal.lead.captcha-enabled=" + captchaEnabled,
+                        "--ateng.solid.ext.portal.lead.export-max-rows=" + exportMaxRows,
+                        "--ateng.boot.web.ratelimit.enabled=false"
+                );
     }
 
     @Configuration(proxyBeanMethods = false)

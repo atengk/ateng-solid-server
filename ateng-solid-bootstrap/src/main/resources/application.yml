@@ -825,8 +825,8 @@ ateng:
         domain-cache-l2-ttl: 10m
         negative-cache-ttl: 60s
         snapshot-cache-l2-ttl: 15m
-        schedule-publish-interval: 60s
-        counter-flush-interval: 60s
+        schedule-publish-interval: PT60S
+        counter-flush-interval: PT60S
         media:
           image-max-size-bytes: 5242880
           download-max-size-bytes: 52428800

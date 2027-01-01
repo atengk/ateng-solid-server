@@ -117,7 +117,7 @@ public class PortalDownloadAdminService {
 
         Map<Long, String> categoryNameMap = loadCategoryNames(tenantId, page.getRecords(), defaultLocale);
         List<PortalDownloadAdminVO> records = page.getRecords().stream()
-                .map(row -> toAdminVO(row, categoryNameMap.get(row.getCategoryId()), defaultLocale))
+                .map(row -> toAdminVO(row, row.getCategoryId() != null ? categoryNameMap.get(row.getCategoryId()) : null, defaultLocale))
                 .toList();
         return PageResult.of(records, page.getTotal(), page.getCurrent(), page.getSize(), page.getPages());
     }
@@ -134,7 +134,7 @@ public class PortalDownloadAdminService {
         String defaultLocale = StringUtils.hasText(site.getDefaultLocale()) ? site.getDefaultLocale() : "zh-CN";
         ExtPortalDownload entity = requireOwnDownload(tenantId, id);
         Map<Long, String> categoryNameMap = loadCategoryNames(tenantId, List.of(entity), defaultLocale);
-        return toAdminVO(entity, categoryNameMap.get(entity.getCategoryId()), defaultLocale);
+        return toAdminVO(entity, entity.getCategoryId() != null ? categoryNameMap.get(entity.getCategoryId()) : null, defaultLocale);
     }
 
     /**
@@ -175,7 +175,7 @@ public class PortalDownloadAdminService {
         siteAdminService.incrementSiteVersion(tenantId, site.getId());
         cacheService.evictAllLocalAfterCommit();
         Map<Long, String> categoryNameMap = loadCategoryNames(tenantId, List.of(entity), defaultLocale);
-        return toAdminVO(entity, categoryNameMap.get(entity.getCategoryId()), defaultLocale);
+        return toAdminVO(entity, entity.getCategoryId() != null ? categoryNameMap.get(entity.getCategoryId()) : null, defaultLocale);
     }
 
     /**
@@ -225,7 +225,7 @@ public class PortalDownloadAdminService {
         }
 
         Map<Long, String> categoryNameMap = loadCategoryNames(tenantId, List.of(entity), defaultLocale);
-        return toAdminVO(entity, categoryNameMap.get(entity.getCategoryId()), defaultLocale);
+        return toAdminVO(entity, entity.getCategoryId() != null ? categoryNameMap.get(entity.getCategoryId()) : null, defaultLocale);
     }
 
     /**
@@ -345,7 +345,7 @@ public class PortalDownloadAdminService {
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
         if (categoryIds.isEmpty()) {
-            return Map.of();
+            return Collections.emptyMap();
         }
         List<ExtPortalCategory> categories = categoryMapper.selectList(
                 Wrappers.<ExtPortalCategory>lambdaQuery()

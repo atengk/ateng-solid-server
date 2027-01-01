@@ -183,7 +183,7 @@ public class PortalEntryAdminService {
         List<PortalEntryAdminVO> vos = page.getRecords().stream()
                 .map(entry -> toAdminVO(
                         entry,
-                        categoryNameMap.get(entry.getCategoryId()),
+                        entry.getCategoryId() != null ? categoryNameMap.get(entry.getCategoryId()) : null,
                         i18nMap.getOrDefault(entry.getId(), Collections.emptyList()),
                         defaultLocale,
                         false
@@ -296,7 +296,7 @@ public class PortalEntryAdminService {
                         .orderByAsc(ExtPortalEntryI18n::getId)
         );
         Map<Long, String> categoryNameMap = loadCategoryNameMap(tenantId, List.of(entry), defaultLocale);
-        return toAdminVO(entry, categoryNameMap.get(entry.getCategoryId()), i18nRows, defaultLocale, true);
+        return toAdminVO(entry, entry.getCategoryId() != null ? categoryNameMap.get(entry.getCategoryId()) : null, i18nRows, defaultLocale, true);
     }
 
     /**
@@ -341,7 +341,7 @@ public class PortalEntryAdminService {
 
         List<ExtPortalEntryI18n> savedI18n = insertTranslations(tenantId, entity.getId(), validatedI18n);
         Map<Long, String> categoryNameMap = loadCategoryNameMap(tenantId, List.of(entity), defaultLocale);
-        return toAdminVO(entity, categoryNameMap.get(entity.getCategoryId()), savedI18n, defaultLocale, true);
+        return toAdminVO(entity, entity.getCategoryId() != null ? categoryNameMap.get(entity.getCategoryId()) : null, savedI18n, defaultLocale, true);
     }
 
     /**
@@ -399,7 +399,7 @@ public class PortalEntryAdminService {
             cacheService.evictAllLocalAfterCommit();
         }
         Map<Long, String> categoryNameMap = loadCategoryNameMap(tenantId, List.of(entity), defaultLocale);
-        return toAdminVO(entity, categoryNameMap.get(entity.getCategoryId()), savedI18n, defaultLocale, true);
+        return toAdminVO(entity, entity.getCategoryId() != null ? categoryNameMap.get(entity.getCategoryId()) : null, savedI18n, defaultLocale, true);
     }
 
     /**
@@ -668,7 +668,7 @@ public class PortalEntryAdminService {
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
         if (categoryIds.isEmpty()) {
-            return Map.of();
+            return Collections.emptyMap();
         }
         List<ExtPortalCategory> categories = categoryMapper.selectList(
                 Wrappers.<ExtPortalCategory>lambdaQuery()
@@ -781,22 +781,21 @@ public class PortalEntryAdminService {
         if (auditDiff == null || !auditDiff.isEnabled()) {
             return;
         }
-        cacheService.runAfterCommit(() -> {
-            try {
-                auditDiff.recordObjectDiff(
-                        AUDIT_BIZ_TYPE_ENTRY,
-                        "门户内容条目",
-                        String.valueOf(entity.getId()),
-                        entity.getEntryType() + ":" + entity.getSlug(),
-                        operateType,
-                        before,
-                        after,
-                        Collections.singletonMap("tenantIdOverride", tenantId)
-                );
-            } catch (RuntimeException ex) {
-                log.warn("记录门户内容字段变更审计失败（已忽略保留主事务）: entryId={}, msg={}", entity.getId(), ex.getMessage());
-            }
-        });
+        // AuditDiffDispatcher 自身已挂载 afterCommit 异步分发，禁止再套 runAfterCommit 导致内层回调被吞没
+        try {
+            auditDiff.recordObjectDiff(
+                    AUDIT_BIZ_TYPE_ENTRY,
+                    "门户内容条目",
+                    String.valueOf(entity.getId()),
+                    entity.getEntryType() + ":" + entity.getSlug(),
+                    operateType,
+                    before,
+                    after,
+                    Collections.singletonMap("tenantIdOverride", tenantId)
+            );
+        } catch (RuntimeException ex) {
+            log.warn("记录门户内容字段变更审计失败（已忽略保留主事务）: entryId={}, msg={}", entity.getId(), ex.getMessage());
+        }
     }
 
     private static Map<String, Object> toAuditSnapshot(ExtPortalEntry entity) {

@@ -514,22 +514,21 @@ public class PortalBlockAdminService {
         if (auditDiff == null || !auditDiff.isEnabled()) {
             return;
         }
-        cacheService.runAfterCommit(() -> {
-            try {
-                auditDiff.recordObjectDiff(
-                        AUDIT_BIZ_TYPE_BLOCK,
-                        "门户首页区块",
-                        String.valueOf(entity.getId()),
-                        entity.getBlockCode(),
-                        operateType,
-                        before,
-                        after,
-                        Collections.singletonMap("tenantIdOverride", tenantId)
-                );
-            } catch (RuntimeException ex) {
-                log.warn("记录门户区块字段变更审计失败（已忽略保留主事务）: blockId={}, msg={}", entity.getId(), ex.getMessage());
-            }
-        });
+        // AuditDiffDispatcher 自身已挂载 afterCommit 异步分发，禁止再套 runAfterCommit 导致内层回调被吞没
+        try {
+            auditDiff.recordObjectDiff(
+                    AUDIT_BIZ_TYPE_BLOCK,
+                    "门户首页区块",
+                    String.valueOf(entity.getId()),
+                    entity.getBlockCode(),
+                    operateType,
+                    before,
+                    after,
+                    Collections.singletonMap("tenantIdOverride", tenantId)
+            );
+        } catch (RuntimeException ex) {
+            log.warn("记录门户区块字段变更审计失败（已忽略保留主事务）: blockId={}, msg={}", entity.getId(), ex.getMessage());
+        }
     }
 
     private static Map<String, Object> toAuditSnapshot(ExtPortalPageBlock entity) {

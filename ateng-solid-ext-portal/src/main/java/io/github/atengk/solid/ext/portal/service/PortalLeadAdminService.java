@@ -68,7 +68,7 @@ public class PortalLeadAdminService {
         long safeCurrent = Math.max(1L, safeQuery.getCurrent());
         long safeSize = Math.min(100L, Math.max(1L, safeQuery.getSize()));
 
-        LambdaQueryWrapper<ExtPortalLead> wrapper = buildFilterWrapper(tenantId, safeQuery);
+        LambdaQueryWrapper<ExtPortalLead> wrapper = buildFilterWrapper(tenantId, safeQuery, true);
         Page<ExtPortalLead> page = leadMapper.selectPage(new Page<>(safeCurrent, safeSize), wrapper);
         if (page == null || CollectionUtils.isEmpty(page.getRecords())) {
             return PageResult.empty(safeCurrent, safeSize);
@@ -242,7 +242,7 @@ public class PortalLeadAdminService {
         Long tenantId = accessSupport.requireAdminActor().effectiveTenantId();
         PortalLeadPageQuery safeQuery = query != null ? query : new PortalLeadPageQuery();
         int maxRows = resolveExportMaxRows();
-        Long totalCount = leadMapper.selectCount(buildFilterWrapper(tenantId, safeQuery));
+        Long totalCount = leadMapper.selectCount(buildFilterWrapper(tenantId, safeQuery, false));
         if (totalCount != null && totalCount > maxRows) {
             throw new BusinessException(
                     ExtPortalResultCode.PORTAL_LEAD_STATE_INVALID,
@@ -262,7 +262,7 @@ public class PortalLeadAdminService {
      */
     public PageResult<PortalLeadExportVO> pageLeadsForExport(LeadExportContext context, int pageNum, int pageSize) {
         return TenantContextHolder.runWithTenant(String.valueOf(context.tenantId()), () -> {
-            LambdaQueryWrapper<ExtPortalLead> wrapper = buildFilterWrapper(context.tenantId(), context.query());
+            LambdaQueryWrapper<ExtPortalLead> wrapper = buildFilterWrapper(context.tenantId(), context.query(), true);
             Page<ExtPortalLead> page = leadMapper.selectPage(new Page<>(pageNum, pageSize), wrapper);
             if (page == null || CollectionUtils.isEmpty(page.getRecords())) {
                 return PageResult.empty(pageNum, pageSize);
@@ -292,7 +292,7 @@ public class PortalLeadAdminService {
         return users.get(0);
     }
 
-    private LambdaQueryWrapper<ExtPortalLead> buildFilterWrapper(Long tenantId, PortalLeadPageQuery query) {
+    private LambdaQueryWrapper<ExtPortalLead> buildFilterWrapper(Long tenantId, PortalLeadPageQuery query, boolean includeOrder) {
         PortalLeadStatusEnum statusEnum = null;
         if (StringUtils.hasText(query.getStatus())) {
             statusEnum = PortalLeadStatusEnum.fromCode(query.getStatus());
@@ -312,7 +312,7 @@ public class PortalLeadAdminService {
         String encryptedPhone = PortalLeadCryptoHelper.encryptContactForExactQuery(query.getPhone(), false);
         String encryptedEmail = PortalLeadCryptoHelper.encryptContactForExactQuery(query.getEmail(), true);
 
-        return Wrappers.<ExtPortalLead>lambdaQuery()
+        LambdaQueryWrapper<ExtPortalLead> wrapper = Wrappers.<ExtPortalLead>lambdaQuery()
                 .eq(ExtPortalLead::getTenantId, tenantId)
                 .eq(statusEnum != null, ExtPortalLead::getStatus, statusEnum != null ? statusEnum.getCode() : null)
                 .eq(typeEnum != null, ExtPortalLead::getLeadType, typeEnum != null ? typeEnum.getCode() : null)
@@ -326,9 +326,12 @@ public class PortalLeadAdminService {
                         .or()
                         .like(ExtPortalLead::getCompanyName, trimmedKeyword)
                         .or()
-                        .like(ExtPortalLead::getProductSlug, trimmedKeyword))
-                .orderByDesc(ExtPortalLead::getCreateTime)
-                .orderByDesc(ExtPortalLead::getId);
+                        .like(ExtPortalLead::getProductSlug, trimmedKeyword));
+        if (includeOrder) {
+            wrapper.orderByDesc(ExtPortalLead::getCreateTime)
+                    .orderByDesc(ExtPortalLead::getId);
+        }
+        return wrapper;
     }
 
     private ExtPortalLead requireOwnLead(Long tenantId, Long leadId) {

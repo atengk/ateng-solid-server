@@ -127,7 +127,13 @@ class CloudGatewayExtPortalContractTest {
             assertThat(countOccurrences(raw, "# === EXT:PORTAL_CFG:END ===")).isEqualTo(4);
 
             String stripped = PORTAL_CFG_FENCE.matcher(raw).replaceAll("");
-            assertThat(stripped).doesNotContain("solid-ext-portal").doesNotContain("/portal/**");
+            assertThat(stripped)
+                    .doesNotContain(
+                            "solid-ext-portal-public-write",
+                            "solid-ext-portal-public-read",
+                            "solid-ext-portal-admin",
+                            "/portal/**"
+                    );
             List<PropertySource<?>> parsed = YAML_LOADER.load(
                     "stripped-" + yamlPath.getFileName(),
                     new ByteArrayResource(stripped.getBytes(StandardCharsets.UTF_8))

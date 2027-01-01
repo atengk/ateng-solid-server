@@ -128,7 +128,11 @@ class ExtPortalLifecycleAndSiteSecurityIntegrationTest {
             mockMvc.perform(get("/admin/ext/portal/site").header("satoken-admin", token))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(404));
+            // 关闭态下未注册 @Anonymous 映射：匿名访问由 Sa-Token 全局守卫返回 401，持有效管理员会话访问返回 404
             mockMvc.perform(get("/portal/bootstrap"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(401));
+            mockMvc.perform(get("/portal/bootstrap").header("satoken-admin", token))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(404));
         }
@@ -401,7 +405,7 @@ class ExtPortalLifecycleAndSiteSecurityIntegrationTest {
                     .andExpect(jsonPath("$.code").value(131003));
 
             // 恢复套餐后停用租户 A 并驱逐状态缓存，实时拦截返回 131003
-            jdbc.update("INSERT INTO sys_tenant_package_menu (package_id, menu_id) VALUES (9001, 70100)");
+            jdbc.update("INSERT INTO sys_tenant_package_menu (id, package_id, menu_id) VALUES (900170100, 9001, 70100)");
             SysTenantMapper tenantMapper = ctx.getBean(SysTenantMapper.class);
             SysTenant disabledTenant = tenantMapper.selectById(1001L);
             disabledTenant.setStatus(CommonStatusEnum.DISABLED.getCode());
@@ -490,15 +494,19 @@ class ExtPortalLifecycleAndSiteSecurityIntegrationTest {
             builder.sources(AuditRecorderConfig.class);
         }
         return builder
-                .profiles("test")
-                .properties(
-                        "spring.datasource.url=" + dbUrl,
-                        "ateng.solid.tenant.enabled=" + tenantEnabled,
-                        "ateng.solid.ext.portal.enabled=" + portalEnabled,
-                        "ateng.solid.ext.portal.allow-site-code-fallback=true",
-                        "ateng.solid.ext.portal.allow-local-test-domains=true"
-                )
-                .run();
+                .run(
+                        "--spring.profiles.active=test",
+                        "--server.port=0",
+                        "--spring.main.banner-mode=off",
+                        "--spring.datasource.url=" + dbUrl,
+                        "--ateng.solid.init.super-admin-password=Ateng@Test2026",
+                        "--ateng.solid.auth.captcha-enabled=false",
+                        "--ateng.solid.tenant.enabled=" + tenantEnabled,
+                        "--ateng.boot.mybatis-plus.tenant.enabled=" + tenantEnabled,
+                        "--ateng.solid.ext.portal.enabled=" + portalEnabled,
+                        "--ateng.solid.ext.portal.allow-site-code-fallback=true",
+                        "--ateng.solid.ext.portal.allow-local-test-domains=true"
+                );
     }
 
     @Configuration(proxyBeanMethods = false)

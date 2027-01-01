@@ -248,22 +248,21 @@ public class PortalDomainAdminService {
         if (auditDiff == null || !auditDiff.isEnabled()) {
             return;
         }
-        cacheService.runAfterCommit(() -> {
-            try {
-                auditDiff.recordObjectDiff(
-                        AUDIT_BIZ_TYPE_DOMAIN,
-                        "门户域名绑定",
-                        String.valueOf(entity.getId()),
-                        entity.getDomain(),
-                        operateType,
-                        before,
-                        after,
-                        Collections.singletonMap("tenantIdOverride", tenantId)
-                );
-            } catch (RuntimeException ex) {
-                log.warn("记录门户域名字段变更审计失败（已忽略保留主事务）: domain={}, msg={}", entity.getDomain(), ex.getMessage());
-            }
-        });
+        // AuditDiffDispatcher 自身已挂载 afterCommit 异步分发，禁止再套 runAfterCommit 导致内层回调被吞没
+        try {
+            auditDiff.recordObjectDiff(
+                    AUDIT_BIZ_TYPE_DOMAIN,
+                    "门户域名绑定",
+                    String.valueOf(entity.getId()),
+                    entity.getDomain(),
+                    operateType,
+                    before,
+                    after,
+                    Collections.singletonMap("tenantIdOverride", tenantId)
+            );
+        } catch (RuntimeException ex) {
+            log.warn("记录门户域名字段变更审计失败（已忽略保留主事务）: domain={}, msg={}", entity.getDomain(), ex.getMessage());
+        }
     }
 
     private static Map<String, Object> toAuditSnapshot(ExtPortalSiteDomain entity) {

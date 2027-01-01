@@ -798,15 +798,19 @@ class ExtPortalCmsPreviewAndSearchIntegrationTest {
             builder.sources(AuditRecorderConfig.class);
         }
         return builder
-                .profiles("test")
-                .properties(
-                        "spring.datasource.url=" + dbUrl,
-                        "ateng.solid.tenant.enabled=" + tenantEnabled,
-                        "ateng.solid.ext.portal.enabled=true",
-                        "ateng.solid.ext.portal.allow-site-code-fallback=true",
-                        "ateng.solid.ext.portal.allow-local-test-domains=true"
-                )
-                .run();
+                .run(
+                        "--spring.profiles.active=test",
+                        "--server.port=0",
+                        "--spring.main.banner-mode=off",
+                        "--spring.datasource.url=" + dbUrl,
+                        "--ateng.solid.init.super-admin-password=Ateng@Test2026",
+                        "--ateng.solid.auth.captcha-enabled=false",
+                        "--ateng.solid.tenant.enabled=" + tenantEnabled,
+                        "--ateng.boot.mybatis-plus.tenant.enabled=" + tenantEnabled,
+                        "--ateng.solid.ext.portal.enabled=true",
+                        "--ateng.solid.ext.portal.allow-site-code-fallback=true",
+                        "--ateng.solid.ext.portal.allow-local-test-domains=true"
+                );
     }
 
     @Configuration(proxyBeanMethods = false)
