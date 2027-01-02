@@ -67,7 +67,8 @@ USER 10001:10001
 
 EXPOSE ${APP_PORT}
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+# 启用全量扩展并执行首次 Flyway 建表冷启耗时可达 150s+，延长 start-period 并缩短探测间隔以兼顾冷启容忍与热启收敛
+HEALTHCHECK --interval=15s --timeout=5s --start-period=120s --retries=6 \
     CMD curl -fsS "http://127.0.0.1:${MANAGEMENT_PORT}/actuator/health/readiness" || exit 1
 
 ENTRYPOINT ["/usr/bin/tini", "--", "java", "-jar", "/opt/app/app.jar"]
