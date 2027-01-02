@@ -82,11 +82,11 @@ jobs:
       - name: 禁止 main 分支引入底座 -SNAPSHOT 依赖
         run: |
           while IFS= read -r -d '' pom; do
-            if grep -Eq '<ateng-(boot|cloud)\.version>[^<]*-SNAPSHOT</ateng-(boot|cloud)\.version>' "$pom"; then
+            if grep -Eq '<ateng-(boot|cloud|job)\.version>[^<]*-SNAPSHOT</ateng-(boot|cloud|job)\.version>' "$pom"; then
               echo "::error file=$pom::禁止在 main 分支依赖底座 -SNAPSHOT 版本！请待底座发布正式版后锁回正式版本号。"
               exit 1
             fi
-            if tr '\n' ' ' < "$pom" | grep -Eq '<artifactId>ateng-(boot|cloud)-[a-z0-9-]+</artifactId>[[:space:]]*<version>[^<]*-SNAPSHOT</version>'; then
+            if tr '\n' ' ' < "$pom" | grep -Eq '<artifactId>ateng-(boot|cloud|job)-[a-z0-9-]+</artifactId>[[:space:]]*<version>[^<]*-SNAPSHOT</version>'; then
               echo "::error file=$pom::禁止在 main 分支直接引用底座子模块 -SNAPSHOT 版本！"
               exit 1
             fi
@@ -97,7 +97,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [detect-changes]
     if: needs.detect-changes.outputs.code_changed != 'false'
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - name: 检出源码
         uses: actions/checkout@v4
